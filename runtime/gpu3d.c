@@ -1762,7 +1762,8 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
         if (r == a && w >= 240 && hh >= 150) g_ui_area3d += 1000;       /* flat pictures over the whole screen (DQVC): a screen of its own */
         int sh = g_ui_shift3d, dy = 0;
         if (g_ui_battle3d) {                                             /* the battle messages (lines, or their box): clear of the panels, */
-            mv = gb[r][1] >= 96 && hh <= 100;                            /* as far as the right edge allows */
+            mv = gb[r][1] >= 96 && hh <= 100 && w >= 24;                 /* as far as the right edge allows (not the target pointer, 16 wide: */
+                                                                        /* it bobs across y 96 and jumped sideways each time, v34.2) */
             int need = g_ui_battle_left - gb[r][0], room = 255 + side - gb[r][2];
             if (need > sh) sh = need;
             if (sh > room) sh = room < g_ui_shift3d ? g_ui_shift3d : room;
