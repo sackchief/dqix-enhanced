@@ -207,7 +207,7 @@ Then play as you would with DSes side by side: canvass for guests with
 Erinn, or visit and invite through Pavo.
 
 Joining with a code goes through DQIX Enhanced's own relay, which only
-serves DQIX Enhanced (v34.2 and later): older versions are asked to update.
+serves DQIX Enhanced's newest version: older versions are asked to update.
 
 If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual

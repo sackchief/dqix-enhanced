@@ -3,8 +3,8 @@
 // OUT to this (a WebSocket), which every network allows; a short code ties
 // them together, and this passes the bytes between them. Nothing is stored.
 //
-//   wss://<this>/room/<CODE>?role=host&app=dqix-enhanced&proto=2     the host (one per code)
-//   wss://<this>/room/<CODE>?role=join&app=dqix-enhanced&proto=2     a friend (up to 254 per code)
+//   wss://<this>/room/<CODE>?role=host&app=dqix-enhanced&proto=2&ver=v34.2   the host (one per code)
+//   wss://<this>/room/<CODE>?role=join&app=dqix-enhanced&proto=2&ver=v34.2   a friend (up to 254 per code)
 //
 // Every message is binary: [type, id, data...]
 //   0 open    to the host: friend <id> arrived
@@ -32,6 +32,38 @@ const WHO = "This online service is for DQIX Enhanced only, and this version is 
             "Get DQIX Enhanced at github.com/sackchief/dqix-enhanced";
 const MAX_HOURS = 12;                               // a session longer than this is closed (a forgotten one costs all day)
 
+// ...and only the current versions: the game sends its version (&ver=v34.2),
+// and this takes the one on the stable branch, the one on main (the nightly)
+// and, for 48 hours after a new stable, the stable before it (so nobody is cut
+// off the evening it comes out). It reads them from GitHub every 5 minutes;
+// if GitHub can't be reached it keeps the last ones it saw, and if it has
+// never seen any, the version isn't checked at all (online play never stops
+// because of GitHub).
+const REPO = "https://raw.githubusercontent.com/sackchief/dqix-enhanced";
+const GRACE_MS = 48 * 3600 * 1000, REFRESH_MS = 5 * 60 * 1000;
+const OLD = "This version of DQIX Enhanced is out of date for playing online. " +
+            "Update (Help > Check for updates, or RecompLauncher) and try again: everyone in a session needs the newest version.";
+let known = null, knownAt = 0;                     // { allowed: [...] } (this copy of the relay's memory)
+
+async function versionOn(branch) {
+  try {
+    const r = await fetch(`${REPO}/${branch}/runtime/version.h`, { cf: { cacheTtl: 300 } });
+    if (!r.ok) return null;
+    const m = (await r.text()).match(/#define\s+DQIX_VERSION\s+"([^"]+)"/);
+    return m ? m[1] : null;
+  } catch (e) { return null; }
+}
+async function allowedVersions(env) {
+  if (known && Date.now() - knownAt < REFRESH_MS) return known;
+  const [stable, nightly] = await Promise.all([versionOn("stable"), versionOn("main")]);
+  try {                                            // remembered across restarts (and the 48 hours) in one small object
+    const r = await env.ROOMS.get(env.ROOMS.idFromName("~versions"))
+      .fetch("https://relay/~versions", { method: "POST", body: JSON.stringify({ stable, nightly }) });
+    if (r.ok) { known = await r.json(); knownAt = Date.now(); }
+  } catch (e) { /* keep the last ones */ }
+  return known;                                    // (null: never seen any: not checked)
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -43,6 +75,9 @@ export default {
     if (role !== "host" && role !== "join") return new Response("role=host or role=join\n", { status: 400 });
     if (url.searchParams.get("app") !== APP || !(parseInt(url.searchParams.get("proto") || "0", 10) >= MIN_PROTO))
       return refuseHere(WHO, 4002, "not this app");   // (answered here: no room, no Durable Object request)
+    const v = await allowedVersions(env);
+    if (v && v.allowed && v.allowed.length && !v.allowed.includes(url.searchParams.get("ver") || ""))
+      return refuseHere(OLD, 4003, "old version");
     try {
       return await env.ROOMS.get(env.ROOMS.idFromName(m[1])).fetch(req);
     } catch (e) {                                   // the relay's daily allowance is used up (or Cloudflare is down)
@@ -74,6 +109,19 @@ export class Room {
 
   host() { return this.ctx.getWebSockets("host")[0]; }
 
+  // (only in the object named "~versions") the versions seen, kept: the stable,
+  // the one before it and when the stable changed, the nightly
+  async versions({ stable, nightly }) {
+    const st = (await this.ctx.storage.get("v")) || {};
+    const now = Date.now();
+    if (stable && stable !== st.stable) { if (st.stable) { st.prev = st.stable; st.since = now; } st.stable = stable; }
+    if (nightly) st.nightly = nightly;
+    await this.ctx.storage.put("v", st);
+    const allowed = [st.stable, st.nightly].filter(Boolean);
+    if (st.prev && st.since && now - st.since < GRACE_MS) allowed.push(st.prev);
+    return new Response(JSON.stringify({ allowed }), { headers: { "content-type": "application/json" } });
+  }
+
   refuse(text) {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, ["refused"]);
@@ -84,6 +132,7 @@ export class Room {
   }
 
   async fetch(req) {
+    if (new URL(req.url).pathname === "/~versions") return this.versions(await req.json());
     const role = new URL(req.url).searchParams.get("role");
     if (role === "host") {
       if (this.host()) return this.refuse("Someone is already hosting with this code.");
