@@ -1683,8 +1683,6 @@ static int ui_classify(void) {
         }
         int hh = y1 - y0 + 1;
         if (g_ui_battle) {                                               /* battles: the messages at the bottom, */
-            if (g == 1 && t <= 6) continue;                              /* (a small sprite: the target arrow over a monster, which belongs where
-                                                                          * the monster is, not with the messages: it jumped right and back, v34.2) */
             if (y0 >= 12 && hh <= 10 && !g_ui_hold2) {                   /* clear of the party's panels as far as the right edge allows */
                 for (int k = 0; k < t; k++) g_move[qy[k]][qx[k]] |= (uint8_t)(1 << g);
                 extern int g_ui_battle_left;

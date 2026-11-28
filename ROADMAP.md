@@ -167,8 +167,9 @@ the same room.
 ## Done
 
 - [x] **v34.2**: 4x 3D resolution by default; Dynamic Widescreen's opening
-      (the title in the DS's order, the narration centred, the prologue's
-      village widescreen, flashes and fades no longer jumping right).
+      (the title in the DS's order, the starry sky with black sides and its
+      narration centred, the prologue's village widescreen, white flashes
+      no longer jumping right).
 - [x] **v34.1**: SDL3.dll next to the game for RecompLauncher ("failed
       loading SDL3 library"); DQIX Enhanced listed on RecompLauncher.
 - [x] **v34 released as stable**: the in-game menu (` or the controller's
