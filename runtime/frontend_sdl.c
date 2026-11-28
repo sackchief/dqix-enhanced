@@ -73,7 +73,7 @@ static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_r
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
-static int g_res_auto = 1;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d) */
+static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
 static int g_wide_dyn;                                            /* widescreen: 0 basic (the corner stays), 1 dynamic (experimental: the game's windows move right) */
 static int g_small_corner;                                        /* basic widescreen: 0 top left, 1 top right, 2 bottom right, 3 bottom left */
@@ -95,7 +95,7 @@ static int g_headless;          /* DQIX_NOWINDOW: run without a window (still us
 static int g_hidden;            /* another player's console in a session: no window, no sound, no pacing */
 static int g_gl;                /* OpenGL renderer active (else SDL_Renderer + software 3D) */
 static SDL_GLContext g_glctx;
-static int g_scale3d = 2;
+static int g_scale3d = 4;                                         /* Enhanced's 3D resolution on a new install (a choice in settings.ini wins) */
 extern void (*g_report_capture)(uint32_t out[2][256 * 192]);
 extern void (*g_report_perf)(FILE* f);
 static void perf_write(FILE* f);
@@ -480,7 +480,9 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         int sw = g_swap != flip;
         float* off = (second ? !sw : sw) ? v->bot : v->top;
         off[0] = off[1] = off[2] = off[3] = 0;
-    } else if ((g_swap != flip) && !wide) {                                /* F9: the screens trade places */
+    } else if (((g_swap && !(g_gl && g_wide && !g_side_by_side)) != flip) && !wide) {   /* F9: the screens trade places
+                                                                   * (not in widescreen, where F9 is something else: a movie
+                                                                   * shown stacked there keeps the DS's order, v34.2) */
         for (int i = 0; i < 4; i++) { float t = v->top[i]; v->top[i] = v->bot[i]; v->bot[i] = t; }
         for (int i = 0; i < 2; i++) { float t = v->topx[i]; v->topx[i] = v->botx[i]; v->botx[i] = t; }
     }
@@ -1180,6 +1182,8 @@ static void test_actions_hook(void) {
     }
 }
 
+static char g_report_shot_dir[300];                              /* (below: report_window_shot) */
+static char g_report_shot_file[64];
 static void test_hooks(void) {
     memfind_hook();
     test_actions_hook();
@@ -1189,6 +1193,23 @@ static void test_hooks(void) {
     static long long shot_at = -2;
     if (shot_at == -2) { const char* e = getenv("DQIX_SHOT_AT"); shot_at = e ? atoll(e) : -1; }
     if (g_shot_req || (shot_at >= 0 && g_frame == (uint64_t)shot_at)) { save_screenshot(); g_shot_req = 0; }
+    /* DQIX_WINSHOTS="dir,frame,frame,...": the window as shown (like a report's
+     * window.png) at those frames, as dir/f<frame>.png (tests: replaying reports) */
+    static char ws_dir[300]; static long long ws_at[256]; static int ws_n = -1;
+    if (ws_n < 0) {
+        ws_n = 0;
+        const char* e = getenv("DQIX_WINSHOTS");
+        if (e) {
+            const char* c = strchr(e, ',');
+            size_t n = c ? (size_t)(c - e) : strlen(e); if (n >= sizeof ws_dir) n = sizeof ws_dir - 1;
+            memcpy(ws_dir, e, n); ws_dir[n] = 0;
+            while (c && ws_n < 256) { ws_at[ws_n++] = atoll(c + 1); c = strchr(c + 1, ','); }
+        }
+    }
+    for (int i = 0; i < ws_n; i++) if (g_frame == (uint64_t)ws_at[i]) {
+        snprintf(g_report_shot_dir, sizeof g_report_shot_dir, "%s", ws_dir);
+        snprintf(g_report_shot_file, sizeof g_report_shot_file, "f%06lld.png", ws_at[i]);
+    }
 }
 
 /* DQIX_GL_DUMP="dir,every": write the GL-composed screens (256x384) like DQIX_DUMP (tests) */
@@ -1255,6 +1276,7 @@ static void perf_write(FILE* f) {
  * pixels wide): the DS screens alone (screenshot.bmp) don't show the layout,
  * widescreen's sides or the scaling (GitHub #18). */
 static char g_report_shot_dir[300];
+static char g_report_shot_file[64] = "window.png";              /* (tests: DQIX_WINSHOTS names them by frame) */
 static void report_window_shot(int w, int h) {
     if (!g_report_shot_dir[0] || w <= 0 || h <= 0) return;
     uint8_t* rgb = gl_read_window(w, h);
@@ -1267,7 +1289,7 @@ static void report_window_shot(int w, int h) {
             for (int j = 0; j < k; j++) for (int i = 0; i < k; i++) sum += rgb[((size_t)(y * k + j) * w + (x * k + i)) * 3 + c];
             out[((size_t)y * ow + x) * 3 + c] = (uint8_t)(sum / (unsigned)(k * k));
         }
-        char path[400]; snprintf(path, sizeof path, "%s/window.png", g_report_shot_dir);
+        char path[400]; snprintf(path, sizeof path, "%s/%s", g_report_shot_dir, g_report_shot_file);
         stbi_write_png(path, ow, oh, 3, out, ow * 3);
         free(out);
     }
@@ -1492,7 +1514,8 @@ static void present_gl(void) {
     uint16_t pow; memcpy(&pow, &g_io[0x304], 2);
     {   /* dynamic widescreen: the game's windows move right (the field doesn't); in battles only the messages (gpu3d.c) */
         int side = 0; gl_wide_shown(&side);
-        int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_side_by_side && !(g_two && !g_single);
+        extern int g_gl_bars;                                     /* (black sides in this scene: the picture is 4:3, so its windows stay where the DS has them, v34.2) */
+        int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_side_by_side && !(g_two && !g_single) && !g_gl_bars;
         extern int g_ui_shift3d, g_ui_battle3d, g_ui_hold, g_ui_area3d, g_ui_battle_left, g_ui_battle_top;
         g_ui_shift3d = on ? side : 0; g_ui_battle3d = g_hud_n > 0;                                            /* (gpu3d.c) */
         g_ui_battle_left = g_hud_right > 0 ? g_hud_right - side + 4 : 0;   /* the battle messages start right of the panels */
@@ -1503,8 +1526,8 @@ static void present_gl(void) {
          * Windows over the field (the menu, its lists) keep moving right instead. */
         static int over, under;
         extern int g_ui_scene, g_ui_windows3d;
-        extern int g_ui_bg2d;
-        int menu_screen = on && !g_ui_battle3d && (g_ui_area3d >= 1000 ||                     /* a 3D picture over the whole screen (Stella's) */
+        extern int g_ui_bg2d, g_ui_flat2d;
+        int menu_screen = on && !g_ui_battle3d && !g_ui_flat2d && (g_ui_area3d >= 1000 ||                     /* a 3D picture over the whole screen (Stella's) */
                           (g_ui_scene < 24 * 32 * 4 / 10 && g_ui_bg2d >= 160));             /* hardly any scene, and a 2D picture of its own
                                                                                                * around it (the quest list), not black */
         if (menu_screen) { over++; under = 0; } else { under++; over = 0; }
@@ -1558,6 +1581,7 @@ static void present_gl(void) {
     }
     gl_present(&v);
     window_shot_hook(w, h, 0);
+    if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
     SDL_GL_SwapWindow(g_win);
     if (g_win2 && SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) {   /* two windows: the other screen */
         int w2, h2; SDL_GL_GetDrawableSize(g_win2, &w2, &h2);
@@ -2614,7 +2638,7 @@ static void do_action(int id) {
         if (g_report_last_dir[0]) {
             report_display(g_report_last_dir);
             if (g_gl && g_win) {                                   /* the window now: drawn again (not shown), read back */
-                snprintf(g_report_shot_dir, sizeof g_report_shot_dir, "%s", g_report_last_dir);
+                snprintf(g_report_shot_dir, sizeof g_report_shot_dir, "%s", g_report_last_dir); snprintf(g_report_shot_file, sizeof g_report_shot_file, "window.png");
                 int w, h; SDL_GL_GetDrawableSize(g_win, &w, &h);
                 GlPresent v; canvas_layout(&v, w, h); v.again = 1;
                 gl_present(&v);

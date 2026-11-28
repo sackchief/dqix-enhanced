@@ -1589,9 +1589,22 @@ int gl_ui_unshift(int* x, int y) {           /* a point on the 3D screen where a
 }
 extern int gl_ui_dump_frame(void);
 int g_ui_bg2d;   /* 8x8 cells outside the 3D scene with a 2D picture there (not black): a menu screen's own background */
+int g_ui_flat2d; /* the 2D outside the 3D is one flat colour (a white flash, a fade): no menu screen, v34.2 */
 static int ui_classify(void) {
-    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0;
+    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_flat2d = 0;
     if (g_ui_shift <= 0) return 0;
+    {   /* one flat colour everywhere the 3D isn't (a flash, a fade, a card): counted apart */
+        long n = 0, off = 0; uint32_t c0 = 0; int have = 0;
+        for (int i = 0; i < 256 * 192; i += 3) {
+            if ((g_comp_info[i * 4] & 3) == 1) continue;
+            uint32_t c = g_engine_out[0][i] & 0xFFFFFF;
+            if (!have) { c0 = c; have = 1; }
+            n++;
+            int dr = (int)((c >> 16) & 0xFF) - (int)((c0 >> 16) & 0xFF), dg = (int)((c >> 8) & 0xFF) - (int)((c0 >> 8) & 0xFF), db = (int)(c & 0xFF) - (int)(c0 & 0xFF);
+            off += dr > 24 || dr < -24 || dg > 24 || dg < -24 || db > 24 || db < -24;
+        }
+        g_ui_flat2d = n > 1000 && off * 100 < n * 3;
+    }
     static uint8_t cell[24][32]; static int16_t comp[24][32];
     extern uint8_t g_ui_field[24][32];
     static char litmap[24][33];
