@@ -26,7 +26,6 @@ const CODE = /^\/room\/([A-HJ-NP-Z2-9]{8})$/;
 // says so in the address (&app=dqix-enhanced&proto=N, runtime/relay.c). Older
 // versions and other projects get a message instead of a session. Raise
 // MIN_PROTO (with RELAY_PROTO in runtime/relay.c) when old builds must stop.
-// Forks: run your own relay (tools/relay/deploy-relay.bat), free on Cloudflare.
 const APP = "dqix-enhanced", MIN_PROTO = 2;
 const WHO = "This online service is for DQIX Enhanced only, and this version is too old for it. " +
             "DQIX Enhanced players: update (Help > Check for updates, or RecompLauncher) and try again. " +
