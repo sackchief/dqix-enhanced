@@ -127,7 +127,7 @@ static const char* FS_POLY =
     "in vec4 v_color; in vec2 v_tex; flat in vec4 v_attr; noperspective in vec3 v_bary; flat in int v_ext;\n"
     "layout(location = 0) out vec4 o_color;\n"
     "layout(location = 1) out vec4 o_attr;\n"
-    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_tex; uniform sampler2D u_texn; uniform int u_softa;\n"
     "uniform int u_highlight; uniform int u_alphatest; uniform float u_aref; uniform int u_wbuf; uniform float u_edgew;\n"
     "uniform int u_part;\n"
     "uniform int u_sharpa;\n"                    /* smooth textures: a texture whose texels are see-through or not (no alpha levels): cut at half */                       /* 0 every pixel; 1 only solid ones (alpha 31); 2 only see-through ones */
@@ -151,6 +151,10 @@ static const char* FS_POLY =
     "  if (textured) {\n"
     "    vec4 t = texture(u_tex, v_tex);\n"
     "    if (u_sharpa != 0) t.a = t.a >= 0.5 ? 1.0 : 0.0;\n"
+    /* alpha levels drawn smooth: only the alpha is filtered; the colour is the DS's own texel's, so
+     * the nearly invisible rim texels' colour (the clouds' cyan) isn't smeared over the edges, and
+     * where the DS's alpha test hides that texel it stays hidden (v34.2) */
+    "    if (u_softa != 0) { vec4 n = texture(u_texn, v_tex); t.rgb = n.rgb; if (u_alphatest != 0) t.a = min(t.a, n.a); }\n"
     "    ivec3 tc = ivec3(t.rgb * 31.0 + 0.5); int ta = int(t.a * 31.0 + 0.5);\n"
     "    if (mode == 1) { c = (tc * ta + vc * (31 - ta)) / 31; a = pa; }\n"
     "    else { c = ((tc + 1) * (vc + 1) - 1) >> 5; a = ((ta + 1) * (pa + 1) - 1) >> 5; }\n"
@@ -1357,6 +1361,7 @@ static void gl_render_(const Frame3D* f) {
       float ow = gl_outline_width();
       p_glUniform1f(p_glGetUniformLocation(prog_poly, "u_edgew"), ew > 0 ? ew : ow > 0 ? ow + 1.5f : g_scale >= 2 ? (float)g_scale * 0.5f : 1.0f); }
     p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_tex"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_texn"), 5);
     p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_highlight"), (disp3d >> 1) & 1);
     p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_alphatest"), (disp3d >> 2) & 1);
     p_glUniform1f(p_glGetUniformLocation(prog_poly, "u_aref"), (float)(IO16_(0x340) & 31));
@@ -1377,6 +1382,7 @@ static void gl_render_(const Frame3D* f) {
     }
     GLint loc_texsize = p_glGetUniformLocation(prog_poly, "u_texsize");
     GLint loc_sharpa = p_glGetUniformLocation(prog_poly, "u_sharpa");
+    GLint loc_softa = p_glGetUniformLocation(prog_poly, "u_softa");
     GLint loc_part = p_glGetUniformLocation(prog_poly, "u_part");
     p_glUniform1i(loc_part, 0);
     p_glEnable(GL_DEPTH_TEST);
@@ -1397,7 +1403,10 @@ static void gl_render_(const Frame3D* f) {
     for (int i = 0; i < nb; i++) {
         Batch* b = &g_batches[i];
         p_glBindTexture(GL_TEXTURE_2D, b->tex);
-        p_glBindSampler(0, (!b->alpha1 && g_gl_soft_alpha && g_scale >= 2 && b->sampler < 9 ? samplers_soft : samplers)[b->sampler]);
+        int softa = !b->alpha1 && g_gl_soft_alpha && g_scale >= 2 && b->sampler < 9;
+        p_glBindSampler(0, (softa ? samplers_soft : samplers)[b->sampler]);
+        p_glUniform1i(loc_softa, softa);
+        if (softa) { p_glActiveTexture(GL_TEXTURE5); p_glBindTexture(GL_TEXTURE_2D, b->tex); p_glBindSampler(5, samplers[b->sampler]); p_glActiveTexture(GL_TEXTURE0); }
         p_glUniform2f(loc_texsize, b->tw, b->th);
         p_glUniform1i(loc_sharpa, (g_smooth || b->hd) && b->alpha1);
         p_glDepthFunc(b->depth_eq ? GL_EQUAL : GL_LESS);
@@ -1485,6 +1494,7 @@ static void gl_render_(const Frame3D* f) {
     p_glBindFramebuffer(GL_FRAMEBUFFER, fb->post_fbo);
     p_glViewport(0, 0, g_fb3_w, g_fb_h);
     p_glUseProgram(prog_post);
+    p_glBindSampler(5, 0);                                       /* (unit 5: the smooth alpha's sharp twin, not left for the picture's letters) */
     p_glActiveTexture(GL_TEXTURE0); p_glBindTexture(GL_TEXTURE_2D, fb->color); p_glBindSampler(0, 0);
     p_glActiveTexture(GL_TEXTURE1); p_glBindTexture(GL_TEXTURE_2D, fb->attr);
     p_glActiveTexture(GL_TEXTURE2); p_glBindTexture(GL_TEXTURE_2D, fb->depth);
