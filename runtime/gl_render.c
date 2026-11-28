@@ -1589,6 +1589,7 @@ int gl_ui_unshift(int* x, int y) {           /* a point on the 3D screen where a
 }
 extern int gl_ui_dump_frame(void);
 int g_ui_bg2d;   /* 8x8 cells outside the 3D scene with a 2D picture there (not black): a menu screen's own background */
+int g_3d_dark;   /* the 3D is mostly dark (night sky): frontend_sdl.c scene_rule */
 int g_ui_flat2d; /* the 2D outside the 3D is one flat colour (a white flash, a fade): no menu screen, v34.2 */
 static int ui_classify(void) {
     memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_flat2d = 0;
@@ -1807,6 +1808,16 @@ void gl_compose(int a_on_top, int lcd_on) {
     p_glUniform1f(p_glGetUniformLocation(prog_comp, "u_wtot"), W);
     p_glUniform1f(p_glGetUniformLocation(prog_comp, "u_wside"), (float)g_wside);
     p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_bars"), g_gl_bars);
+    {   /* how dark the 3D is (the starry sky's narration: black sides only while the night sky shows, v34.2) */
+        extern int g_3d_dark;
+        long n = 0, lum = 0;
+        if (has3d) for (int i = 0; i < 256 * 192; i += 7) {
+            if ((g_comp_info[i * 4] & 3) != 1) continue;
+            uint32_t c = g_comp_c2[i];
+            lum += (long)(((c >> 16) & 0xFF) * 3 + ((c >> 8) & 0xFF) * 6 + (c & 0xFF)) / 10; n++;
+        }
+        g_3d_dark = n > 3000 && lum < n * 64;
+    }
     {   /* dynamic widescreen: which of the 3D screen's 2D windows move right */
         int sh = has3d && g_wside > 0 ? ui_classify() : 0;
         if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; memset(g_move, 0, sizeof g_move); }

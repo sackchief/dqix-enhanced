@@ -245,11 +245,11 @@ static const char* BACKLIGHT_NAME[5] = { "", "low", "medium", "high", "max" };
  * or with Modern > "Widescreen: this place with black sides". */
 extern char g_scene_map[32], g_scene_movie[32];
 extern uint64_t g_scene_movie_frame;
-typedef struct { char what, kind; char name[30]; } SceneRule;   /* what: 'b' bars, 's' stacked; kind: 'm' map, 'v' movie */
+typedef struct { char what, kind; char name[30]; char night; } SceneRule;   /* night: only while the 3D is mostly dark */   /* what: 'b' bars, 's' stacked; kind: 'm' map, 'v' movie */
 static const SceneRule SCENE_RULES[] = {
-    { 'b', 'm', "M01M12" },                                       /* the starry sky (a new game's start, the story's turns) */
-    { 'b', 'm', "X01M01" },                                       /* the way up to the Observatory: a painted sky that ends */
-    { 0, 0, "" }                                                  /* (end) */
+    { 'b', 'm', "M01M12", 1 },                                    /* the starry sky (a new game's start, the story's turns): while it shows */
+    { 'b', 'm', "X01M01", 0 },                                    /* the way up to the Observatory: a painted sky that ends */
+    { 0, 0, "", 0 }                                               /* (end) */
 };
 static SceneRule g_user_rules[128]; static int g_n_user_rules = -1;
 static void scene_rules_load(void) {
@@ -274,7 +274,14 @@ static int scene_rule(void) {                                     /* 0, 'b' or '
         char kind = pass == 0 ? 'v' : 'm';
         if (!name || !name[0]) continue;
         for (int i = 0; i < g_n_user_rules; i++) if (g_user_rules[i].kind == kind && !strcmp(g_user_rules[i].name, name)) return g_user_rules[i].what == 'w' ? 0 : g_user_rules[i].what;
-        for (int i = 0; SCENE_RULES[i].what; i++) if (SCENE_RULES[i].kind == kind && !strcmp(SCENE_RULES[i].name, name)) return SCENE_RULES[i].what;
+        for (int i = 0; SCENE_RULES[i].what; i++) if (SCENE_RULES[i].kind == kind && !strcmp(SCENE_RULES[i].name, name)) {
+            if (SCENE_RULES[i].night) {                           /* only while its night sky shows (its other scenes: widescreen, v34.2) */
+                extern int g_3d_dark; static int dark, n;
+                if (g_3d_dark != dark) { if (++n >= 8) { dark = g_3d_dark; n = 0; } } else n = 0;
+                if (!dark) continue;
+            }
+            return SCENE_RULES[i].what;
+        }
         /* A movie (the game's animated cutscenes) is one picture over both screens:
          * shown stacked, as on the DS, unless widescreen.txt says "wide movie NAME" */
         if (pass == 0) return 's';
