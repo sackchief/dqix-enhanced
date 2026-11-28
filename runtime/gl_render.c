@@ -1589,22 +1589,15 @@ int gl_ui_unshift(int* x, int y) {           /* a point on the 3D screen where a
 }
 extern int gl_ui_dump_frame(void);
 int g_ui_bg2d;   /* 8x8 cells outside the 3D scene with a 2D picture there (not black): a menu screen's own background */
-int g_3d_dark;   /* the 3D is mostly dark (night sky): frontend_sdl.c scene_rule */
-int g_ui_flat2d; /* the 2D outside the 3D is one flat colour (a white flash, a fade): no menu screen, v34.2 */
+int g_ui_all3d;  /* the 3D layer over (nearly) the whole screen (v34.2) */
 static int ui_classify(void) {
-    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_flat2d = 0;
+    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_all3d = 0;
     if (g_ui_shift <= 0) return 0;
-    {   /* one flat colour everywhere the 3D isn't (a flash, a fade, a card): counted apart */
-        long n = 0, off = 0; uint32_t c0 = 0; int have = 0;
-        for (int i = 0; i < 256 * 192; i += 3) {
-            if ((g_comp_info[i * 4] & 3) == 1) continue;
-            uint32_t c = g_engine_out[0][i] & 0xFFFFFF;
-            if (!have) { c0 = c; have = 1; }
-            n++;
-            int dr = (int)((c >> 16) & 0xFF) - (int)((c0 >> 16) & 0xFF), dg = (int)((c >> 8) & 0xFF) - (int)((c0 >> 8) & 0xFF), db = (int)(c & 0xFF) - (int)(c0 & 0xFF);
-            off += dr > 24 || dr < -24 || dg > 24 || dg < -24 || db > 24 || db < -24;
-        }
-        g_ui_flat2d = n > 1000 && off * 100 < n * 3;
+    {   /* the 3D layer over (nearly) the whole screen: a flash or a fade drawn in 3D (a few big
+         * polygons), not a menu screen's own 2D background (v34.2) */
+        long k1 = 0, n = 0;
+        for (int i = 0; i < 256 * 192; i += 5) { k1 += (g_comp_info[i * 4] & 3) == 1; n++; }
+        g_ui_all3d = k1 * 100 >= n * 95;
     }
     static uint8_t cell[24][32]; static int16_t comp[24][32];
     extern uint8_t g_ui_field[24][32];
@@ -1690,6 +1683,8 @@ static int ui_classify(void) {
         }
         int hh = y1 - y0 + 1;
         if (g_ui_battle) {                                               /* battles: the messages at the bottom, */
+            if (g == 1 && t <= 6) continue;                              /* (a small sprite: the target arrow over a monster, which belongs where
+                                                                          * the monster is, not with the messages: it jumped right and back, v34.2) */
             if (y0 >= 12 && hh <= 10 && !g_ui_hold2) {                   /* clear of the party's panels as far as the right edge allows */
                 for (int k = 0; k < t; k++) g_move[qy[k]][qx[k]] |= (uint8_t)(1 << g);
                 extern int g_ui_battle_left;
@@ -1808,19 +1803,9 @@ void gl_compose(int a_on_top, int lcd_on) {
     p_glUniform1f(p_glGetUniformLocation(prog_comp, "u_wtot"), W);
     p_glUniform1f(p_glGetUniformLocation(prog_comp, "u_wside"), (float)g_wside);
     p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_bars"), g_gl_bars);
-    {   /* how dark the 3D is (the starry sky's narration: black sides only while the night sky shows, v34.2) */
-        extern int g_3d_dark;
-        long n = 0, lum = 0;
-        if (has3d) for (int i = 0; i < 256 * 192; i += 7) {
-            if ((g_comp_info[i * 4] & 3) != 1) continue;
-            uint32_t c = g_comp_c2[i];
-            lum += (long)(((c >> 16) & 0xFF) * 3 + ((c >> 8) & 0xFF) * 6 + (c & 0xFF)) / 10; n++;
-        }
-        g_3d_dark = n > 3000 && lum < n * 64;
-    }
     {   /* dynamic widescreen: which of the 3D screen's 2D windows move right */
         int sh = has3d && g_wside > 0 ? ui_classify() : 0;
-        if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; memset(g_move, 0, sizeof g_move); }
+        if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; g_ui_all3d = 0; memset(g_move, 0, sizeof g_move); }
         p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_shift"), sh);
         p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_move"), 8);
         p_glActiveTexture(GL_TEXTURE8); p_glBindTexture(GL_TEXTURE_2D, tex_move);

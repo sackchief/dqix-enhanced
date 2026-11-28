@@ -275,10 +275,11 @@ static int scene_rule(void) {                                     /* 0, 'b' or '
         if (!name || !name[0]) continue;
         for (int i = 0; i < g_n_user_rules; i++) if (g_user_rules[i].kind == kind && !strcmp(g_user_rules[i].name, name)) return g_user_rules[i].what == 'w' ? 0 : g_user_rules[i].what;
         for (int i = 0; SCENE_RULES[i].what; i++) if (SCENE_RULES[i].kind == kind && !strcmp(SCENE_RULES[i].name, name)) {
-            if (SCENE_RULES[i].night) {                           /* only while its night sky shows (its other scenes: widescreen, v34.2) */
-                extern int g_3d_dark; static int dark, n;
-                if (g_3d_dark != dark) { if (++n >= 8) { dark = g_3d_dark; n = 0; } } else n = 0;
-                if (!dark) continue;
+            if (SCENE_RULES[i].night) {                           /* only while its starry sky shows (the prologue's other scenes share the map: widescreen, v34.2) */
+                extern int g_ui_npoly; static int sky, n;          /* the sky: a dome of about 110 polygons; the village: 195 and more */
+                int now = g_ui_npoly > 0 && g_ui_npoly < 160;
+                if (now != sky) { if (++n >= 8) { sky = now; n = 0; } } else n = 0;
+                if (!sky) continue;
             }
             return SCENE_RULES[i].what;
         }
@@ -494,6 +495,10 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         for (int i = 0; i < 2; i++) { float t = v->topx[i]; v->topx[i] = v->botx[i]; v->botx[i] = t; }
     }
     v->win_w = ww; v->win_h = wh;
+    {   static int lg = -1; static float last[6]; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests: the layout as it changes */
+        float now[6] = { v->top[0], v->top[2], v->bot[0], v->bot[2], v->topx[0], v->botx[0] };
+        if (lg && !second && memcmp(now, last, sizeof now)) { memcpy(last, now, sizeof now);
+            fprintf(stderr, "lay f%llu top %.0f+%.0f bot %.0f+%.0f tx %.0f bx %.0f cw %.0f\n", (unsigned long long)g_frame, now[0], now[1], now[2], now[3], now[4], now[5], v->cw); } }
     float sc = fminf((float)ww / v->cw, (float)wh / v->ch);
     if (g_opt.actual && g_actual_sc > 0) { if (g_actual_sc < sc) sc = g_actual_sc; }   /* real size (smaller if it doesn't fit) */
     else if (g_opt.integer && sc >= 1.0f) sc = floorf(sc);
@@ -1496,6 +1501,10 @@ static void auto_scale(void) {
 /* What the game itself depends on, worked out each frame even when nothing is
  * shown (DQIX_PRESENT_FROM): the widescreen width, and so what counts as in view. */
 static void present_gl_state(void) {
+    {   static int lg = -1; static char last[32]; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests: the map as it changes */
+        if (lg && strcmp(last, g_scene_map)) { snprintf(last, sizeof last, "%s", g_scene_map); fprintf(stderr, "map f%llu %s\n", (unsigned long long)g_frame, last); }
+        static int lw = -9; int sd; int w = g_gl ? gl_wide_shown(&sd) : -1;
+        if (lg && w != lw) { lw = w; fprintf(stderr, "wide f%llu shown %d\n", (unsigned long long)g_frame, w); } }
     {   int r = g_wide && !g_classic ? scene_rule() : 0;
         g_gl_bars = r == 'b';
         g_scene_stack = r == 's';
@@ -1533,9 +1542,9 @@ static void present_gl(void) {
          * Windows over the field (the menu, its lists) keep moving right instead. */
         static int over, under;
         extern int g_ui_scene, g_ui_windows3d;
-        extern int g_ui_bg2d, g_ui_flat2d;
-        int menu_screen = on && !g_ui_battle3d && !g_ui_flat2d && (g_ui_area3d >= 1000 ||                     /* a 3D picture over the whole screen (Stella's) */
-                          (g_ui_scene < 24 * 32 * 4 / 10 && g_ui_bg2d >= 160));             /* hardly any scene, and a 2D picture of its own
+        extern int g_ui_bg2d, g_ui_all3d;                          /* (a flash drawn in 3D over it all is no menu screen: v34.2) */
+        int menu_screen = on && !g_ui_battle3d && (g_ui_area3d >= 1000 || (!g_ui_all3d &&                     /* a 3D picture over the whole screen (Stella's) */
+                          (g_ui_scene < 24 * 32 * 4 / 10 && g_ui_bg2d >= 160)));             /* hardly any scene, and a 2D picture of its own
                                                                                                * around it (the quest list), not black */
         if (menu_screen) { over++; under = 0; } else { under++; over = 0; }
         if (!on) g_ui_plain = 0;
@@ -1543,9 +1552,9 @@ static void present_gl(void) {
         else if (g_ui_plain && (under >= 6 || (under >= 1 && g_ui_scene >= 24 * 32 * 3 / 4))) g_ui_plain = 0;   /* (the field back: at once) */
         g_ui_hold = g_ui_plain; gl_set_ui_hold(g_ui_plain);
         {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_UILOG") != NULL;     /* tests: what the menu-screen test sees */
-            extern int g_ui_npoly;
-            if (lg && on) fprintf(stderr, "ui f%llu scene %d win3d %d area3d %d area2d %d battle %d plain %d n %d bg2d %d\n", (unsigned long long)g_frame,
-                                  g_ui_scene, g_ui_windows3d, g_ui_area3d, gl_ui_area(), g_ui_battle3d, g_ui_plain, g_ui_npoly, g_ui_bg2d); }
+            extern int g_ui_npoly, g_ui_all3d;
+            if (lg && on) fprintf(stderr, "ui f%llu scene %d win3d %d area3d %d area2d %d battle %d plain %d n %d bg2d %d all3d %d\n", (unsigned long long)g_frame,
+                                  g_ui_scene, g_ui_windows3d, g_ui_area3d, gl_ui_area(), g_ui_battle3d, g_ui_plain, g_ui_npoly, g_ui_bg2d, g_ui_all3d); }
     }
     {   static int lg = -1; static uint64_t last = ~0ull;                   /* tests: the overlays loaded, as they change */
         if (lg < 0) lg = getenv("DQIX_OVLLOG") != NULL;

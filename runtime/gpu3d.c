@@ -1673,7 +1673,7 @@ static int ysort_cmp(const void* a, const void* b) {
  * were) for the mouse: gpu3d_ui_unshift. */
 int g_ui_shift3d, g_ui_battle3d, g_ui_hold, g_ui_area3d, g_ui_battle_left, g_ui_battle_top, g_ui_scene = 768, g_ui_windows3d;   /* scene: 8x8 cells the 3D scene covers; windows3d: cells under windows */   /* battle_left: DS x the battle messages start at (right of the panels) */     /* hold: a submenu, nothing moved; area: 8x8 cells under moving windows */
 uint8_t g_ui_field[24][32];   /* 8x8 cells the 3D scene (not its windows) is drawn in */
-int g_ui_npoly;   /* polygons drawn (tests' log) */
+int g_ui_npoly;   /* polygons drawn (tests' log; the starry sky's black sides) */
 static int g_ui_nrect; static int g_ui_rect[32][5];   /* moved windows: x0, y0, x1, y1 where they really are, and how far */
 int gl_ui_dump_frame(void) {             /* DQIX_UICELLS=frame[,frame...]: tests, log the windows found then */
     static char list[4000]; static int init;
@@ -1831,6 +1831,7 @@ static void gl_frame(void) {
     int n = 0, nop = 0;
     HPoly** list = render_list; u32 count = render_n;
     if (w_render_side > 0) { list = wrender_list; count = wrender_n; }
+    g_ui_npoly = (int)count;                                      /* (every frame: the starry sky's test needs it with the windows not moving, v34.2) */
     int shift_ui = w_render_side > 0 && g_ui_shift3d > 0 ? ui_shift_classify(list, count, w_render_side) : 0;
     for (u32 i = 0; i < count; i++) {
         HPoly* h = list[i];
