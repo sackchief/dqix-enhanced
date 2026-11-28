@@ -169,7 +169,9 @@ the same room.
 - [x] **v34.2**: 4x 3D resolution by default; Dynamic Widescreen's opening
       (the title in the DS's order, the starry sky with black sides and its
       narration centred, the prologue's village widescreen, white flashes
-      no longer jumping right).
+      no longer jumping right); the relay serves only DQIX Enhanced v34.2
+      and later (the game names itself; older builds and forks get a
+      message; sessions of 12 hours at most).
 - [x] **v34.1**: SDL3.dll next to the game for RecompLauncher ("failed
       loading SDL3 library"); DQIX Enhanced listed on RecompLauncher.
 - [x] **v34 released as stable**: the in-game menu (` or the controller's
