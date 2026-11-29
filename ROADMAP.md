@@ -166,6 +166,8 @@ the same room.
 
 ## Done
 
+- [x] **v35.5**: an update always compiles the new version: the build no longer
+      trusts file dates (an update could keep the old program and still say v35.3).
 - [x] **v35.4**: SDL3.dll's own DLLs (libiconv-2.dll) ship with the game, so
       RecompLauncher starts it on every Windows PC (Flardarmar, #66).
 - [x] **v35.3**: presets (and the one-time reset) undo a screen swap left on.

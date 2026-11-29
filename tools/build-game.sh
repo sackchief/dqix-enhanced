@@ -83,6 +83,23 @@ RC
     fi
 }
 
+# An update (the game's own, or RecompLauncher's) unpacks the files with the date they
+# were committed, which can be older than this PC's last build: make then sees nothing
+# new and keeps the old version's program (the game still says it's the old version).
+# So the build remembers what the runtime looked like and compiles it again when it changed.
+# (The generated C needs none of this: recomp/build.py only rewrites what changed.)
+mkdir -p build/obj
+RTSUM=$(cat build.mk runtime/* third_party/libslirp/*/* 2>/dev/null | cksum | tr -s ' ' '-')
+CPUSUM=$(cat runtime/cpu.h runtime/coro.h 2>/dev/null | cksum | tr -s ' ' '-')
+if [ "$(cat build/obj/runtime-sum.txt 2>/dev/null)" != "$RTSUM" ]; then
+    rm -rf build/obj/rt build/obj/slirp
+fi
+# the game's code only depends on cpu.h; it takes long, so only when cpu.h really changed
+# (a build from before this check counts as up to date)
+if [ -f build/obj/cpu-sum.txt ] && [ "$(cat build/obj/cpu-sum.txt)" != "$CPUSUM" ]; then
+    rm -rf build/obj/gen build/obj/gen7
+fi
+
 JOBS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)   # macOS has no nproc
 STEP="compiling"; echo "== Compiling (the first time takes a while; later builds only redo what changed)"
 mkdir -p game
@@ -122,6 +139,8 @@ MINGW*|MSYS*)
          CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" \
          LDFLAGS="$OWN_LD" "$EXE" core ;;
 esac
+
+echo "$RTSUM" > build/obj/runtime-sum.txt; echo "$CPUSUM" > build/obj/cpu-sum.txt   # compiled: remember what from
 
 echo "== Putting the game folder together"
 mkdir -p game/data game/skins
