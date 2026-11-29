@@ -333,7 +333,10 @@ static void wide_submit(int nverts, int facing) {
             s64 sx = x * 128 / (w ? w : 1), sy = y * 96 / (w ? w : 1);           /* DS pixels from the middle */
             if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
         }
-        edge_panel = ok && onedge && x1 - x0 >= 64 && y1 - y0 >= 64;
+        /* ...and on the screen (a veil's piece reaches its edge, not past it): the clouds flown
+         * through on the way to the Observatory are flat and close too, but run far past
+         * the edges, and stretching them made streaks (v34.2) */
+        edge_panel = ok && onedge && x1 - x0 >= 64 && y1 - y0 >= 64 && x0 >= -130 && x1 <= 130 && y0 >= -98 && y1 <= 98;
     }
     Vtx cv[10];
     for (int i = 0; i < nverts; i++) {
@@ -1673,7 +1676,7 @@ static int ysort_cmp(const void* a, const void* b) {
  * were) for the mouse: gpu3d_ui_unshift. */
 int g_ui_shift3d, g_ui_battle3d, g_ui_hold, g_ui_area3d, g_ui_battle_left, g_ui_battle_top, g_ui_scene = 768, g_ui_windows3d;   /* scene: 8x8 cells the 3D scene covers; windows3d: cells under windows */   /* battle_left: DS x the battle messages start at (right of the panels) */     /* hold: a submenu, nothing moved; area: 8x8 cells under moving windows */
 uint8_t g_ui_field[24][32];   /* 8x8 cells the 3D scene (not its windows) is drawn in */
-int g_ui_npoly;   /* polygons drawn (tests' log) */
+int g_ui_npoly;   /* polygons drawn (tests' log; the starry sky's black sides) */
 static int g_ui_nrect; static int g_ui_rect[32][5];   /* moved windows: x0, y0, x1, y1 where they really are, and how far */
 int gl_ui_dump_frame(void) {             /* DQIX_UICELLS=frame[,frame...]: tests, log the windows found then */
     static char list[4000]; static int init;
@@ -1762,7 +1765,8 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
         if (r == a && w >= 240 && hh >= 150) g_ui_area3d += 1000;       /* flat pictures over the whole screen (DQVC): a screen of its own */
         int sh = g_ui_shift3d, dy = 0;
         if (g_ui_battle3d) {                                             /* the battle messages (lines, or their box): clear of the panels, */
-            mv = gb[r][1] >= 96 && hh <= 100;                            /* as far as the right edge allows */
+            mv = gb[r][1] >= 96 && hh <= 100 && w >= 24;                 /* as far as the right edge allows (not the target pointer, 16 wide: */
+                                                                        /* it bobs across y 96 and jumped sideways each time, v34.2) */
             int need = g_ui_battle_left - gb[r][0], room = 255 + side - gb[r][2];
             if (need > sh) sh = need;
             if (sh > room) sh = room < g_ui_shift3d ? g_ui_shift3d : room;
@@ -1831,6 +1835,7 @@ static void gl_frame(void) {
     int n = 0, nop = 0;
     HPoly** list = render_list; u32 count = render_n;
     if (w_render_side > 0) { list = wrender_list; count = wrender_n; }
+    g_ui_npoly = (int)count;                                      /* (every frame: the starry sky's test needs it with the windows not moving, v34.2) */
     int shift_ui = w_render_side > 0 && g_ui_shift3d > 0 ? ui_shift_classify(list, count, w_render_side) : 0;
     for (u32 i = 0; i < count; i++) {
         HPoly* h = list[i];

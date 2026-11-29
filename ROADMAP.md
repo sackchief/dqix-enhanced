@@ -3,7 +3,7 @@
 What's planned for DQIX Enhanced, roughly in order. Done items move to the
 bottom with the version they arrived in.
 
-## Next: v35
+## Next: v36
 
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
@@ -39,7 +39,7 @@ bottom with the version they arrived in.
 
 ## Then
 
-- [ ] **Direct connections between players** (v35): friends connect
+- [ ] **Direct connections between players** (v36): friends connect
       straight to each other where their networks allow (the MIT-licensed
       recomp-net approach, with credit), and the relay is only the fallback.
 - [ ] **A reported bug with coups de grâce** (what goes wrong isn't known
@@ -59,7 +59,7 @@ what's missing is everything around it.
 - [ ] **Installing on Linux**: rakmahefa's AppImage builder (v32) builds
       the game from your ROM; still to come: a desktop shortcut for the
       game and the updater without `.bat` files.
-- [ ] **Steam Deck** (the v35 headline; in v34: "should work through the
+- [ ] **Steam Deck** (the v36 headline; in v34: "should work through the
       Linux AppImage, testers wanted"):
       - building with no compiler on SteamOS: BUILD.sh falls back to the
         AppImage's own toolchain (so RecompLauncher works on the Deck too);
@@ -166,6 +166,26 @@ the same room.
 
 ## Done
 
+- [x] **v35.3**: presets (and the one-time reset) undo a screen swap left on.
+- [x] **v35.2**: the DS Lite screen filter off by default (new installs,
+      the widescreen presets, settings reset by v35.1); Classic Mode keeps it.
+- [x] **v35.1**: every player's screen settings start fresh in Dynamic
+      Widescreen once, with a message pointing to Presets
+      (settings_version in settings.ini: later versions change nothing).
+- [x] **v35** (was to be v34.2): Presets instead of Modern (Basic and
+      Dynamic Widescreen at 4x, Classic Mode with five layouts); Dynamic
+      Widescreen by default for new installs; updates see the number after
+      the dot; BUILD.sh fetches its own build tools on a Linux without them
+      (the Steam Deck); the clouds' rims and stretching, white screens, the
+      battle pointer, a party of one's experience window, black sides at the
+      top of the Observatory. And: 4x 3D resolution by default; Dynamic Widescreen's opening
+      (the title in the DS's order, the starry sky with black sides and its
+      narration centred, the prologue's village widescreen, white flashes
+      no longer jumping right); the relay serves only DQIX Enhanced v35
+      and later (the game names itself; older builds and forks get a
+      message; sessions of 12 hours at most).
+- [x] **v34.1**: SDL3.dll next to the game for RecompLauncher ("failed
+      loading SDL3 library"); DQIX Enhanced listed on RecompLauncher.
 - [x] **v34 released as stable**: the in-game menu (` or the controller's
       Home button; nothing opens a window of its own), Linux as beta (also
       ARM64, https relay), macOS and the Steam Deck as experimental,
