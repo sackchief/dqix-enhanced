@@ -297,6 +297,9 @@ static int g_menu_on;                                             /* ...the main
 static float g_bd_alpha, g_bd_alpha2[2], g_bd_white, g_bd_white2[2];                    /* ...how much of that art shows (it fades), how white (the game's fades to white), how well it fits */
 static int g_bd_w, g_bd_h;                                        /* its size (0: none) */
 static int g_bd_n = -1, g_bd_cur = -1;                            /* how many images (one per time of day); the one shown (-1: none) */
+static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each image's size */
+static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
+static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
 static int g_ui_plain;                                            /* dynamic widescreen: a menu screen of its own: the DS's picture as it is, 4:3 at the right */
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
@@ -396,6 +399,16 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         big[0] = cx0 + (wx0 - cx0) * t; big[2] = cww + (ww - cww) * t;
         bigx[0] = ctx0 + (wtx0 - ctx0) * t; bigx[1] = big[2];
         big[1] = 0; big[3] = 192;
+        /* the DS's picture 4:3 at the right with black beside it (a screen of its own, like character
+         * creation): its art beside it when there is some for it (backdrops/chargen.png, chargen_update) */
+        g_big_plain = dyn && !(which >= 0 && !flip && !(dyn && g_ui_plain)); g_big_top = topbig;
+        if (g_gl && g_big_plain && g_cg_cur >= 0 && (g_bd_alpha2[0] > 0 || g_bd_white2[0] > 0)) {
+            float k = (float)g_bd_h_of[g_cg_cur] / 192.0f;
+            v->bd[2] = (float)g_bd_w_of[g_cg_cur] / k; v->bd[3] = 192; v->bd[0] = big[0] + 256 - v->bd[2]; v->bd[1] = 0;
+            v->bd_which = g_cg_cur; v->bd_pix = 48; v->bd_scr[0] = big[0]; v->bd_scr[1] = 0; v->bd_scr[2] = 256; v->bd_scr[3] = 192;
+            v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = v->bd_alpha2[1] = g_bd_alpha2[0];
+            v->bd_white = g_bd_white; v->bd_white2[0] = v->bd_white2[1] = g_bd_white2[0];
+        }
         if (!g_wide_dyn) {
             static const float SW[3] = { 64, 256.0f / 3, 128 }, SH[3] = { 48, 64, 96 };
             int z = g_small_size < 0 || g_small_size > 2 ? 1 : g_small_size, c = g_small_corner & 3;
@@ -501,7 +514,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         if (g_gl && g_menu_on && g_bd_h > 0 && (g_bd_alpha > 0 || g_bd_white > 0)) {   /* the main menu's art: its height the two screens', the DS's picture in its middle */
             float k = (float)g_bd_h / 384.0f;
             v->bd[2] = (float)g_bd_w / k; v->bd[3] = 384; v->bd[0] = (256 - v->bd[2]) / 2; v->bd[1] = 0;
-            v->bd_which = g_bd_cur; v->bd_pix = 48; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white; v->bd_white2[0] = g_bd_white2[0]; v->bd_white2[1] = g_bd_white2[1];
+            v->bd_which = g_bd_cur; v->bd_pix = 48; v->bd_scr[0] = 0; v->bd_scr[1] = 0; v->bd_scr[2] = 256; v->bd_scr[3] = 384; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white; v->bd_white2[0] = g_bd_white2[0]; v->bd_white2[1] = g_bd_white2[1];
         }
     }
     if (!wide) { v->top[2] = v->bot[2] = 256; v->top[3] = v->bot[3] = 192; }
@@ -1447,8 +1460,8 @@ static uint8_t g_bd_sig[BD_MAX][2][96][3];                        /* their colou
 static void menu_backdrop_load(void) {
     g_bd_n = 0;
     if (getenv("DQIX_NO_BACKDROP")) return;
-    static const char* const NAMES[BD_MAX] = { "menu.png", "menu-2.png", "menu-3.png", "menu-4.png", "menu-5.png", "menu-6.png" };
-    for (int f = 0; f < BD_MAX; f++) {
+    static const char* const NAMES[BD_MAX - 1] = { "menu.png", "menu-2.png", "menu-3.png", "menu-4.png", "menu-5.png" };   /* (the last slot: character creation's) */
+    for (int f = 0; f < BD_MAX - 1; f++) {
         char path[64]; snprintf(path, sizeof path, "backdrops/%s", NAMES[f]);
         int w, h, n;
         uint8_t* px = stbi_load(path, &w, &h, &n, 4);
@@ -1469,20 +1482,35 @@ static void menu_backdrop_load(void) {
             }
         gl_set_backdrop(g_bd_n, px, w, h);
         stbi_image_free(px);
+        g_bd_w_of[g_bd_n] = w; g_bd_h_of[g_bd_n] = h;
         g_bd_w = w; g_bd_h = h; g_bd_n++;
     }
 }
 /* one screen (h: 0 top, 1 bottom) against image b: the brightness that fits best and the
  * median difference at it (against the colours' own brightness: a few rows of detail don't count) */
-static void menu_backdrop_fit(int b, int h, const uint32_t* scr, const uint8_t* info3d, double* gain, double* off, float* med) {
+/* a screen pixel as shown: where its engine's 3D shows, the picture holds it before the master
+ * brightness (the shader applies that to the 3D), so it is applied here the same way */
+static uint32_t shown_px(uint32_t c, int is3d, uint16_t mb) {
+    if (!is3d) return c;
+    int mode = mb >> 14, f = mb & 31; if (f > 16) f = 16;
+    if (mode != 1 && mode != 2) return c;
+    uint32_t o = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        int v = (int)((c >> sh) & 255);
+        v = mode == 2 ? v - v * f / 16 : v + (255 - v) * f / 16;
+        o |= (uint32_t)v << sh;
+    }
+    return o;
+}
+static void menu_backdrop_fit(int b, int h, const uint32_t* scr, const uint8_t* info3d, uint16_t mb, double* gain, double* off, float* med) {
     /* the screen as shown = gain * the art + off (a fade to black: off 0; to white: off up to 255),
      * from the edge pixels the 2D draws (the pictures hold the game's fades, master brightness
      * included; where 3D shows, they hold what is under it) */
     double sv = 0, sc = 0, svv = 0, svc = 0, n = 0; int cv[48][2][3], use[48][2];
     for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
         int x = sdx ? 255 : 0, y = i * 4 + 2;
-        use[i][sdx] = !(info3d && (info3d[(y * 256 + x) * 4] & 3));
-        uint32_t c = scr[y * 256 + x];
+        use[i][sdx] = 1;
+        uint32_t c = shown_px(scr[y * 256 + x], info3d && (info3d[(y * 256 + x) * 4] & 3), mb);
         for (int ch = 0; ch < 3; ch++) {
             cv[i][sdx][ch] = (int)((c >> (16 - 8 * ch)) & 255);
             if (!use[i][sdx]) continue;
@@ -1490,21 +1518,26 @@ static void menu_backdrop_fit(int b, int h, const uint32_t* scr, const uint8_t* 
             sv += v; sc += cc; svv += v * v; svc += v * cc; n++;
         }
     }
+    /* two fits: a plain scale (a fade to black), and scale + offset (a fade to white); the second
+     * only when it fits clearly better (else the offset just soaks up a picture that doesn't fit) */
+    double fg[2], fo[2]; float fm[2];
     double den = n * svv - sv * sv;
-    *gain = n > 8 && den > 1e-6 ? (n * svc - sv * sc) / den : 0;
-    *off = n > 8 ? (sc - *gain * sv) / n : 0;
-    if (*off < 0) {                                               /* (no lifting below black: a plain scale) */
-        *off = 0; *gain = svv > 0 ? svc / svv : 0;
+    fg[0] = svv > 0 ? svc / svv : 0; fo[0] = 0;
+    fg[1] = n > 8 && den > 1e-6 ? (n * svc - sv * sc) / den : fg[0]; fo[1] = n > 8 ? (sc - fg[1] * sv) / n : 0;
+    if (fo[1] < 0) { fg[1] = fg[0]; fo[1] = 0; }
+    for (int f = 0; f < 2; f++) {
+        float rel[96]; int nr = 0;
+        for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
+            if (!use[i][sdx]) continue;
+            double d = 0, bb = 6;
+            for (int ch = 0; ch < 3; ch++) { double a = fg[f] * g_bd_sig[b][sdx][h * 48 + i][ch] + fo[f]; d += fabs(cv[i][sdx][ch] - a); bb += a; }
+            float r = (float)(d / bb); int j = nr++ - 1;
+            while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
+        }
+        fm[f] = nr ? rel[nr / 2] : 9;
     }
-    float rel[96]; int nr = 0;
-    for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
-        if (!use[i][sdx]) continue;
-        double d = 0, bb = 6;
-        for (int ch = 0; ch < 3; ch++) { double a = *gain * g_bd_sig[b][sdx][h * 48 + i][ch] + *off; d += fabs(cv[i][sdx][ch] - a); bb += a; }
-        float r = (float)(d / bb); int j = nr++ - 1;
-        while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
-    }
-    *med = nr ? rel[nr / 2] : 9;
+    int w = fo[1] > 10 && fm[1] < 0.6f * fm[0];
+    *gain = fg[w]; *off = fo[w]; *med = fm[w];
 }
 /* both screens (nearly) black as shown, master brightness included */
 static int screens_dark(int a_on_top) {
@@ -1527,12 +1560,13 @@ static void menu_backdrop_update(int a_on_top, int on) {
     extern uint8_t g_comp_info[256 * 192 * 4];
     const uint32_t* scr[2] = { g_engine_out[a_on_top ? 0 : 1], g_engine_out[a_on_top ? 1 : 0] };
     const uint8_t* info[2] = { a_on_top ? g_comp_info : NULL, a_on_top ? NULL : g_comp_info };   /* (engine A's: where its 3D shows) */
+    uint16_t mbs[2]; memcpy(&mbs[0], &g_io[(a_on_top ? 0 : 0x1000) + 0x6C], 2); memcpy(&mbs[1], &g_io[(a_on_top ? 0x1000 : 0) + 0x6C], 2);
     double gain[2] = { 0, 0 }, off[2] = { 0, 0 }; float med[2] = { 9, 9 };
     if (g_bd_cur >= 0) {                                          /* the one shown: still the screens' picture? */
         int keep = 1;
         for (int h = 0; h < 2; h++) {
-            menu_backdrop_fit(g_bd_cur, h, scr[h], info[h], &gain[h], &off[h], &med[h]);
-            int faint = gain[h] < 0.15 || off[h] > 200;           /* (nearly black or white: nothing to tell) */
+            menu_backdrop_fit(g_bd_cur, h, scr[h], info[h], mbs[h], &gain[h], &off[h], &med[h]);
+            int faint = (gain[h] < 0.15 && off[h] < 20) || off[h] > 200;   /* (nearly black or white: nothing to tell) */
             if (!faint && (med[h] > 0.3f || gain[h] > 1.6)) keep = 0;
         }
         if (!keep) g_bd_cur = -1;
@@ -1542,7 +1576,7 @@ static void menu_backdrop_update(int a_on_top, int on) {
         for (int b = 0; b < g_bd_n; b++) {
             double gg[2], oo[2]; float mm[2]; int ok = 1, strong = 0;
             for (int h = 0; h < 2; h++) {                         /* (a screen still fading in: a rougher fit will do) */
-                menu_backdrop_fit(b, h, scr[h], info[h], &gg[h], &oo[h], &mm[h]);
+                menu_backdrop_fit(b, h, scr[h], info[h], mbs[h], &gg[h], &oo[h], &mm[h]);
                 if (gg[h] > 0.25 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
                 else if (!(gg[h] <= 0.25 && mm[h] < 0.35f)) ok = 0;
             }
@@ -1558,6 +1592,84 @@ static void menu_backdrop_update(int a_on_top, int on) {
         g_bd_white2[h] = g_bd_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off[h] / 255.0));
     }
     g_bd_alpha = fmaxf(g_bd_alpha2[0], g_bd_alpha2[1]); g_bd_white = fmaxf(g_bd_white2[0], g_bd_white2[1]);
+}
+
+/* Character creation (and any screen the game shows 4:3 at the right, black beside it, in
+ * dynamic widescreen): backdrops/chargen.png, its height the screen's, the screen at its right
+ * end, fills the window to the left of it (the small screen stays over it). Shown while the
+ * screen's left edge fits it, as bright as that edge, frame by frame (as the main menu's). */
+static uint8_t g_cg_sig[96][3];                                   /* its colours by the screen's left edge, every 2nd DS row */
+static int g_cg_slot = -2;                                        /* its slot (-1: none; -2: not loaded yet) */
+static void chargen_load(void) {
+    g_cg_slot = -1;
+    if (getenv("DQIX_NO_BACKDROP")) return;
+    int w, h, n;
+    uint8_t* px = stbi_load("backdrops/chargen.png", &w, &h, &n, 4);
+    if (!px) return;
+    float k = (float)h / 192.0f; int x = (int)((float)w - 256 * k) - 3;
+    if (x < 4) { stbi_image_free(px); return; }
+    for (int i = 0; i < 96; i++) {
+        int y = (int)((i * 2 + 1) * k);
+        for (int c = 0; c < 3; c++) {
+            int t = 0;
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                int yy = y + dy < 0 ? 0 : y + dy >= h ? h - 1 : y + dy;
+                t += px[((size_t)yy * w + x + dx) * 4 + c];
+            }
+            g_cg_sig[i][c] = (uint8_t)(t / 9);
+        }
+    }
+    g_cg_slot = BD_MAX - 1;
+    gl_set_backdrop(g_cg_slot, px, w, h);
+    g_bd_w_of[g_cg_slot] = w; g_bd_h_of[g_cg_slot] = h;
+    stbi_image_free(px);
+}
+static void chargen_update(int a_on_top) {
+    int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single) && g_big_plain && !g_menu_on && !g_title_on;
+    if (!on) { g_cg_cur = -1; return; }
+    if (g_cg_slot == -2) chargen_load();
+    if (g_cg_slot < 0) return;
+    int eng = g_big_top == !!a_on_top ? 0 : 1;                    /* the big screen's engine */
+    extern uint8_t g_comp_info[256 * 192 * 4];
+    const uint32_t* scr = g_engine_out[eng];
+    /* the screen as shown = gain * the art + off, from its left edge's 2D pixels (as menu_backdrop_fit) */
+    double sv = 0, sc = 0, svv = 0, svc = 0, n = 0; int cv[96][3], use[96];
+    uint16_t mb; memcpy(&mb, &g_io[(eng ? 0x1000 : 0) + 0x6C], 2);
+    for (int i = 0; i < 96; i++) {
+        int y = i * 2 + 1;
+        use[i] = 1;
+        uint32_t c = shown_px(scr[y * 256], eng == 0 && (g_comp_info[(y * 256) * 4] & 3), mb);
+        for (int ch = 0; ch < 3; ch++) {
+            cv[i][ch] = (int)((c >> (16 - 8 * ch)) & 255);
+            if (!use[i]) continue;
+            double v = g_cg_sig[i][ch], cc = cv[i][ch];
+            sv += v; sc += cc; svv += v * v; svc += v * cc; n++;
+        }
+    }
+    double fg[2], fo[2]; float fm[2], den = (float)(n * svv - sv * sv);   /* (scale; scale + offset only when clearly better: as menu_backdrop_fit) */
+    fg[0] = svv > 0 ? svc / svv : 0; fo[0] = 0;
+    fg[1] = n > 8 && den > 1e-6f ? (n * svc - sv * sc) / den : fg[0]; fo[1] = n > 8 ? (sc - fg[1] * sv) / n : 0;
+    if (fo[1] < 0) { fg[1] = fg[0]; fo[1] = 0; }
+    for (int f = 0; f < 2; f++) {
+        float rel[96]; int nr = 0;
+        for (int i = 0; i < 96; i++) {
+            if (!use[i]) continue;
+            double d = 0, bb = 6;
+            for (int ch = 0; ch < 3; ch++) { double a = fg[f] * g_cg_sig[i][ch] + fo[f]; d += fabs(cv[i][ch] - a); bb += a; }
+            float r = (float)(d / bb); int j = nr++ - 1;
+            while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
+        }
+        fm[f] = nr ? rel[nr / 2] : 9;
+    }
+    int wf = fo[1] > 10 && fm[1] < 0.6f * fm[0];
+    double gain = fg[wf], off = fo[wf]; float med = fm[wf];
+    int faint = (gain < 0.15 && off < 20) || off > 200;
+    if (g_cg_cur >= 0) { if (!faint && (med > 0.3f || gain > 1.6)) g_cg_cur = -1; }
+    else if (gain > 0.1 && gain < 1.6 && med < 0.15f) g_cg_cur = g_cg_slot;   /* (from early in a fade in) */
+    {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && g_cg_cur != was) { was = g_cg_cur; fprintf(stderr, "chargen art f%llu %d (off by %.2f, brightness %.2f)\n", (unsigned long long)g_frame, g_cg_cur, med, gain); } }
+    g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_alpha = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain));
+    g_bd_white2[0] = g_bd_white2[1] = g_bd_white = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off / 255.0));
 }
 
 /* Dynamic widescreen, the title screen: its movie plays on the top screen and the
@@ -1792,6 +1904,7 @@ static void present_gl(void) {
     wide_update((pow >> 15) & 1);
     hud_update((pow >> 15) & 1);
     movie_crop_update((pow >> 15) & 1);
+    chargen_update((pow >> 15) & 1);
     gl_dump_hook();
     test_hooks();
     {   /* widescreen: the small screen see-through (O), but solid while the mouse is on it */

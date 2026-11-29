@@ -1,6 +1,17 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly7**
+
+- **Character creation fills the window in Dynamic Widescreen**: the
+  blue background continues to the left of the screen, under the small
+  screen, instead of black (new art: `backdrops/chargen.png`). It joins
+  the game's picture the same way as the main menu's art, and fades in
+  and out with it frame by frame.
+- **The main menu's art beside the bottom screen** now also follows the
+  fades exactly (the bottom screen's picture is drawn as 3D there, which
+  the game fades separately).
+
 **New in v36-nightly6**
 
 - **The art fades exactly with the menu**: measured frame by frame, the
