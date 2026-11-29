@@ -1,6 +1,17 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly4**
+
+- **Character creation and the other screens before an adventure keep the
+  usual Dynamic Widescreen layout**: only the main menu itself is stacked
+  with the art (nightly2 and 3 stacked everything from the title screen
+  until an adventure began).
+- **No hard edge between the screens and the art**: the screens' sides
+  fade into the art, while letters and windows near the edge stay sharp.
+- **Pressing START on the title screen** no longer jumps to another layout
+  for a moment before the menu.
+
 **New in v36-nightly3**
 
 - **The main menu's art follows the time of day**: the menu's picture

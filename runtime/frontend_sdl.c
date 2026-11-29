@@ -501,7 +501,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         if (g_gl && g_menu_on && g_bd_h > 0 && (g_bd_alpha > 0 || g_bd_white > 0)) {   /* the main menu's art: its height the two screens', the DS's picture in its middle */
             float k = (float)g_bd_h / 384.0f;
             v->bd[2] = (float)g_bd_w / k; v->bd[3] = 384; v->bd[0] = (256 - v->bd[2]) / 2; v->bd[1] = 0;
-            v->bd_which = g_bd_cur; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white;
+            v->bd_which = g_bd_cur; v->bd_fade = 14; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white;
         }
     }
     if (!wide) { v->top[2] = v->bot[2] = 256; v->top[3] = v->bot[3] = 192; }
@@ -1493,8 +1493,22 @@ static void menu_backdrop_fit(int b, int h, const uint32_t* scr, double* gain, f
     }
     *med = rel[nr / 2];
 }
-static void menu_backdrop_update(int a_on_top) {
-    if (!g_menu_on) { g_bd_cur = -1; g_bd_alpha = g_bd_alpha2[0] = g_bd_alpha2[1] = 0; return; }
+/* both screens (nearly) black as shown, master brightness included */
+static int screens_dark(int a_on_top) {
+    for (int h = 0; h < 2; h++) {
+        const uint32_t* scr = g_engine_out[(h == 0) == !!a_on_top ? 0 : 1];
+        uint16_t mb; memcpy(&mb, &g_io[((h == 0) == !!a_on_top ? 0 : 0x1000) + 0x6C], 2);
+        int f = (mb >> 14) == 2 ? (mb & 31) > 16 ? 16 : (mb & 31) : 0;
+        for (int y = 4; y < 192; y += 12) for (int x = 4; x < 256; x += 12) {
+            uint32_t c = scr[y * 256 + x];
+            int m = (int)(c >> 16 & 255); if ((int)(c >> 8 & 255) > m) m = (int)(c >> 8 & 255); if ((int)(c & 255) > m) m = (int)(c & 255);
+            if (m * (16 - f) / 16 > 24) return 0;
+        }
+    }
+    return 1;
+}
+static void menu_backdrop_update(int a_on_top, int on) {
+    if (!on) { g_bd_cur = -1; g_bd_alpha = g_bd_alpha2[0] = g_bd_alpha2[1] = 0; return; }
     if (g_bd_n < 0) menu_backdrop_load();
     if (g_bd_n <= 0) return;
     const uint32_t* scr[2] = { g_engine_out[a_on_top ? 0 : 1], g_engine_out[a_on_top ? 1 : 0] };
@@ -1539,14 +1553,15 @@ static void menu_backdrop_update(int a_on_top) {
  * shown as big as the window allows and of the bottom one only that band (before it
  * shows up, during the opening's credits: the top screen alone). The band is every
  * row seen with something in the last 150 frames (so it doesn't jump about); once the bottom screen
- * has more (the adventure log after START) or there is 3D, the usual layout is back.
+ * has more (the adventure log after START), the usual layout is back.
  * Starts after 20 frames like that, ends at once; the band grows over a few frames. */
 static void movie_crop_update(int a_on_top) {
     static int lo = 192, hi = -1, frames; static uint64_t movie_at = (uint64_t)-1, seen[192]; static char map_at[32];
     if (g_scene_movie_frame != movie_at) { movie_at = g_scene_movie_frame; snprintf(map_at, sizeof map_at, "%s", g_scene_map); }
-    int sd, on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
-                 && !strcmp(g_scene_movie, "TD_nouhin_DS_form.mods") && !strcmp(g_scene_map, map_at)   /* the title's movie, no place since */
-                 && gl_wide_shown(&sd) < 0;                       /* (no 3D) */
+    int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+                 && !strcmp(g_scene_movie, "TD_nouhin_DS_form.mods") && !strcmp(g_scene_map, map_at);   /* the title's movie, no place since */
+    /* (not "no 3D": the menu draws some, and whether it counts depends on the layout; the band, and
+     * the art fitting the menu's picture, tell the title and the menu from the rest) */
     int elig = on;
     if (on) {
         const uint32_t* px = g_engine_out[a_on_top ? 1 : 0];      /* the bottom screen's engine */
@@ -1567,9 +1582,15 @@ static void movie_crop_update(int a_on_top) {
     }
     if (!on) { lo = 192; hi = -1; frames = 0; memset(seen, 0, sizeof seen); }
     else if (frames < 20) frames++;
-    g_title_on = on && frames >= 20;
-    g_menu_on = elig && !g_title_on;                              /* the main menu (and the moments between): stacked */
-    menu_backdrop_update(a_on_top);
+    g_title_on = on && frames >= 20 && hi >= lo;                 /* (only with the band: a black bottom screen alone is a fade, not the title) */
+    /* the main menu: stacked, with its art; recognised by its picture fitting the art (so not
+     * character creation and the like, which keep the usual layout), kept through the black between */
+    {   static int was;
+        int cand = elig && !g_title_on;
+        menu_backdrop_update(a_on_top, cand);
+        g_menu_on = cand && (g_bd_cur >= 0 || (was && screens_dark(a_on_top)));
+        was = g_menu_on;
+    }
     if (!g_title_on) { g_crop[0] = 0; g_crop[1] = 192; }         /* (back at once: one move, not two) */
     else {
         float t0 = hi >= lo ? (lo - 6 < 0 ? 0 : lo - 6) : 192, t1 = hi >= lo ? (hi + 7 > 192 ? 192 : hi + 7) : 192;

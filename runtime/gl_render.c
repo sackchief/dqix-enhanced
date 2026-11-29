@@ -453,6 +453,7 @@ static const char* FS_SCREEN =
     "uniform vec4 u_bdrect;                // ...where on the canvas\n"
     "uniform float u_bdalpha, u_bdwhite;   // ...how much of it (0: none); how white\n"
     "uniform vec2 u_bdalpha2;              // ...beside the top screen, the bottom one\n"
+    "uniform float u_bdfade;               // ...how far into the screens it fades (DS pixels; 0: a hard edge)\n"
     "uniform vec2 u_skinscale;             // canvas units -> skin texture coordinates\n"
     "\n"
     "const mat3 DSL = mat3(0.93, 0.025, 0.008,  0.14, 0.90, -0.03,  -0.07, 0.075, 1.022);\n"
@@ -628,6 +629,10 @@ static const char* FS_SCREEN =
     "    return pow(clamp(screen(sp, in_bot ? 1 : 0), 0.0, 1.0), vec3(1.0 / 2.2));\n"
     "}\n"
     "\n"
+    "vec3 bdcol(vec2 p) {                              // the backdrop at canvas point p, as shown (with the game's fades)\n"
+    "    return mix(texture(u_bdtex, clamp((p - u_bdrect.xy) / u_bdrect.zw, 0.0, 1.0)).rgb * mix(u_bdalpha2.x, u_bdalpha2.y, smoothstep(180.0, 204.0, p.y)), vec3(1.0), u_bdwhite);\n"
+    "}\n"
+    "\n"
     "void main() {\n"
     "    vec2 wp = vec2(gl_FragCoord.x, u_win.y - gl_FragCoord.y);\n"
     "    vec2 p = (wp - u_view.xy) / u_view.z;\n"
@@ -641,8 +646,17 @@ static const char* FS_SCREEN =
     "        bool fb = both ? u_front != 0 : in_bot;      // the screen in front\n"
     "        outc = shade(fb, p);\n"
     "        if (both && u_alpha < 0.999) outc = mix(shade(!fb, p), outc, u_alpha);   // see-through: the other one behind it\n"
+    "        if (u_bdfade > 0.0 && (u_bdalpha > 0.0 || u_bdwhite > 0.0)) {   // with a backdrop: the screens' sides fade into it\n"
+    "            vec4 r = fb ? u_bot : u_top;\n"
+    "            float dl = p.x - r.x, dr = r.x + r.z - p.x, d = min(dl, dr);\n"
+    "            if (d < u_bdfade) {\n"
+    "                vec3 art = bdcol(vec2(dl < dr ? r.x - 1.0 : r.x + r.z + 1.0, p.y));   // (the art's colour just outside, that row)\n"
+    "                float keep = smoothstep(0.35, 0.6, distance(outc, art));            // (what differs much, letters, windows: stays)\n"
+    "                outc = mix(art, outc, max(smoothstep(0.0, u_bdfade, d), keep));\n"
+    "            }\n"
+    "        }\n"
     "    } else if (u_bdalpha > 0.0 || u_bdwhite > 0.0) {\n"
-    "        outc = mix(texture(u_bdtex, clamp((p - u_bdrect.xy) / u_bdrect.zw, 0.0, 1.0)).rgb * mix(u_bdalpha2.x, u_bdalpha2.y, smoothstep(180.0, 204.0, p.y)), vec3(1.0), u_bdwhite);\n"
+    "        outc = bdcol(p);\n"
     "    } else if (u_shell != 0 && u_skinmode != 0) {\n"
     "        vec3 bg = vec3(0.055, 0.058, 0.065) * (1.0 - 0.35 * length((p - u_canvas * 0.5) / u_canvas));\n"
     "        vec4 c = texture(u_skintex, p * u_skinscale);\n"
@@ -2044,6 +2058,7 @@ void gl_present(const GlPresent* v) {
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdalpha"), bd ? v->bd_alpha : 0.0f);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdwhite"), bd ? v->bd_white : 0.0f);
         p_glUniform2f(p_glGetUniformLocation(P, "u_bdalpha2"), v->bd_alpha2[0], v->bd_alpha2[1]);
+        p_glUniform1f(p_glGetUniformLocation(P, "u_bdfade"), bd ? v->bd_fade : 0.0f);
         if (bd) {
             p_glUniform4f(p_glGetUniformLocation(P, "u_bdrect"), v->bd[0], v->bd[1], v->bd[2], v->bd[3]);
             p_glActiveTexture(GL_TEXTURE2); p_glBindTexture(GL_TEXTURE_2D, bd_tex[bi]); p_glBindSampler(2, 0);

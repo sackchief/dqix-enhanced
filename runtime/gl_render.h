@@ -33,6 +33,7 @@ typedef struct {
     int bd_which;                                     /* ...which one */
     float bd_alpha, bd_white;                         /* ...how much of it shows (0: none, black there); how white (fading to white) */
     float bd_alpha2[2];                               /* ...beside the top screen, beside the bottom one */
+    float bd_fade;                                    /* ...how far into the screens' sides it fades (DS pixels, 0: not) */
     float bclip[2];                                   /* the bottom screen shown only between these canvas rows (bclip[1] 0: all of it) */
     float topx[2], botx[2];                           /* each screen in the composed picture: x offset, width (DS pixels) */
     int front;                                        /* screens overlapping: 1 = the bottom one in front */
