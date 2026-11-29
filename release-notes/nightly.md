@@ -1,6 +1,12 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly8**
+
+- **The main menu's stacked layout and art come straight after the title
+  screen**: no more few frames of the usual layout in between, and the
+  menu is recognised from the first frames of its fade in.
+
 **New in v36-nightly7**
 
 - **Character creation fills the window in Dynamic Widescreen**: the

@@ -1577,8 +1577,8 @@ static void menu_backdrop_update(int a_on_top, int on) {
             double gg[2], oo[2]; float mm[2]; int ok = 1, strong = 0;
             for (int h = 0; h < 2; h++) {                         /* (a screen still fading in: a rougher fit will do) */
                 menu_backdrop_fit(b, h, scr[h], info[h], mbs[h], &gg[h], &oo[h], &mm[h]);
-                if (gg[h] > 0.25 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
-                else if (!(gg[h] <= 0.25 && mm[h] < 0.35f)) ok = 0;
+                if (gg[h] > 0.1 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
+                else if (!(gg[h] <= 0.1 && mm[h] < 0.35f)) ok = 0;
             }
             if (!strong) ok = 0;
             if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; for (int h = 0; h < 2; h++) { gain[h] = gg[h]; off[h] = oo[h]; med[h] = mm[h]; } }
@@ -1709,11 +1709,13 @@ static void movie_crop_update(int a_on_top) {
     g_title_on = on && frames >= 20 && hi >= lo;                 /* (only with the band: a black bottom screen alone is a fade, not the title) */
     /* the main menu: stacked, with its art; recognised by its picture fitting the art (so not
      * character creation and the like, which keep the usual layout), kept through the black between */
-    {   static int was;
+    {   static int was, was_title, wait;
         int cand = elig && !g_title_on;
         menu_backdrop_update(a_on_top, cand);
-        g_menu_on = cand && (g_bd_cur >= 0 || (was && screens_dark(a_on_top)));
-        was = g_menu_on;
+        if (was_title && !g_title_on) wait = 20;                  /* (from the title to the menu: stacked meanwhile, while the art is recognised) */
+        g_menu_on = cand && (g_bd_cur >= 0 || wait > 0 || (was && screens_dark(a_on_top)));
+        if (wait > 0) wait--;
+        was = g_menu_on; was_title = g_title_on;
     }
     if (!g_title_on) { g_crop[0] = 0; g_crop[1] = 192; }         /* (back at once: one move, not two) */
     else {
