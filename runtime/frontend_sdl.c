@@ -301,6 +301,7 @@ static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each i
 static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
+static int g_menu_after;                                          /* frames left just after the main menu (movie_crop_update) */
 static int g_ui_plain;                                            /* dynamic widescreen: a menu screen of its own: the DS's picture as it is, 4:3 at the right */
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
 static uint64_t g_last_battle;                                    /* the frame the battle panels were last seen */
@@ -371,6 +372,11 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     int shell = g_gl && g_opt.shell && !g_side_by_side && !corner && !wide && !two && !single && !(g_wide && g_scene_stack);   /* (a movie in widescreen: plain stacked, no console) */
     int side = 0, which = -1;
     if (g_gl) which = gl_wide_shown(&side);                       /* how the last picture was composed */
+    if (which < 0 && g_menu_after > 0) {                          /* just after the (stacked) main menu: nothing composed wide yet; */
+        uint16_t pw; memcpy(&pw, &g_io[0x304], 2);                /* the 3D's screen as it will be (no frame with the other one big) */
+        uint32_t d0; memcpy(&d0, &g_io[0], 4);
+        if (d0 & 8) which = (pw >> 15) ? 0 : 1;
+    }
     int flip = alchemimicon_open();                               /* the Alchemimicon: its recipe list (the bottom screen) big */
     v->topx[0] = v->botx[0] = (float)side; v->topx[1] = v->botx[1] = 256;
     if (wide) {
@@ -394,14 +400,14 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         float* big = topbig ? v->top : v->bot, *small = topbig ? v->bot : v->top;
         float* bigx = topbig ? v->topx : v->botx;
         float wx0 = dyn ? 2 * S : S, wtx0 = (float)side, ww = 256;   /* wide: the field (or, without 3D, the DS's picture: dynamic, at the right) */
-        if (which >= 0 && !flip && !(dyn && g_ui_plain)) { wx0 = S - (float)side; wtx0 = 0; ww = 256 + 2 * (float)side; }   /* (a submenu: 4:3, at the right, black beside it) */
+        if (which >= 0 && !flip && !(dyn && (g_ui_plain || g_menu_after > 0))) { wx0 = S - (float)side; wtx0 = 0; ww = 256 + 2 * (float)side; }   /* (a submenu: 4:3, at the right, black beside it) */
         float cx0 = v->cw - 256, ctx0 = (float)side, cww = 256;   /* corner: the DS's picture at the right */
         big[0] = cx0 + (wx0 - cx0) * t; big[2] = cww + (ww - cww) * t;
         bigx[0] = ctx0 + (wtx0 - ctx0) * t; bigx[1] = big[2];
         big[1] = 0; big[3] = 192;
         /* the DS's picture 4:3 at the right with black beside it (a screen of its own, like character
          * creation): its art beside it when there is some for it (backdrops/chargen.png, chargen_update) */
-        g_big_plain = dyn && !(which >= 0 && !flip && !(dyn && g_ui_plain)); g_big_top = topbig;
+        g_big_plain = dyn && !(which >= 0 && !flip && !(dyn && (g_ui_plain || g_menu_after > 0))); g_big_top = topbig;
         if (g_gl && g_big_plain && g_cg_cur >= 0 && (g_bd_alpha2[0] > 0 || g_bd_white2[0] > 0)) {
             float k = (float)g_bd_h_of[g_cg_cur] / 192.0f;
             v->bd[2] = (float)g_bd_w_of[g_cg_cur] / k; v->bd[3] = 192; v->bd[0] = big[0] + 256 - v->bd[2]; v->bd[1] = 0;
@@ -1553,7 +1559,19 @@ static int screens_dark(int a_on_top) {
     }
     return 1;
 }
-static void menu_backdrop_update(int a_on_top, int on) {
+/* one screen as shown: nearly black (1), nearly white (2), or something to tell (0) */
+static int screen_blank(const uint32_t* scr, int is_a, uint16_t mb) {
+    extern uint8_t g_comp_info[256 * 192 * 4];
+    int lo = 255, hi = 0;
+    for (int y = 4; y < 192; y += 8) for (int x = 4; x < 256; x += 8) {
+        uint32_t c = shown_px(scr[y * 256 + x], is_a && (g_comp_info[(y * 256 + x) * 4] & 3), mb);
+        int m = (int)(c >> 16 & 255), n = m;
+        for (int s = 8; s >= 0; s -= 8) { int v = (int)(c >> s & 255); if (v > m) m = v; if (v < n) n = v; }
+        if (m > hi) hi = m; if (n < lo) lo = n;
+    }
+    return hi <= 20 ? 1 : lo >= 235 ? 2 : 0;
+}
+static void menu_backdrop_update(int a_on_top, int on, int lenient) {
     if (!on) { g_bd_cur = -1; g_bd_alpha = g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_white2[0] = g_bd_white2[1] = 0; return; }
     if (g_bd_n < 0) menu_backdrop_load();
     if (g_bd_n <= 0) return;
@@ -1566,7 +1584,9 @@ static void menu_backdrop_update(int a_on_top, int on) {
         int keep = 1;
         for (int h = 0; h < 2; h++) {
             menu_backdrop_fit(g_bd_cur, h, scr[h], info[h], mbs[h], &gain[h], &off[h], &med[h]);
-            int faint = (gain[h] < 0.15 && off[h] < 20) || off[h] > 200;   /* (nearly black or white: nothing to tell) */
+            /* (nearly black or white as shown: nothing to tell. Not from the fit: another picture,
+             *  dim, fits the art as faint too, and the art stayed over character creation fading in) */
+            int faint = screen_blank(scr[h], info[h] != NULL, mbs[h]);
             if (!faint && (med[h] > 0.3f || gain[h] > 1.6)) keep = 0;
         }
         if (!keep) g_bd_cur = -1;
@@ -1580,7 +1600,7 @@ static void menu_backdrop_update(int a_on_top, int on) {
                 if (gg[h] > 0.1 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
                 else if (!(gg[h] <= 0.1 && mm[h] < 0.35f)) ok = 0;
             }
-            if (!strong) ok = 0;
+            if (!strong || (!lenient && strong < 2)) ok = 0;      /* (one screen alone: only from the title or the menu) */
             if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; for (int h = 0; h < 2; h++) { gain[h] = gg[h]; off[h] = oo[h]; med[h] = mm[h]; } }
         }
     }
@@ -1663,7 +1683,7 @@ static void chargen_update(int a_on_top) {
     }
     int wf = fo[1] > 10 && fm[1] < 0.6f * fm[0];
     double gain = fg[wf], off = fo[wf]; float med = fm[wf];
-    int faint = (gain < 0.15 && off < 20) || off > 200;
+    int faint = screen_blank(scr, eng == 0, mb);                  /* (as the main menu's) */
     if (g_cg_cur >= 0) { if (!faint && (med > 0.3f || gain > 1.6)) g_cg_cur = -1; }
     else if (gain > 0.1 && gain < 1.6 && med < 0.15f) g_cg_cur = g_cg_slot;   /* (from early in a fade in) */
     {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
@@ -1711,10 +1731,14 @@ static void movie_crop_update(int a_on_top) {
      * character creation and the like, which keep the usual layout), kept through the black between */
     {   static int was, was_title, wait;
         int cand = elig && !g_title_on;
-        menu_backdrop_update(a_on_top, cand);
-        if (was_title && !g_title_on) wait = 20;                  /* (from the title to the menu: stacked meanwhile, while the art is recognised) */
+        menu_backdrop_update(a_on_top, cand, was || wait > 0);
+        if (was_title && !g_title_on) wait = 20;
+        if (g_menu_after > 0) g_menu_after--;                  /* (from the title to the menu: stacked meanwhile, while the art is recognised) */
         g_menu_on = cand && (g_bd_cur >= 0 || wait > 0 || (was && screens_dark(a_on_top)));
         if (wait > 0) wait--;
+        {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+            if (lg && g_menu_on != was) fprintf(stderr, "menu f%llu %d\n", (unsigned long long)g_frame, g_menu_on); }
+        if (was && !g_menu_on) g_menu_after = 12;                 /* (character creation next: its layout straight away, canvas_layout_for, present_gl) */
         was = g_menu_on; was_title = g_title_on;
     }
     if (!g_title_on) { g_crop[0] = 0; g_crop[1] = 192; }         /* (back at once: one move, not two) */
@@ -1890,7 +1914,7 @@ static void present_gl(void) {
                                                                                                * around it (the quest list), not black */
         if (menu_screen) { over++; under = 0; } else { under++; over = 0; }
         if (!on) g_ui_plain = 0;
-        else if (!g_ui_plain && over >= 2) g_ui_plain = 1;
+        else if (!g_ui_plain && (over >= 2 || g_menu_after > 0)) g_ui_plain = 1;   /* (just after the main menu: character creation's, not wide for a frame or two) */
         else if (g_ui_plain && (under >= 6 || (under >= 1 && g_ui_scene >= 24 * 32 * 3 / 4))) g_ui_plain = 0;   /* (the field back: at once) */
         g_ui_hold = g_ui_plain; gl_set_ui_hold(g_ui_plain);
         {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_UILOG") != NULL;     /* tests: what the menu-screen test sees */

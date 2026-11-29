@@ -1,6 +1,18 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly9**
+
+- **No more flashes going from the main menu to character creation**:
+  the menu's art no longer stays over character creation while it fades
+  in, and character creation takes its own layout from its first frame
+  (before, the usual layout, then a stretched picture showed for a frame
+  or two each).
+- **The menu's art no longer shows up on other screens**: after naming
+  your character, the white fade could be taken for the night menu for a
+  moment (the bottom screen flashed). The art now needs both screens to
+  match, except right after the title screen or during the menu itself.
+
 **New in v36-nightly8**
 
 - **The main menu's stacked layout and art come straight after the title
