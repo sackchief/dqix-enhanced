@@ -102,8 +102,16 @@ MINGW*|MSYS*)
     [ -f /ucrt64/bin/SDL3.dll ] && cp /ucrt64/bin/SDL3.dll game/ || echo "   (SDL3.dll couldn't be added: only some launchers need it.)" ;;
 *)
     EXE=game/dqix
+    # with BUILD.sh's own build tools (build-tools/, no system SDL2): SDL2 goes next to the
+    # game, which finds it there ($ORIGIN), so the game runs without the build tools
+    OWN_LD=
+    if [ -n "$DQIX_OWN_SDL" ]; then
+        OWN_LD='-static-libgcc -Wl,-rpath,\$$ORIGIN'
+        cp -L "$DQIX_OWN_SDL"/libSDL2-2.0.so.0 game/
+    fi
     make -j"$JOBS" -f build.mk GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
-         CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" "$EXE" core ;;
+         CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" \
+         LDFLAGS="$OWN_LD" "$EXE" core ;;
 esac
 
 echo "== Putting the game folder together"
