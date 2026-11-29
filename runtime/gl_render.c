@@ -127,7 +127,7 @@ static const char* FS_POLY =
     "in vec4 v_color; in vec2 v_tex; flat in vec4 v_attr; noperspective in vec3 v_bary; flat in int v_ext;\n"
     "layout(location = 0) out vec4 o_color;\n"
     "layout(location = 1) out vec4 o_attr;\n"
-    "uniform sampler2D u_tex; uniform sampler2D u_texn; uniform int u_softa;\n"
+    "uniform sampler2D u_tex; uniform sampler2D u_texn; uniform int u_softa; uniform vec2 u_texsize;\n"
     "uniform int u_highlight; uniform int u_alphatest; uniform float u_aref; uniform int u_wbuf; uniform float u_edgew;\n"
     "uniform int u_part;\n"
     "uniform int u_sharpa;\n"                    /* smooth textures: a texture whose texels are see-through or not (no alpha levels): cut at half */                       /* 0 every pixel; 1 only solid ones (alpha 31); 2 only see-through ones */
@@ -151,10 +151,22 @@ static const char* FS_POLY =
     "  if (textured) {\n"
     "    vec4 t = texture(u_tex, v_tex);\n"
     "    if (u_sharpa != 0) t.a = t.a >= 0.5 ? 1.0 : 0.0;\n"
-    /* alpha levels drawn smooth: only the alpha is filtered; the colour is the DS's own texel's, so
-     * the nearly invisible rim texels' colour (the clouds' cyan) isn't smeared over the edges, and
-     * where the DS's alpha test hides that texel it stays hidden (v34.2) */
-    "    if (u_softa != 0) { vec4 n = texture(u_texn, v_tex); t.rgb = n.rgb; if (u_alphatest != 0) t.a = min(t.a, n.a); }\n"
+    /* alpha levels drawn smooth: the four texels around the pixel (the sharp sampler wraps them as
+     * the DS would), each colour weighted by its alpha, so a nearly invisible texel adds almost
+     * nothing; with the alpha test on, a texel it hides counts as invisible (v34.2) */
+    "    if (u_softa != 0) {\n"
+    "      vec2 p = v_tex * u_texsize - 0.5, f = fract(p), b = (floor(p) + 0.5) / u_texsize, d = 1.0 / u_texsize;\n"
+    "      vec4 q[4]; q[0] = texture(u_texn, b); q[1] = texture(u_texn, b + vec2(d.x, 0.0));\n"
+    "      q[2] = texture(u_texn, b + vec2(0.0, d.y)); q[3] = texture(u_texn, b + d);\n"
+    "      float w[4]; w[0] = (1.0 - f.x) * (1.0 - f.y); w[1] = f.x * (1.0 - f.y); w[2] = (1.0 - f.x) * f.y; w[3] = f.x * f.y;\n"
+    "      vec3 rgb = vec3(0.0); float al = 0.0;\n"
+    "      for (int k = 0; k < 4; k++) { float qa = q[k].a; if (u_alphatest != 0 && qa * 31.0 <= u_aref + 0.5) qa = 0.0;\n"
+    "        rgb += q[k].rgb * qa * w[k]; al += qa * w[k]; }\n"
+    "      t = vec4(al > 0.0 ? rgb / al : q[0].rgb, al);\n"
+    /* and only where the DS draws: a pixel whose own texel is invisible (or hidden by the alpha test)
+     * stays undrawn, or the fog and the outlines turn the smoothed fringe into bright rims */
+    "      vec4 n = texture(u_texn, v_tex); if (n.a == 0.0 || (u_alphatest != 0 && n.a * 31.0 <= u_aref + 0.5)) discard;\n"
+    "      t.a = max(t.a, n.a); }\n"                 /* (and never fainter than the DS's own texel: a fainter fringe takes the fog's colour) */
     "    ivec3 tc = ivec3(t.rgb * 31.0 + 0.5); int ta = int(t.a * 31.0 + 0.5);\n"
     "    if (mode == 1) { c = (tc * ta + vc * (31 - ta)) / 31; a = pa; }\n"
     "    else { c = ((tc + 1) * (vc + 1) - 1) >> 5; a = ((ta + 1) * (pa + 1) - 1) >> 5; }\n"
