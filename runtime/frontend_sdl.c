@@ -117,7 +117,7 @@ static struct {
     int actual;                  /* screens as big as a real DS Lite's */
     float monitor_width_mm;      /* settings.ini override for the monitor's width (0 = ask the monitor) */
     int dlc;                     /* switch on the downloadable quests and special guests when the save loads */
-} g_opt = { 1, 1, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0 };   /* a new install: the DS Lite screen inside the console photo (settings.ini keeps each player's choice) */
+} g_opt = { 0, 1, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0 };   /* a new install: no DS Lite screen filter (v35.2; Classic Mode's presets turn it on), the console photo when shown (settings.ini keeps each player's choice) */
 
 /* Actual size: a DS Lite pixel is 0.238 mm (a 3-inch 4:3 screen, 256 pixels
  * across = 60.96 mm). Window pixels per DS pixel on the current monitor. */
@@ -578,6 +578,7 @@ static void settings_load(void) {
     int seen_rs = 0;                                              /* render_scale (v29) wins over the older resolution_3d */
     int opacity_chosen = 0, opacity_saved = 0;                    /* v31: the small screen's opacity counts once picked (before, 100 was saved either way) */
     int from_v351 = 0;                                            /* settings_version: saved by v35.1 or later */
+    char from_ver[32] = "";
     while (fgets(line, sizeof line, f)) {
         char key[64]; char val[64];
         if (line[0] == '#' || sscanf(line, " %63[^= ] = %63s", key, val) != 2) continue;
@@ -587,7 +588,7 @@ static void settings_load(void) {
             g_player_name[strcspn(g_player_name, "\r\n")] = 0;
             continue;
         }
-        if (!strcmp(key, "settings_version")) { from_v351 = 1; continue; }
+        if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
         if (!strcmp(key, "confirm_quit")) { g_confirm_quit = atoi(val) != 0; continue; }
         if (!strcmp(key, "fast_forward")) { g_ff_hold = !strcmp(val, "hold"); continue; }
@@ -659,9 +660,11 @@ static void settings_load(void) {
      * word about Presets. From then on nothing is changed (settings_version is saved). */
     if (!from_v351 && !g_headless) {
         g_classic = 0; g_wide = 1; g_wide_dyn = 1; g_wide_pop = 0; g_res_auto = 0; g_scale3d = 4;
-        g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0;
+        g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0; g_opt.lcd = 0;
         g_switched_to_dyn = 1;
     }
+    /* v35.1 left the DS Lite screen filter on (the old default) in widescreen: off, once (v35.2) */
+    if (!strcmp(from_ver, "v35.1") && !g_classic && g_wide) g_opt.lcd = 0;
     /* the colour counts once the player picked one (before nightly5 it was saved either way) */
     if (g_color_chosen) {
         for (int i = 0; i < N_DRAWN; i++) if (!strcmp(color, SHELLS[i].key)) g_opt.shell_color = i;
@@ -2625,7 +2628,7 @@ static void idle_pump(void) {
 static int preset_current(void) {
     int plain = !g_side_by_side && !g_corner && !g_wide && !g_two && !g_single;
     if (!g_classic) {
-        if (g_res_auto || g_scale3d != 4 || !g_wide || g_side_by_side || g_two) return 0;
+        if (g_res_auto || g_scale3d != 4 || !g_wide || g_side_by_side || g_two || g_opt.lcd) return 0;
         if (g_wide_dyn) return g_wide_pop ? 0 : MI_P_DYN;
         return g_wide_pop ? MI_P_BASIC_DUAL : MI_P_BASIC;
     }
@@ -2640,7 +2643,7 @@ static void preset_apply(int id) {
     int enhanced = id <= MI_P_DYN;
     if (!g_gl && (enhanced || id == MI_P_CL_SHOWDS || id == MI_P_CL_CORNER || id == MI_P_CL_TWO)) return;   /* (they need OpenGL) */
     if (g_classic != !enhanced) { g_classic = !enhanced; apply_mode(); g_fps_t0 = 0; }
-    if (enhanced) { g_res_auto = 0; if (g_scale3d != 4) { g_scale3d = 4; gl_render_set_scale(4); } }
+    if (enhanced) { g_res_auto = 0; if (g_scale3d != 4) { g_scale3d = 4; gl_render_set_scale(4); } g_opt.lcd = 0; }   /* (widescreen: no DS Lite screen filter) */
     g_side_by_side = g_corner = g_wide = g_two = g_single = 0; g_small_hide = 0; g_wide_pop = 0;
     if (!enhanced && g_gl) g_opt.lcd = 1;                         /* Classic Mode: the DS Lite screen filter too */
     switch (id) {

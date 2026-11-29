@@ -166,6 +166,8 @@ the same room.
 
 ## Done
 
+- [x] **v35.2**: the DS Lite screen filter off by default (new installs,
+      the widescreen presets, settings reset by v35.1); Classic Mode keeps it.
 - [x] **v35.1**: every player's screen settings start fresh in Dynamic
       Widescreen once, with a message pointing to Presets
       (settings_version in settings.ini: later versions change nothing).
