@@ -654,11 +654,12 @@ static void settings_load(void) {
     }
     fclose(f);
     if (opacity_chosen && opacity_saved) g_small_opacity = opacity_saved;
-    /* Once, v35.1: settings from before it still on the old defaults (Classic, the two screens
-     * stacked) move to the new default, Dynamic Widescreen (Enhanced, 4x), with a word about it.
-     * Any other setup is kept, and from then on nothing is changed (settings_version is saved). */
-    if (!from_v351 && g_classic && !g_side_by_side && !g_corner && !g_wide && !g_two && !g_single && !g_headless) {
+    /* Once, v35.1: settings from before it start over in the new default, Dynamic Widescreen
+     * (Enhanced, 4x), whatever layout they had (old mixes of the Modern switches clashed), with a
+     * word about Presets. From then on nothing is changed (settings_version is saved). */
+    if (!from_v351 && !g_headless) {
         g_classic = 0; g_wide = 1; g_wide_dyn = 1; g_wide_pop = 0; g_res_auto = 0; g_scale3d = 4;
+        g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0;
         g_switched_to_dyn = 1;
     }
     /* the colour counts once the player picked one (before nightly5 it was saved either way) */
@@ -3138,7 +3139,8 @@ static void handle_events(void) {
         settings_save();
         info_box(SDL_MESSAGEBOX_INFORMATION, "Dynamic Widescreen",
             "DQIX Enhanced now starts in Dynamic Widescreen: the field fills the screen, the map stays in the corner.\n\n"
-            "To play as on the DS again: Presets > Classic Mode. You'll only see this message once.", g_win);
+            "Your screen settings were reset to it once, for this update. To play another way, open the new Presets menu "
+            "(Basic Widescreen, Dynamic Widescreen, or Classic Mode as on the DS). You'll only see this message once.", g_win);
     }
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);

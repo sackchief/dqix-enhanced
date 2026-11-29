@@ -166,9 +166,9 @@ the same room.
 
 ## Done
 
-- [x] **v35.1**: players still on the old default (Classic, stacked) move
-      to Dynamic Widescreen once, with a message; any other setup is kept
-      (settings_version in settings.ini).
+- [x] **v35.1**: every player's screen settings start fresh in Dynamic
+      Widescreen once, with a message pointing to Presets
+      (settings_version in settings.ini: later versions change nothing).
 - [x] **v35** (was to be v34.2): Presets instead of Modern (Basic and
       Dynamic Widescreen at 4x, Classic Mode with five layouts); Dynamic
       Widescreen by default for new installs; updates see the number after
