@@ -660,7 +660,7 @@ static void settings_load(void) {
      * word about Presets. From then on nothing is changed (settings_version is saved). */
     if (!from_v351 && !g_headless) {
         g_classic = 0; g_wide = 1; g_wide_dyn = 1; g_wide_pop = 0; g_res_auto = 0; g_scale3d = 4;
-        g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0; g_opt.lcd = 0;
+        g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0; g_opt.lcd = 0; g_swap = 0;
         g_switched_to_dyn = 1;
     }
     /* v35.1 left the DS Lite screen filter on (the old default) in widescreen: off, once (v35.2) */
@@ -2632,7 +2632,7 @@ static int preset_current(void) {
         if (g_wide_dyn) return g_wide_pop ? 0 : MI_P_DYN;
         return g_wide_pop ? MI_P_BASIC_DUAL : MI_P_BASIC;
     }
-    if (g_gl && !g_opt.lcd) return 0;                             /* (Classic Mode comes with the DS Lite screen) */
+    if ((g_gl && !g_opt.lcd) || g_swap) return 0;                 /* (Classic Mode comes with the DS Lite screen, the screens not swapped) */
     if (plain) return g_opt.shell && g_gl ? MI_P_CL_SHOWDS : MI_P_CL_STACKED;
     if (g_side_by_side && !g_single) return MI_P_CL_SIDE;
     if (g_corner && !g_wide && !g_single) return MI_P_CL_CORNER;
@@ -2645,6 +2645,7 @@ static void preset_apply(int id) {
     if (g_classic != !enhanced) { g_classic = !enhanced; apply_mode(); g_fps_t0 = 0; }
     if (enhanced) { g_res_auto = 0; if (g_scale3d != 4) { g_scale3d = 4; gl_render_set_scale(4); } g_opt.lcd = 0; }   /* (widescreen: no DS Lite screen filter) */
     g_side_by_side = g_corner = g_wide = g_two = g_single = 0; g_small_hide = 0; g_wide_pop = 0;
+    g_swap = 0;                                                   /* (the screens the DS's way round: a swap left on from before is undone) */
     if (!enhanced && g_gl) g_opt.lcd = 1;                         /* Classic Mode: the DS Lite screen filter too */
     switch (id) {
     case MI_P_BASIC: case MI_P_BASIC_DUAL: g_wide = 1; g_wide_dyn = 0; g_wide_pop = id == MI_P_BASIC_DUAL; break;
