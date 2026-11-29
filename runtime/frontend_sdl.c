@@ -295,7 +295,8 @@ static int g_ui_plain;                                            /* dynamic wid
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
 static uint64_t g_last_battle;                                    /* the frame the battle panels were last seen */
 static void notice(const char* fmt, ...);
-/* Modern > "Widescreen: black sides in this place": add or remove this map in widescreen.txt */
+static int preset_current(void);
+/* (was Modern > "Widescreen: black sides in this place"; off the menus since v34.2, widescreen.txt still read) */
 static void scene_toggle_bars(void) {
     if (g_n_user_rules < 0) scene_rules_load();
     if (!g_scene_map[0]) { notice("No place to remember here"); return; }
@@ -979,11 +980,12 @@ void frontend_init(int argc, char** argv) {
     g_report_perf = perf_write;
     g_headless = getenv("DQIX_NOWINDOW") != NULL;
     if (getenv("DQIX_HIDDEN")) { g_hidden = g_headless = 1; return; }
-    g_analog_walk = 1;                                          /* Modern: walking with the stick is on unless turned off */
+    g_analog_walk = 1;                                          /* Presets: walking with the stick is on unless turned off */
     skins_scan();
     default_console_color();
     if (getenv("DQIX_NO_SETTINGS")) controls_defaults(); else controls_load();
     if (!getenv("DQIX_NO_SETTINGS")) {
+        if (!g_headless) { g_classic = 0; g_wide = 1; g_wide_dyn = 1; }   /* a new install: Dynamic Widescreen (Enhanced, 4x); settings.ini keeps each player's choice (v34.2) */
         settings_load();
         if (!g_wireless.mac_set && !g_headless) { wireless_mac_new(); settings_save(); }
     }
@@ -1731,6 +1733,10 @@ static void menu_sync(void) {
     menu_check(MI_SWAP, g_swap && !wide); menu_enable(MI_SWAP, !wide);
     for (int i = 0; i < 4; i++) { menu_check(MI_OPACITY1 + i, g_small_opacity == 100 - 25 * i); menu_enable(MI_OPACITY1 + i, g_gl); }
     menu_check(MI_ANALOG, g_analog_walk);
+    {   int p = preset_current();                                 /* Presets: the one these settings match (none: changed by hand) */
+        for (int i = MI_P_BASIC; i <= MI_P_CL_TWO; i++) menu_check(i, p == i);
+        for (int i = MI_P_BASIC; i <= MI_P_DYN; i++) menu_enable(i, g_gl);
+        menu_enable(MI_P_CL_SHOWDS, g_gl); menu_enable(MI_P_CL_CORNER, g_gl); menu_enable(MI_P_CL_TWO, g_gl); }
     for (int i = 0; i < 5; i++) { menu_check(MI_LANG1 + i, g_fw_language == i + 1); menu_enable(MI_LANG1 + i, rom_is_eur()); }
     for (int i = 0; i < 4; i++) { menu_check(MI_SIZE1 + i, g_scale == i + 1); menu_enable(MI_SIZE1 + i, !g_opt.actual); }
     menu_check(MI_INTEGER, g_opt.integer); menu_enable(MI_INTEGER, !g_opt.actual);
@@ -2601,6 +2607,41 @@ static void idle_pump(void) {
     SDL_SetWindowTitle(g_win, t);
 }
 
+/* Presets (v34.2): one choice sets the graphics and the layout together, so the
+ * separate options (still under Graphics and View) can't be left in a mix that
+ * clashes. Nothing is a switch: choosing another preset is how one is left. */
+static int preset_current(void) {
+    int plain = !g_side_by_side && !g_corner && !g_wide && !g_two && !g_single;
+    if (!g_classic) {
+        if (g_res_auto || g_scale3d != 4 || !g_wide || g_side_by_side || g_two) return 0;
+        if (g_wide_dyn) return g_wide_pop ? 0 : MI_P_DYN;
+        return g_wide_pop ? MI_P_BASIC_DUAL : MI_P_BASIC;
+    }
+    if (plain) return g_opt.shell && g_gl ? MI_P_CL_SHOWDS : MI_P_CL_STACKED;
+    if (g_side_by_side && !g_single) return MI_P_CL_SIDE;
+    if (g_corner && !g_wide && !g_single) return MI_P_CL_CORNER;
+    if (g_two && !g_single) return MI_P_CL_TWO;
+    return 0;
+}
+static void preset_apply(int id) {
+    int enhanced = id <= MI_P_DYN;
+    if (!g_gl && (enhanced || id == MI_P_CL_SHOWDS || id == MI_P_CL_CORNER || id == MI_P_CL_TWO)) return;   /* (they need OpenGL) */
+    if (g_classic != !enhanced) { g_classic = !enhanced; apply_mode(); g_fps_t0 = 0; }
+    if (enhanced) { g_res_auto = 0; if (g_scale3d != 4) { g_scale3d = 4; gl_render_set_scale(4); } }
+    g_side_by_side = g_corner = g_wide = g_two = g_single = 0; g_small_hide = 0; g_wide_pop = 0;
+    switch (id) {
+    case MI_P_BASIC: case MI_P_BASIC_DUAL: g_wide = 1; g_wide_dyn = 0; g_wide_pop = id == MI_P_BASIC_DUAL; break;
+    case MI_P_DYN: g_wide = 1; g_wide_dyn = 1; break;
+    case MI_P_CL_STACKED: g_opt.shell = 0; break;
+    case MI_P_CL_SHOWDS: g_opt.shell = 1; break;
+    case MI_P_CL_SIDE: g_side_by_side = 1; break;
+    case MI_P_CL_CORNER: g_corner = 1; break;
+    case MI_P_CL_TWO: g_two = 1; break;
+    }
+    static const char* const NAME[] = { "Basic Widescreen", "Basic Widescreen, two monitors", "Dynamic Widescreen", "Classic, stacked",
+                                        "Classic, the DS shown", "Classic, side by side", "Classic, small screen in the corner", "Classic, two monitors" };
+    notice("%s", NAME[id - MI_P_BASIC]);
+}
 static void do_action(int id) {
     int relayout = 0;
     switch (id) {
@@ -2855,6 +2896,9 @@ static void do_action(int id) {
 #endif
         break;
     case MI_ANALOG: g_analog_walk = !g_analog_walk; break;
+    case MI_P_BASIC: case MI_P_BASIC_DUAL: case MI_P_DYN: case MI_P_CL_STACKED: case MI_P_CL_SHOWDS:
+    case MI_P_CL_SIDE: case MI_P_CL_CORNER: case MI_P_CL_TWO:
+        preset_apply(id); relayout = 1; break;
     case MI_LANG1: case MI_LANG1 + 1: case MI_LANG1 + 2: case MI_LANG1 + 3: case MI_LANG1 + 4: {
         int lang = id - MI_LANG1 + 1;
         if (lang == g_fw_language) break;
@@ -2866,24 +2910,25 @@ static void do_action(int id) {
         break;
     }
     case MI_MODERN_HELP:
-        info_box(SDL_MESSAGEBOX_INFORMATION, "Modern",
-            "Optional ways to play that the DS didn't have. Walking with the stick is on at first; the others are off. With them all off the game is exactly the original.\n\n"
-            "Walk in any direction with the left stick (on at first): on the DS the D-pad walks in 8 directions and only the stylus walks in any. With this on, "
-            "a controller's left stick steers like the stylus while you walk around (the game's own stylus walking). In menus, dialogue and "
-            "battles the stick stays a D-pad. Friends in a session don't need it on.\n\n"
-            "Basic Widescreen: the action (the field, or a battle) is drawn wider than the DS's screen, so you see more of the world left and right, "
-            "and the other screen (the map, or the battle commands) sits small in a corner over it. K (or the right stick click) moves it to "
-            "the next corner, I changes its size, O (or the left stick click) how see-through it is; it turns solid while the mouse is on it. "
-            "U (or the left trigger) hides it; holding F9 (or the right trigger) shows it big until you let go. In a window it is 16:9; in "
-            "fullscreen it fills the monitor. Text, menus and the touch screen's buttons stay in the middle, as on the DS. People and things "
-            "at the sides stay in view (except while playing with friends far away). Enhanced mode only (the 3D on the graphics card).\n\n"
-            "Dynamic Widescreen (Experimental): the field never moves; the map stays top left, and the game's windows over the field move "
-            "right, clear of it (dialogue stays in the middle); screens of their own (Stella's lists, Equipment) show 4:3 at the right; "
-            "in battles the party's panels sit stacked in the bottom left.\n\n"
-            "Top screen in the corner: the field as on the DS (4:3), the top screen beside it.\n\n"
-            "Two windows: one screen in each, to put them on two monitors (each can be fullscreen).\n\n"
-            "Single screen (U or the left trigger): only one screen, as big as it gets; F9 or the right trigger shows the other one.\n\n"
-            "All are also under View; F2 goes through the layouts.", g_win);
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Presets",
+            "Each preset sets the graphics and the screens together, for a ready way to play. The one your settings match is ticked; "
+            "choosing another changes over to it (there is nothing to untick). Every part can still be changed on its own under Graphics "
+            "and View: then no preset is ticked.\n\n"
+            "Basic Widescreen (Enhanced, 4x): the action (the field, or a battle) is drawn wider than the DS's screen, so you see more of "
+            "the world left and right. Single monitor: the other screen (the map, or the battle commands) sits small in a corner over it: "
+            "K (or the right stick click) moves it to the next corner, I changes its size, O (or the left stick click) how see-through it is; "
+            "U (or the left trigger) hides it; holding F9 (or the right trigger) shows it big. Dual monitor: the other screen in a window of "
+            "its own, to drag to a second monitor.\n\n"
+            "Dynamic Widescreen (Enhanced, 4x; a new install starts with it): the field fills the screen and never moves; the map stays top "
+            "left, the game's windows move right, clear of it (dialogue stays in the middle); screens of their own (Stella's lists, "
+            "Equipment) show 4:3 at the right; in battles the party's panels sit stacked in the bottom left.\n\n"
+            "Classic Mode: the DS's own graphics, exactly. Stacked: the two screens one above the other. Stacked (Show DS): inside a DS Lite. "
+            "Side by side. Small screen in corner: the field as on the DS, the top screen small beside it. Dual monitor: one screen in each "
+            "window, for two monitors (each can be fullscreen).\n\n"
+            "Walk in any direction with the left stick (on at first): on the DS the D-pad walks in 8 directions and only the stylus walks in "
+            "any. With this on, a controller's left stick steers like the stylus while you walk around. In menus, dialogue and battles the "
+            "stick stays a D-pad.\n\n"
+            "Show on Discord what I'm playing (on at first): your Discord status shows DQIX Enhanced, while Discord is running.", g_win);
         break;
     case MI_SIZE1: case MI_SIZE2: case MI_SIZE3: case MI_SIZE4: g_scale = id - MI_SIZE1 + 1; relayout = 1; break;
     case MI_INTEGER: g_opt.integer = !g_opt.integer; break;
