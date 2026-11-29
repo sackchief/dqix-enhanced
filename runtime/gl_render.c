@@ -449,6 +449,10 @@ static const char* FS_SCREEN =
     "uniform vec3 u_lid, u_base, u_btn, u_hinge;\n"
     "uniform int u_skinmode;               // 1: a console photo (u_skintex) instead of the drawn one\n"
     "uniform sampler2D u_skintex;\n"
+    "uniform sampler2D u_bdtex;            // a backdrop picture behind the screens\n"
+    "uniform vec4 u_bdrect;                // ...where on the canvas\n"
+    "uniform float u_bdalpha, u_bdwhite;   // ...how much of it (0: none); how white\n"
+    "uniform vec2 u_bdalpha2;              // ...beside the top screen, the bottom one\n"
     "uniform vec2 u_skinscale;             // canvas units -> skin texture coordinates\n"
     "\n"
     "const mat3 DSL = mat3(0.93, 0.025, 0.008,  0.14, 0.90, -0.03,  -0.07, 0.075, 1.022);\n"
@@ -637,6 +641,8 @@ static const char* FS_SCREEN =
     "        bool fb = both ? u_front != 0 : in_bot;      // the screen in front\n"
     "        outc = shade(fb, p);\n"
     "        if (both && u_alpha < 0.999) outc = mix(shade(!fb, p), outc, u_alpha);   // see-through: the other one behind it\n"
+    "    } else if (u_bdalpha > 0.0 || u_bdwhite > 0.0) {\n"
+    "        outc = mix(texture(u_bdtex, clamp((p - u_bdrect.xy) / u_bdrect.zw, 0.0, 1.0)).rgb * mix(u_bdalpha2.x, u_bdalpha2.y, smoothstep(180.0, 204.0, p.y)), vec3(1.0), u_bdwhite);\n"
     "    } else if (u_shell != 0 && u_skinmode != 0) {\n"
     "        vec3 bg = vec3(0.055, 0.058, 0.065) * (1.0 - 0.35 * length((p - u_canvas * 0.5) / u_canvas));\n"
     "        vec4 c = texture(u_skintex, p * u_skinscale);\n"
@@ -688,6 +694,7 @@ static GLuint tex_move, tex_layer;
 static GLuint prog_poly, prog_post, prog_comp, prog_copy, prog_piece, prog_screen, prog_ghost, prog_ff, prog_ovl;
 static GLuint ovl_tex; static int ovl_w, ovl_h;                 /* the in-game menu (gl_set_overlay) */
 static GLuint ghost_tex[2], ghost_fbo[2]; static int ghost_cur = -1, ghost_w, ghost_h;
+static GLuint bd_tex;                                       /* the main menu's backdrop */
 static GLuint skin_tex; static int skin_w, skin_h;          /* console photo (View > Console colour) */
 static GLuint vao_poly, vbo_poly, vao_quad, vbo_quad;
 static GLuint samplers[18];                                   /* [s_mode * 3 + t_mode]: clamp, repeat, mirror; +9: filtered (HD text textures) */
@@ -2031,6 +2038,17 @@ void gl_present(const GlPresent* v) {
         p_glUniform2f(p_glGetUniformLocation(P, "u_skinscale"), v->skin_k / (float)skin_w, v->skin_k / (float)skin_h);
         p_glActiveTexture(GL_TEXTURE0);
     }
+    {   int bd = bd_tex && (v->bd_alpha > 0 || v->bd_white > 0) && v->bd[2] > 0 && v->bd[3] > 0;
+        p_glUniform1i(p_glGetUniformLocation(P, "u_bdtex"), 2);
+        p_glUniform1f(p_glGetUniformLocation(P, "u_bdalpha"), bd ? v->bd_alpha : 0.0f);
+        p_glUniform1f(p_glGetUniformLocation(P, "u_bdwhite"), bd ? v->bd_white : 0.0f);
+        p_glUniform2f(p_glGetUniformLocation(P, "u_bdalpha2"), v->bd_alpha2[0], v->bd_alpha2[1]);
+        if (bd) {
+            p_glUniform4f(p_glGetUniformLocation(P, "u_bdrect"), v->bd[0], v->bd[1], v->bd[2], v->bd[3]);
+            p_glActiveTexture(GL_TEXTURE2); p_glBindTexture(GL_TEXTURE_2D, bd_tex); p_glBindSampler(2, 0);
+            p_glActiveTexture(GL_TEXTURE0);
+        }
+    }
     p_glUniform4f(p_glGetUniformLocation(P, "u_rect"), -1, -1, 2, 2);
     p_glUniform4f(p_glGetUniformLocation(P, "u_uv"), 0, 0, 1, 1);
     p_glBindVertexArray(vao_quad);
@@ -2073,6 +2091,17 @@ void gl_set_overlay(const uint8_t* rgba, int w, int h) {
 }
 
 /* A console photo (RGBA, rows top-down), drawn around the screens. */
+void gl_set_backdrop(const uint8_t* rgba, int w, int h) {
+    if (!bd_tex) p_glGenTextures(1, &bd_tex);
+    p_glBindTexture(GL_TEXTURE_2D, bd_tex);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    p_glGenerateMipmap(GL_TEXTURE_2D);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
 void gl_set_skin(const uint8_t* rgba, int w, int h) {
     if (!skin_tex) p_glGenTextures(1, &skin_tex);
     p_glBindTexture(GL_TEXTURE_2D, skin_tex);

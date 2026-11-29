@@ -1,6 +1,16 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly2**
+
+- **The main menu, stacked and framed by new art in Dynamic Widescreen**:
+  after the title screen, the two screens sit stacked in the middle of the
+  window (as on the DS) and painted sky, clouds and the rest of the tower
+  fill the window beside them, continuing the menu's own picture. The art
+  fades with the game's own fades and only shows while the menu's picture
+  is there (creating your character, for example, has black sides as
+  before). The art is `backdrops/menu.png` in the game's folder.
+
 **New in v36-nightly1** (since stable v35.5)
 
 - **A bigger title screen in Dynamic Widescreen**: the title screen's

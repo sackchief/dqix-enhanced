@@ -147,6 +147,7 @@ mkdir -p game/data game/skins
 rm -rf game/data/code && cp -r build/extract game/data/code     # the overlays (the game checks which is loaded)
 if ! cmp -s "$ROM" game/data/dqix.nds; then cp "$ROM" game/data/dqix.nds; fi
 cp skins/*.png skins/*.txt game/skins/ 2>/dev/null || true
+mkdir -p game/backdrops && cp backdrops/*.png game/backdrops/ 2>/dev/null || true   # the main menu's art (Dynamic Widescreen)
 mkdir -p game/fonts && cp fonts/* game/fonts/              # HD text (fonts/README.txt)
 # optional files: the built-in Wi-Fi server's downloads and DQVC schedule
 for src in extras/wfc wfc; do
