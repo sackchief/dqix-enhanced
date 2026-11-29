@@ -83,6 +83,23 @@ RC
     fi
 }
 
+# An update (the game's own, or RecompLauncher's) unpacks the files with the date they
+# were committed, which can be older than this PC's last build: make then sees nothing
+# new and keeps the old version's program (the game still says it's the old version).
+# So the build remembers what the runtime looked like and compiles it again when it changed.
+# (The generated C needs none of this: recomp/build.py only rewrites what changed.)
+mkdir -p build/obj
+RTSUM=$(cat build.mk runtime/* third_party/libslirp/*/* 2>/dev/null | cksum | tr -s ' ' '-')
+CPUSUM=$(cat runtime/cpu.h runtime/coro.h 2>/dev/null | cksum | tr -s ' ' '-')
+if [ "$(cat build/obj/runtime-sum.txt 2>/dev/null)" != "$RTSUM" ]; then
+    rm -rf build/obj/rt build/obj/slirp
+fi
+# the game's code only depends on cpu.h; it takes long, so only when cpu.h really changed
+# (a build from before this check counts as up to date)
+if [ -f build/obj/cpu-sum.txt ] && [ "$(cat build/obj/cpu-sum.txt)" != "$CPUSUM" ]; then
+    rm -rf build/obj/gen build/obj/gen7
+fi
+
 JOBS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)   # macOS has no nproc
 STEP="compiling"; echo "== Compiling (the first time takes a while; later builds only redo what changed)"
 mkdir -p game
@@ -99,7 +116,16 @@ MINGW*|MSYS*)
     # SDL3.dll next to the game and stop with "failed loading SDL3 library" without it.
     # Best effort: a build without it still works.
     [ -f /ucrt64/bin/SDL3.dll ] || pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-sdl3 >/dev/null 2>&1 || true
-    [ -f /ucrt64/bin/SDL3.dll ] && cp /ucrt64/bin/SDL3.dll game/ || echo "   (SDL3.dll couldn't be added: only some launchers need it.)" ;;
+    if [ -f /ucrt64/bin/SDL3.dll ]; then
+        cp /ucrt64/bin/SDL3.dll game/
+        # MSYS2's SDL3.dll needs DLLs of its own (libiconv-2.dll); without them next to the
+        # game it can't load, and the launcher says it doesn't recognize it. Copy every
+        # one it uses from /ucrt64/bin, and libiconv-2.dll in any case.
+        for d in $(ldd /ucrt64/bin/SDL3.dll 2>/dev/null | grep -io '/ucrt64/bin/[^ ]*\.dll'); do cp "$d" game/; done
+        [ -f /ucrt64/bin/libiconv-2.dll ] && cp /ucrt64/bin/libiconv-2.dll game/ || true
+    else
+        echo "   (SDL3.dll couldn't be added: only some launchers need it.)"
+    fi ;;
 *)
     EXE=game/dqix
     # with BUILD.sh's own build tools (build-tools/, no system SDL2): SDL2 goes next to the
@@ -113,6 +139,8 @@ MINGW*|MSYS*)
          CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" \
          LDFLAGS="$OWN_LD" "$EXE" core ;;
 esac
+
+echo "$RTSUM" > build/obj/runtime-sum.txt; echo "$CPUSUM" > build/obj/cpu-sum.txt   # compiled: remember what from
 
 echo "== Putting the game folder together"
 mkdir -p game/data game/skins
