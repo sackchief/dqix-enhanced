@@ -248,7 +248,8 @@ extern uint64_t g_scene_movie_frame;
 typedef struct { char what, kind; char name[30]; char night; } SceneRule;   /* night: only while the 3D is mostly dark */   /* what: 'b' bars, 's' stacked; kind: 'm' map, 'v' movie */
 static const SceneRule SCENE_RULES[] = {
     { 'b', 'm', "M01M12", 1 },                                    /* the starry sky (a new game's start, the story's turns): while it shows */
-    { 'b', 'm', "X01M01", 0 },                                    /* the way up to the Observatory: a painted sky that ends */
+    /* (X01M01 had black sides too, taken for the way up to the Observatory; it is the
+     * Observatory's own top floor, walked about in: widescreen like everywhere, v34.2) */
     { 0, 0, "", 0 }                                               /* (end) */
 };
 static SceneRule g_user_rules[128]; static int g_n_user_rules = -1;
