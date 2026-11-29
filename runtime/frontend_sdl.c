@@ -86,6 +86,7 @@ static int g_hud_n, g_hud_band[8][2];                             /* ...the pane
 static int g_hud_whole, g_hud_solo_h = 71;                                           /* ...a submenu's windows across them (spells, items): the panels in one piece */
 static int g_hud_win[4];                                          /* ...or a window alone there (experience, level up): x, y, w, h (w 0: none) */
 static int g_volume = 100, g_mute;                                /* Game > Volume */
+static int g_switched_to_dyn;                                     /* v35.1: this start moved an old default setup to Dynamic Widescreen (said once) */
 static char g_notice[160]; static uint64_t g_notice_until;        /* a short message in the title bar */
 static float g_small_alpha = 1.0f;                                /* ...as shown now (solid while the mouse is on it) */
 static uint64_t g_next_frame, g_perf_freq;
@@ -576,6 +577,7 @@ static void settings_load(void) {
     char line[200], color[64] = "";
     int seen_rs = 0;                                              /* render_scale (v29) wins over the older resolution_3d */
     int opacity_chosen = 0, opacity_saved = 0;                    /* v31: the small screen's opacity counts once picked (before, 100 was saved either way) */
+    int from_v351 = 0;                                            /* settings_version: saved by v35.1 or later */
     while (fgets(line, sizeof line, f)) {
         char key[64]; char val[64];
         if (line[0] == '#' || sscanf(line, " %63[^= ] = %63s", key, val) != 2) continue;
@@ -585,6 +587,7 @@ static void settings_load(void) {
             g_player_name[strcspn(g_player_name, "\r\n")] = 0;
             continue;
         }
+        if (!strcmp(key, "settings_version")) { from_v351 = 1; continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
         if (!strcmp(key, "confirm_quit")) { g_confirm_quit = atoi(val) != 0; continue; }
         if (!strcmp(key, "fast_forward")) { g_ff_hold = !strcmp(val, "hold"); continue; }
@@ -651,6 +654,13 @@ static void settings_load(void) {
     }
     fclose(f);
     if (opacity_chosen && opacity_saved) g_small_opacity = opacity_saved;
+    /* Once, v35.1: settings from before it still on the old defaults (Classic, the two screens
+     * stacked) move to the new default, Dynamic Widescreen (Enhanced, 4x), with a word about it.
+     * Any other setup is kept, and from then on nothing is changed (settings_version is saved). */
+    if (!from_v351 && g_classic && !g_side_by_side && !g_corner && !g_wide && !g_two && !g_single && !g_headless) {
+        g_classic = 0; g_wide = 1; g_wide_dyn = 1; g_wide_pop = 0; g_res_auto = 0; g_scale3d = 4;
+        g_switched_to_dyn = 1;
+    }
     /* the colour counts once the player picked one (before nightly5 it was saved either way) */
     if (g_color_chosen) {
         for (int i = 0; i < N_DRAWN; i++) if (!strcmp(color, SHELLS[i].key)) g_opt.shell_color = i;
@@ -662,6 +672,7 @@ static void settings_save(void) {
     FILE* f = fopen(SETTINGS, "w");
     if (!f) return;
     fprintf(f, "# Dragon Quest IX (PC) settings. The game saves this when you change something.\n");
+    fprintf(f, "settings_version = %s\n", DQIX_VERSION);       /* (v35.1: its one change of an old default setup is done) */
     fprintf(f, "# mode: classic (exactly like the DS) or enhanced (sharper 3D on the graphics card). F5 switches.\n");
     fprintf(f, "mode = %s\n", g_classic ? "classic" : "enhanced");
     fprintf(f, "# 3D resolution in enhanced mode: 1 to 12, or auto (as sharp as the window shows it; F4)\n");
@@ -3122,6 +3133,13 @@ static int controls_ingame(void) {
 
 static void handle_events(void) {
     SDL_Event e;
+    if (g_switched_to_dyn && g_frame > 60 && g_win) {             /* v35.1, once: why the screen looks different */
+        g_switched_to_dyn = 0;
+        settings_save();
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Dynamic Widescreen",
+            "DQIX Enhanced now starts in Dynamic Widescreen: the field fills the screen, the map stays in the corner.\n\n"
+            "To play as on the DS again: Presets > Classic Mode. You'll only see this message once.", g_win);
+    }
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
