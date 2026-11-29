@@ -166,6 +166,8 @@ the same room.
 
 ## Done
 
+- [x] **v35.4**: SDL3.dll's own DLLs (libiconv-2.dll) ship with the game, so
+      RecompLauncher starts it on every Windows PC (Flardarmar, #66).
 - [x] **v35.3**: presets (and the one-time reset) undo a screen swap left on.
 - [x] **v35.2**: the DS Lite screen filter off by default (new installs,
       the widescreen presets, settings reset by v35.1); Classic Mode keeps it.
