@@ -14,6 +14,20 @@ if errorlevel 1 (
 )
 where node >/dev/null 2>&1
 if errorlevel 1 ( echo Node.js could not be installed. Get it from https://nodejs.org and run this again. & goto fail )
+rem Cloudflare's tool needs Node.js 22 or newer: an older one is updated first
+set "NODEMAJOR="
+for /f "tokens=1 delims=v." %%v in ('node --version') do set "NODEMAJOR=%%v"
+if not defined NODEMAJOR set "NODEMAJOR=0"
+if %NODEMAJOR% LSS 22 (
+  echo Updating Node.js ^(version %NODEMAJOR% is too old for Cloudflare's tool; one time^)...
+  winget upgrade --id OpenJS.NodeJS.LTS -e --silent --accept-source-agreements --accept-package-agreements
+  if errorlevel 1 winget install --id OpenJS.NodeJS.LTS -e --silent --force --accept-source-agreements --accept-package-agreements
+  echo.
+  echo Node.js was updated. Close this window and run deploy-relay.bat again.
+  echo ^(If it says the same again: install the LTS version from https://nodejs.org, then run this again.^)
+  pause
+  exit /b 0
+)
 echo.
 echo == Signing in to Cloudflare: a browser window opens. Sign in and press Allow.
 call npx --yes wrangler@4 login
