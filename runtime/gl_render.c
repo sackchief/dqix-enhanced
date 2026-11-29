@@ -1612,9 +1612,15 @@ int gl_ui_unshift(int* x, int y) {           /* a point on the 3D screen where a
 extern int gl_ui_dump_frame(void);
 int g_ui_bg2d;   /* 8x8 cells outside the 3D scene with a 2D picture there (not black): a menu screen's own background */
 int g_ui_all3d;  /* the 3D layer over (nearly) the whole screen (v34.2) */
+int g_ui_flat2d; /* the 2D picture is one colour all over (a white or coloured transition screen, v34.2) */
 static int ui_classify(void) {
-    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_all3d = 0;
+    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_all3d = 0; g_ui_flat2d = 0;
     if (g_ui_shift <= 0) return 0;
+    {   /* one colour all over (2D): the white of a transition, not a menu screen's background (v34.2) */
+        uint32_t c0 = g_engine_out[0][256 * 96 + 128] & 0xF8F8F8; long same = 0, n = 0;
+        for (int i = 0; i < 256 * 192; i += 7) { same += (g_engine_out[0][i] & 0xF8F8F8) == c0; n++; }
+        g_ui_flat2d = same * 100 >= n * 97;
+    }
     {   /* the 3D layer over (nearly) the whole screen: a flash or a fade drawn in 3D (a few big
          * polygons), not a menu screen's own 2D background (v34.2) */
         long k1 = 0, n = 0;
@@ -1825,7 +1831,7 @@ void gl_compose(int a_on_top, int lcd_on) {
     p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_bars"), g_gl_bars);
     {   /* dynamic widescreen: which of the 3D screen's 2D windows move right */
         int sh = has3d && g_wside > 0 ? ui_classify() : 0;
-        if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; g_ui_all3d = 0; memset(g_move, 0, sizeof g_move); }
+        if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; g_ui_all3d = 0; g_ui_flat2d = 0; memset(g_move, 0, sizeof g_move); }
         p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_shift"), sh);
         p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_move"), 8);
         p_glActiveTexture(GL_TEXTURE8); p_glBindTexture(GL_TEXTURE_2D, tex_move);

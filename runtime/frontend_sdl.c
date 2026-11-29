@@ -1542,8 +1542,8 @@ static void present_gl(void) {
          * Windows over the field (the menu, its lists) keep moving right instead. */
         static int over, under;
         extern int g_ui_scene, g_ui_windows3d;
-        extern int g_ui_bg2d, g_ui_all3d, g_ui_npoly;              /* (a white flash: one or two flat 3D shapes over it all, no menu screen: v34.2) */
-        int menu_screen = on && !g_ui_battle3d && (g_ui_area3d >= 1000 || (!(g_ui_all3d && g_ui_npoly > 0 && g_ui_npoly <= 4) &&                     /* a 3D picture over the whole screen (Stella's) */
+        extern int g_ui_bg2d, g_ui_all3d, g_ui_npoly, g_ui_flat2d; /* (a white flash: one or two flat 3D shapes over it all, or a 2D picture of one colour: no menu screen, v34.2) */
+        int menu_screen = on && !g_ui_battle3d && (g_ui_area3d >= 1000 || (!(g_ui_all3d && g_ui_npoly > 0 && g_ui_npoly <= 4) && !g_ui_flat2d &&                     /* a 3D picture over the whole screen (Stella's) */
                           (g_ui_scene < 24 * 32 * 4 / 10 && g_ui_bg2d >= 160)));             /* hardly any scene, and a 2D picture of its own
                                                                                                * around it (the quest list), not black */
         if (menu_screen) { over++; under = 0; } else { under++; over = 0; }
@@ -1552,8 +1552,8 @@ static void present_gl(void) {
         else if (g_ui_plain && (under >= 6 || (under >= 1 && g_ui_scene >= 24 * 32 * 3 / 4))) g_ui_plain = 0;   /* (the field back: at once) */
         g_ui_hold = g_ui_plain; gl_set_ui_hold(g_ui_plain);
         {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_UILOG") != NULL;     /* tests: what the menu-screen test sees */
-            if (lg && on) fprintf(stderr, "ui f%llu scene %d win3d %d area3d %d area2d %d battle %d plain %d n %d bg2d %d all3d %d\n", (unsigned long long)g_frame,
-                                  g_ui_scene, g_ui_windows3d, g_ui_area3d, gl_ui_area(), g_ui_battle3d, g_ui_plain, g_ui_npoly, g_ui_bg2d, g_ui_all3d); }
+            if (lg && on) fprintf(stderr, "ui f%llu scene %d win3d %d area3d %d area2d %d battle %d plain %d n %d bg2d %d all3d %d flat %d\n", (unsigned long long)g_frame,
+                                  g_ui_scene, g_ui_windows3d, g_ui_area3d, gl_ui_area(), g_ui_battle3d, g_ui_plain, g_ui_npoly, g_ui_bg2d, g_ui_all3d, g_ui_flat2d); }
     }
     {   static int lg = -1; static uint64_t last = ~0ull;                   /* tests: the overlays loaded, as they change */
         if (lg < 0) lg = getenv("DQIX_OVLLOG") != NULL;
