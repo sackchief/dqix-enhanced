@@ -71,6 +71,9 @@ static void rand_bytes(uint8_t* b, size_t n) {
 }
 #endif
 
+#include "version.h"                                /* DQIX_VERSION: the relay takes the current release (and nightly) only */
+#define RELAY_PROTO 2   /* raise it (and MIN_PROTO in tools/relay/worker.js) when old builds must stop using the relay */
+
 enum { RM_OPEN = 0, RM_DATA = 1, RM_CLOSE = 2, RM_OK = 3, RM_ERROR = 4, RM_KEEP = 5,
        RM_MULTI = 6 };   /* host -> relay: every friend's bytes in one message ([id, len lo, len hi, bytes]...): the relay counts each message it gets */
 #define COALESCE_MS 30         /* gather a connection's bytes this long before sending (fewer relay messages) */
@@ -515,7 +518,9 @@ static int begin(const char* code, int host, char* why, size_t wn, int* id) {
     const char* base = relay_url();
     if (!base || !base[0]) { snprintf(why, wn, "this version has no relay set up"); return 0; }
     size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
-    char url[700]; snprintf(url, sizeof url, "%.*s/room/%s?role=%s", (int)bl, base, code, host ? "host" : "join");
+    /* app/proto: the relay serves DQIX Enhanced from this protocol on (tools/relay/worker.js,
+     * v34.2); older builds and other projects get its "for DQIX Enhanced only" message */
+    char url[700]; snprintf(url, sizeof url, "%.*s/room/%s?role=%s&app=dqix-enhanced&proto=%d&ver=%s", (int)bl, base, code, host ? "host" : "join", RELAY_PROTO, DQIX_VERSION);
     double t0 = now_ms();
     Ws* w = ws_open(url, why, wn);
     if (!w) { rlog("relay: %s", why); return 0; }

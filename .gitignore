@@ -28,6 +28,7 @@ setup-history.bat
 # the one-click build's working files and result, your ROM, and the optional
 # extras (game data)
 /build/
+/build-tools/
 /game/
 /rom/*.nds
 /extras/*

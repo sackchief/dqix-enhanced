@@ -26,12 +26,16 @@ enum {
     MI_DISCORD = 340,
     MI_MUSPACK = 350, MI_MUSRELOAD, MI_MUSFOLDER, MI_MUSNAMES, MI_MUSEXPORT,
     MI_TRANSMOG = 360, MI_TMEDIT, MI_TMRELOAD, MI_TMITEMS,
-    MI_FREECAM = 370, MI_NOZOOM,
+    MI_FREECAM = 390, MI_NOZOOM,                                         /* Presets: the free camera, no zoom-outs */
     MI_TEXPACK = 330, MI_TEXUP, MI_TEXDUMP, MI_TEXRELOAD, MI_TEXFOLDER, MI_MODS_HELP,
     MI_LANG1 = 300,                                                     /* English, French, German, Italian, Spanish (+0..4) */
     MI_SSIZE0 = 254,                                                    /* + 0..2: small, medium, large */
     MI_SEND_REPORT = 210,
     MI_HUD = 320,                                                       /* widescreen battles: the HUD over the 3D */
+    /* Presets (v34.2): one choice sets the graphics and the layout together; the one that
+     * matches the settings is ticked */
+    MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
+    MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
 };
 
 /* Every option, once (menu_items.c): the menu bar and the in-game menu are

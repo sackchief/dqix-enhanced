@@ -73,10 +73,10 @@ static int g_discord = 1;                                         /* Modern > Sh
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
-static int g_free_cam;                                            /* Modern: free camera (free_camera.c) */
-static int g_no_zoom;                                             /* Modern: the camera at its usual distance everywhere (free_camera.c) */
+static int g_free_cam;                                            /* Presets: free camera (free_camera.c) */
+static int g_no_zoom;                                             /* Presets: the camera at its usual distance everywhere (free_camera.c) */
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
-static int g_res_auto = 1;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d) */
+static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
 static int g_wide_dyn;                                            /* widescreen: 0 basic (the corner stays), 1 dynamic (experimental: the game's windows move right) */
 static int g_small_corner;                                        /* basic widescreen: 0 top left, 1 top right, 2 bottom right, 3 bottom left */
@@ -89,6 +89,7 @@ static int g_hud_n, g_hud_band[8][2];                             /* ...the pane
 static int g_hud_whole, g_hud_solo_h = 71;                                           /* ...a submenu's windows across them (spells, items): the panels in one piece */
 static int g_hud_win[4];                                          /* ...or a window alone there (experience, level up): x, y, w, h (w 0: none) */
 static int g_volume = 100, g_mute;                                /* Game > Volume */
+static int g_switched_to_dyn;                                     /* v35.1: this start moved an old default setup to Dynamic Widescreen (said once) */
 static char g_notice[160]; static uint64_t g_notice_until;        /* a short message in the title bar */
 static float g_small_alpha = 1.0f;                                /* ...as shown now (solid while the mouse is on it) */
 static uint64_t g_next_frame, g_perf_freq;
@@ -98,7 +99,7 @@ static int g_headless;          /* DQIX_NOWINDOW: run without a window (still us
 static int g_hidden;            /* another player's console in a session: no window, no sound, no pacing */
 static int g_gl;                /* OpenGL renderer active (else SDL_Renderer + software 3D) */
 static SDL_GLContext g_glctx;
-static int g_scale3d = 2;
+static int g_scale3d = 4;                                         /* Enhanced's 3D resolution on a new install (a choice in settings.ini wins) */
 extern void (*g_report_capture)(uint32_t out[2][256 * 192]);
 extern void (*g_report_perf)(FILE* f);
 static void perf_write(FILE* f);
@@ -119,7 +120,7 @@ static struct {
     int actual;                  /* screens as big as a real DS Lite's */
     float monitor_width_mm;      /* settings.ini override for the monitor's width (0 = ask the monitor) */
     int dlc;                     /* switch on the downloadable quests and special guests when the save loads */
-} g_opt = { 1, 1, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0 };   /* a new install: the DS Lite screen inside the console photo (settings.ini keeps each player's choice) */
+} g_opt = { 0, 1, 1, 1, 4, 0, 1, 0, 0, 0, 0, 0 };   /* a new install: no DS Lite screen filter (v35.2; Classic Mode's presets turn it on), the console photo when shown (settings.ini keeps each player's choice) */
 
 /* Actual size: a DS Lite pixel is 0.238 mm (a 3-inch 4:3 screen, 256 pixels
  * across = 60.96 mm). Window pixels per DS pixel on the current monitor. */
@@ -248,11 +249,12 @@ static const char* BACKLIGHT_NAME[5] = { "", "low", "medium", "high", "max" };
  * or with Modern > "Widescreen: this place with black sides". */
 extern char g_scene_map[32], g_scene_movie[32];
 extern uint64_t g_scene_movie_frame;
-typedef struct { char what, kind; char name[30]; } SceneRule;   /* what: 'b' bars, 's' stacked; kind: 'm' map, 'v' movie */
+typedef struct { char what, kind; char name[30]; char night; } SceneRule;   /* night: only while the 3D is mostly dark */   /* what: 'b' bars, 's' stacked; kind: 'm' map, 'v' movie */
 static const SceneRule SCENE_RULES[] = {
-    { 'b', 'm', "M01M12" },                                       /* the starry sky (a new game's start, the story's turns) */
-    { 'b', 'm', "X01M01" },                                       /* the way up to the Observatory: a painted sky that ends */
-    { 0, 0, "" }                                                  /* (end) */
+    { 'b', 'm', "M01M12", 1 },                                    /* the starry sky (a new game's start, the story's turns): while it shows */
+    /* (X01M01 had black sides too, taken for the way up to the Observatory; it is the
+     * Observatory's own top floor, walked about in: widescreen like everywhere, v34.2) */
+    { 0, 0, "", 0 }                                               /* (end) */
 };
 static SceneRule g_user_rules[128]; static int g_n_user_rules = -1;
 static void scene_rules_load(void) {
@@ -277,7 +279,15 @@ static int scene_rule(void) {                                     /* 0, 'b' or '
         char kind = pass == 0 ? 'v' : 'm';
         if (!name || !name[0]) continue;
         for (int i = 0; i < g_n_user_rules; i++) if (g_user_rules[i].kind == kind && !strcmp(g_user_rules[i].name, name)) return g_user_rules[i].what == 'w' ? 0 : g_user_rules[i].what;
-        for (int i = 0; SCENE_RULES[i].what; i++) if (SCENE_RULES[i].kind == kind && !strcmp(SCENE_RULES[i].name, name)) return SCENE_RULES[i].what;
+        for (int i = 0; SCENE_RULES[i].what; i++) if (SCENE_RULES[i].kind == kind && !strcmp(SCENE_RULES[i].name, name)) {
+            if (SCENE_RULES[i].night) {                           /* only while its starry sky shows (the prologue's other scenes share the map: widescreen, v34.2) */
+                static int sky;                                    /* the sky has its 3D on the top screen; the village's scenes, on the bottom one */
+                int sd, w = g_gl ? gl_wide_shown(&sd) : -1;        /* (none shown: as it was) */
+                if (w >= 0) sky = w == 0;
+                if (!sky) continue;
+            }
+            return SCENE_RULES[i].what;
+        }
         /* A movie (the game's animated cutscenes) is one picture over both screens:
          * shown stacked, as on the DS, unless widescreen.txt says "wide movie NAME" */
         if (pass == 0) return 's';
@@ -289,7 +299,8 @@ static int g_ui_plain;                                            /* dynamic wid
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
 static uint64_t g_last_battle;                                    /* the frame the battle panels were last seen */
 static void notice(const char* fmt, ...);
-/* Modern > "Widescreen: black sides in this place": add or remove this map in widescreen.txt */
+static int preset_current(void);
+/* (was Modern > "Widescreen: black sides in this place"; off the menus since v34.2, widescreen.txt still read) */
 static void scene_toggle_bars(void) {
     if (g_n_user_rules < 0) scene_rules_load();
     if (!g_scene_map[0]) { notice("No place to remember here"); return; }
@@ -483,11 +494,17 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         int sw = g_swap != flip;
         float* off = (second ? !sw : sw) ? v->bot : v->top;
         off[0] = off[1] = off[2] = off[3] = 0;
-    } else if ((g_swap != flip) && !wide) {                                /* F9: the screens trade places */
+    } else if (((g_swap && !(g_gl && g_wide && !g_side_by_side)) != flip) && !wide) {   /* F9: the screens trade places
+                                                                   * (not in widescreen, where F9 is something else: a movie
+                                                                   * shown stacked there keeps the DS's order, v34.2) */
         for (int i = 0; i < 4; i++) { float t = v->top[i]; v->top[i] = v->bot[i]; v->bot[i] = t; }
         for (int i = 0; i < 2; i++) { float t = v->topx[i]; v->topx[i] = v->botx[i]; v->botx[i] = t; }
     }
     v->win_w = ww; v->win_h = wh;
+    {   static int lg = -1; static float last[6]; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests: the layout as it changes */
+        float now[6] = { v->top[0], v->top[2], v->bot[0], v->bot[2], v->topx[0], v->botx[0] };
+        if (lg && !second && memcmp(now, last, sizeof now)) { memcpy(last, now, sizeof now);
+            fprintf(stderr, "lay f%llu top %.0f+%.0f bot %.0f+%.0f tx %.0f bx %.0f cw %.0f\n", (unsigned long long)g_frame, now[0], now[1], now[2], now[3], now[4], now[5], v->cw); } }
     float sc = fminf((float)ww / v->cw, (float)wh / v->ch);
     if (g_opt.actual && g_actual_sc > 0) { if (g_actual_sc < sc) sc = g_actual_sc; }   /* real size (smaller if it doesn't fit) */
     else if (g_opt.integer && sc >= 1.0f) sc = floorf(sc);
@@ -563,6 +580,8 @@ static void settings_load(void) {
     char line[200], color[64] = "";
     int seen_rs = 0;                                              /* render_scale (v29) wins over the older resolution_3d */
     int opacity_chosen = 0, opacity_saved = 0;                    /* v31: the small screen's opacity counts once picked (before, 100 was saved either way) */
+    int from_v351 = 0;                                            /* settings_version: saved by v35.1 or later */
+    char from_ver[32] = "";
     while (fgets(line, sizeof line, f)) {
         char key[64]; char val[64];
         if (line[0] == '#' || sscanf(line, " %63[^= ] = %63s", key, val) != 2) continue;
@@ -572,6 +591,7 @@ static void settings_load(void) {
             g_player_name[strcspn(g_player_name, "\r\n")] = 0;
             continue;
         }
+        if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
         if (!strcmp(key, "confirm_quit")) { g_confirm_quit = atoi(val) != 0; continue; }
         if (!strcmp(key, "fast_forward")) { g_ff_hold = !strcmp(val, "hold"); continue; }
@@ -641,6 +661,16 @@ static void settings_load(void) {
     }
     fclose(f);
     if (opacity_chosen && opacity_saved) g_small_opacity = opacity_saved;
+    /* Once, v35.1: settings from before it start over in the new default, Dynamic Widescreen
+     * (Enhanced, 4x), whatever layout they had (old mixes of the Modern switches clashed), with a
+     * word about Presets. From then on nothing is changed (settings_version is saved). */
+    if (!from_v351 && !g_headless) {
+        g_classic = 0; g_wide = 1; g_wide_dyn = 1; g_wide_pop = 0; g_res_auto = 0; g_scale3d = 4;
+        g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0; g_opt.lcd = 0; g_swap = 0;
+        g_switched_to_dyn = 1;
+    }
+    /* v35.1 left the DS Lite screen filter on (the old default) in widescreen: off, once (v35.2) */
+    if (!strcmp(from_ver, "v35.1") && !g_classic && g_wide) g_opt.lcd = 0;
     /* the colour counts once the player picked one (before nightly5 it was saved either way) */
     if (g_color_chosen) {
         for (int i = 0; i < N_DRAWN; i++) if (!strcmp(color, SHELLS[i].key)) g_opt.shell_color = i;
@@ -652,6 +682,7 @@ static void settings_save(void) {
     FILE* f = fopen(SETTINGS, "w");
     if (!f) return;
     fprintf(f, "# Dragon Quest IX (PC) settings. The game saves this when you change something.\n");
+    fprintf(f, "settings_version = %s\n", DQIX_VERSION);       /* (v35.1: its one change of an old default setup is done) */
     fprintf(f, "# mode: classic (exactly like the DS) or enhanced (sharper 3D on the graphics card). F5 switches.\n");
     fprintf(f, "mode = %s\n", g_classic ? "classic" : "enhanced");
     fprintf(f, "# 3D resolution in enhanced mode: 1 to 12, or auto (as sharp as the window shows it; F4)\n");
@@ -675,11 +706,11 @@ static void settings_save(void) {
     fprintf(f, "music_packs = %d\n", g_mus_pack);
     fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in transmog.ini): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
-    fprintf(f, "# Modern: free camera (L/R turn the camera everywhere, all the way round; off while playing together): 0 or 1\n");
+    fprintf(f, "# Presets: free camera (L/R turn the camera everywhere, all the way round; off while playing together): 0 or 1\n");
     fprintf(f, "free_camera = %d\n", g_free_cam);
-    fprintf(f, "# Modern: with the free camera, also draw the back of one-sided walls, bushes and trees (0: as the DS, to compare): 0 or 1\n");
+    fprintf(f, "# Presets: with the free camera, also draw the back of one-sided walls, bushes and trees (0: as the DS, to compare): 0 or 1\n");
     fprintf(f, "free_camera_both_sides = %d\n", g_free_camera_both_sides);
-    fprintf(f, "# Modern: the camera at its usual distance everywhere (no zoom-outs in special places; off while playing together): 0 or 1\n");
+    fprintf(f, "# Presets: the camera at its usual distance everywhere (no zoom-outs in special places; off while playing together): 0 or 1\n");
     fprintf(f, "camera_no_zoom = %d\n", g_no_zoom);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
@@ -976,11 +1007,12 @@ void frontend_init(int argc, char** argv) {
     g_report_perf = perf_write;
     g_headless = getenv("DQIX_NOWINDOW") != NULL;
     if (getenv("DQIX_HIDDEN")) { g_hidden = g_headless = 1; return; }
-    g_analog_walk = 1;                                          /* Modern: walking with the stick is on unless turned off */
+    g_analog_walk = 1;                                          /* Presets: walking with the stick is on unless turned off */
     skins_scan();
     default_console_color();
     if (getenv("DQIX_NO_SETTINGS")) controls_defaults(); else controls_load();
     if (!getenv("DQIX_NO_SETTINGS")) {
+        if (!g_headless) { g_classic = 0; g_wide = 1; g_wide_dyn = 1; }   /* a new install: Dynamic Widescreen (Enhanced, 4x); settings.ini keeps each player's choice (v34.2) */
         settings_load();
         if (!g_wireless.mac_set && !g_headless) { wireless_mac_new(); settings_save(); }
     }
@@ -1192,6 +1224,8 @@ static void test_actions_hook(void) {
     }
 }
 
+static char g_report_shot_dir[300];                              /* (below: report_window_shot) */
+static char g_report_shot_file[64];
 static void test_hooks(void) {
     memfind_hook();
     test_actions_hook();
@@ -1201,6 +1235,23 @@ static void test_hooks(void) {
     static long long shot_at = -2;
     if (shot_at == -2) { const char* e = getenv("DQIX_SHOT_AT"); shot_at = e ? atoll(e) : -1; }
     if (g_shot_req || (shot_at >= 0 && g_frame == (uint64_t)shot_at)) { save_screenshot(); g_shot_req = 0; }
+    /* DQIX_WINSHOTS="dir,frame,frame,...": the window as shown (like a report's
+     * window.png) at those frames, as dir/f<frame>.png (tests: replaying reports) */
+    static char ws_dir[300]; static long long ws_at[256]; static int ws_n = -1;
+    if (ws_n < 0) {
+        ws_n = 0;
+        const char* e = getenv("DQIX_WINSHOTS");
+        if (e) {
+            const char* c = strchr(e, ',');
+            size_t n = c ? (size_t)(c - e) : strlen(e); if (n >= sizeof ws_dir) n = sizeof ws_dir - 1;
+            memcpy(ws_dir, e, n); ws_dir[n] = 0;
+            while (c && ws_n < 256) { ws_at[ws_n++] = atoll(c + 1); c = strchr(c + 1, ','); }
+        }
+    }
+    for (int i = 0; i < ws_n; i++) if (g_frame == (uint64_t)ws_at[i]) {
+        snprintf(g_report_shot_dir, sizeof g_report_shot_dir, "%s", ws_dir);
+        snprintf(g_report_shot_file, sizeof g_report_shot_file, "f%06lld.png", ws_at[i]);
+    }
 }
 
 /* DQIX_GL_DUMP="dir,every": write the GL-composed screens (256x384) like DQIX_DUMP (tests) */
@@ -1267,6 +1318,7 @@ static void perf_write(FILE* f) {
  * pixels wide): the DS screens alone (screenshot.bmp) don't show the layout,
  * widescreen's sides or the scaling (GitHub #18). */
 static char g_report_shot_dir[300];
+static char g_report_shot_file[64] = "window.png";              /* (tests: DQIX_WINSHOTS names them by frame) */
 static void report_window_shot(int w, int h) {
     if (!g_report_shot_dir[0] || w <= 0 || h <= 0) return;
     uint8_t* rgb = gl_read_window(w, h);
@@ -1279,7 +1331,7 @@ static void report_window_shot(int w, int h) {
             for (int j = 0; j < k; j++) for (int i = 0; i < k; i++) sum += rgb[((size_t)(y * k + j) * w + (x * k + i)) * 3 + c];
             out[((size_t)y * ow + x) * 3 + c] = (uint8_t)(sum / (unsigned)(k * k));
         }
-        char path[400]; snprintf(path, sizeof path, "%s/window.png", g_report_shot_dir);
+        char path[400]; snprintf(path, sizeof path, "%s/%s", g_report_shot_dir, g_report_shot_file);
         stbi_write_png(path, ow, oh, 3, out, ow * 3);
         free(out);
     }
@@ -1408,7 +1460,7 @@ static void hud_update(int a_on_top) {
         for (int y = 0; y < 192; y++)
             for (int x = 0; x < 256; x++)
                 if ((px[y * 256 + x] & 0xFFFFFF) == 0x303030) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-        if (x1 - x0 < 100 || y1 - y0 < 40 || n * 10 < (x1 - x0 + 1) * (y1 - y0 + 1) * 7) return;   /* (mostly that grey: one window) */
+        if (x1 - x0 < 100 || y1 - y0 < 24 || n * 10 < (x1 - x0 + 1) * (y1 - y0 + 1) * 7) return;   /* (mostly that grey: one window; one member's experience: 34 rows, v34.2) */
         x0 = x0 < 3 ? 0 : x0 - 3; y0 = y0 < 3 ? 0 : y0 - 3; x1 = x1 > 252 ? 255 : x1 + 3; y1 = y1 > 188 ? 191 : y1 + 3;   /* its frame */
         g_hud_win[0] = x0; g_hud_win[1] = y0; g_hud_win[2] = x1 - x0 + 1; g_hud_win[3] = y1 - y0 + 1;
         return;
@@ -1479,6 +1531,10 @@ static void auto_scale(void) {
 /* What the game itself depends on, worked out each frame even when nothing is
  * shown (DQIX_PRESENT_FROM): the widescreen width, and so what counts as in view. */
 static void present_gl_state(void) {
+    {   static int lg = -1; static char last[32]; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests: the map as it changes */
+        if (lg && strcmp(last, g_scene_map)) { snprintf(last, sizeof last, "%s", g_scene_map); fprintf(stderr, "map f%llu %s\n", (unsigned long long)g_frame, last); }
+        static int lw = -9; int sd; int w = g_gl ? gl_wide_shown(&sd) : -1;
+        if (lg && w != lw) { lw = w; fprintf(stderr, "wide f%llu shown %d\n", (unsigned long long)g_frame, w); } }
     {   int r = g_wide && !g_classic ? scene_rule() : 0;
         g_gl_bars = r == 'b';
         g_scene_stack = r == 's';
@@ -1504,7 +1560,8 @@ static void present_gl(void) {
     uint16_t pow; memcpy(&pow, &g_io[0x304], 2);
     {   /* dynamic widescreen: the game's windows move right (the field doesn't); in battles only the messages (gpu3d.c) */
         int side = 0; gl_wide_shown(&side);
-        int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_side_by_side && !(g_two && !g_single);
+        extern int g_gl_bars;                                     /* (black sides in this scene: the picture is 4:3, so its windows stay where the DS has them, v34.2) */
+        int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_side_by_side && !(g_two && !g_single) && !g_gl_bars;
         extern int g_ui_shift3d, g_ui_battle3d, g_ui_hold, g_ui_area3d, g_ui_battle_left, g_ui_battle_top;
         g_ui_shift3d = on ? side : 0; g_ui_battle3d = g_hud_n > 0;                                            /* (gpu3d.c) */
         g_ui_battle_left = g_hud_right > 0 ? g_hud_right - side + 4 : 0;   /* the battle messages start right of the panels */
@@ -1515,9 +1572,9 @@ static void present_gl(void) {
          * Windows over the field (the menu, its lists) keep moving right instead. */
         static int over, under;
         extern int g_ui_scene, g_ui_windows3d;
-        extern int g_ui_bg2d;
-        int menu_screen = on && !g_ui_battle3d && (g_ui_area3d >= 1000 ||                     /* a 3D picture over the whole screen (Stella's) */
-                          (g_ui_scene < 24 * 32 * 4 / 10 && g_ui_bg2d >= 160));             /* hardly any scene, and a 2D picture of its own
+        extern int g_ui_bg2d, g_ui_all3d, g_ui_npoly, g_ui_flat2d; /* (a white flash: one or two flat 3D shapes over it all, or a 2D picture of one colour: no menu screen, v34.2) */
+        int menu_screen = on && !g_ui_battle3d && (g_ui_area3d >= 1000 || (!(g_ui_all3d && g_ui_npoly > 0 && g_ui_npoly <= 4) && !g_ui_flat2d &&                     /* a 3D picture over the whole screen (Stella's) */
+                          (g_ui_scene < 24 * 32 * 4 / 10 && g_ui_bg2d >= 160)));             /* hardly any scene, and a 2D picture of its own
                                                                                                * around it (the quest list), not black */
         if (menu_screen) { over++; under = 0; } else { under++; over = 0; }
         if (!on) g_ui_plain = 0;
@@ -1525,9 +1582,8 @@ static void present_gl(void) {
         else if (g_ui_plain && (under >= 6 || (under >= 1 && g_ui_scene >= 24 * 32 * 3 / 4))) g_ui_plain = 0;   /* (the field back: at once) */
         g_ui_hold = g_ui_plain; gl_set_ui_hold(g_ui_plain);
         {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_UILOG") != NULL;     /* tests: what the menu-screen test sees */
-            extern int g_ui_npoly;
-            if (lg && on) fprintf(stderr, "ui f%llu scene %d win3d %d area3d %d area2d %d battle %d plain %d n %d bg2d %d\n", (unsigned long long)g_frame,
-                                  g_ui_scene, g_ui_windows3d, g_ui_area3d, gl_ui_area(), g_ui_battle3d, g_ui_plain, g_ui_npoly, g_ui_bg2d); }
+            if (lg && on) fprintf(stderr, "ui f%llu scene %d win3d %d area3d %d area2d %d battle %d plain %d n %d bg2d %d all3d %d flat %d\n", (unsigned long long)g_frame,
+                                  g_ui_scene, g_ui_windows3d, g_ui_area3d, gl_ui_area(), g_ui_battle3d, g_ui_plain, g_ui_npoly, g_ui_bg2d, g_ui_all3d, g_ui_flat2d); }
     }
     {   static int lg = -1; static uint64_t last = ~0ull;                   /* tests: the overlays loaded, as they change */
         if (lg < 0) lg = getenv("DQIX_OVLLOG") != NULL;
@@ -1570,6 +1626,7 @@ static void present_gl(void) {
     }
     gl_present(&v);
     window_shot_hook(w, h, 0);
+    if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
     SDL_GL_SwapWindow(g_win);
     if (g_win2 && SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) {   /* two windows: the other screen */
         int w2, h2; SDL_GL_GetDrawableSize(g_win2, &w2, &h2);
@@ -1705,6 +1762,10 @@ static void menu_sync(void) {
     menu_check(MI_SWAP, g_swap && !wide); menu_enable(MI_SWAP, !wide);
     for (int i = 0; i < 4; i++) { menu_check(MI_OPACITY1 + i, g_small_opacity == 100 - 25 * i); menu_enable(MI_OPACITY1 + i, g_gl); }
     menu_check(MI_ANALOG, g_analog_walk);
+    {   int p = preset_current();                                 /* Presets: the one these settings match (none: changed by hand) */
+        for (int i = MI_P_BASIC; i <= MI_P_CL_TWO; i++) menu_check(i, p == i);
+        for (int i = MI_P_BASIC; i <= MI_P_DYN; i++) menu_enable(i, g_gl);
+        menu_enable(MI_P_CL_SHOWDS, g_gl); menu_enable(MI_P_CL_CORNER, g_gl); menu_enable(MI_P_CL_TWO, g_gl); }
     for (int i = 0; i < 5; i++) { menu_check(MI_LANG1 + i, g_fw_language == i + 1); menu_enable(MI_LANG1 + i, rom_is_eur()); }
     for (int i = 0; i < 4; i++) { menu_check(MI_SIZE1 + i, g_scale == i + 1); menu_enable(MI_SIZE1 + i, !g_opt.actual); }
     menu_check(MI_INTEGER, g_opt.integer); menu_enable(MI_INTEGER, !g_opt.actual);
@@ -2575,6 +2636,44 @@ static void idle_pump(void) {
     SDL_SetWindowTitle(g_win, t);
 }
 
+/* Presets (v34.2): one choice sets the graphics and the layout together, so the
+ * separate options (still under Graphics and View) can't be left in a mix that
+ * clashes. Nothing is a switch: choosing another preset is how one is left. */
+static int preset_current(void) {
+    int plain = !g_side_by_side && !g_corner && !g_wide && !g_two && !g_single;
+    if (!g_classic) {
+        if (g_res_auto || g_scale3d != 4 || !g_wide || g_side_by_side || g_two || g_opt.lcd) return 0;
+        if (g_wide_dyn) return g_wide_pop ? 0 : MI_P_DYN;
+        return g_wide_pop ? MI_P_BASIC_DUAL : MI_P_BASIC;
+    }
+    if ((g_gl && !g_opt.lcd) || g_swap) return 0;                 /* (Classic Mode comes with the DS Lite screen, the screens not swapped) */
+    if (plain) return g_opt.shell && g_gl ? MI_P_CL_SHOWDS : MI_P_CL_STACKED;
+    if (g_side_by_side && !g_single) return MI_P_CL_SIDE;
+    if (g_corner && !g_wide && !g_single) return MI_P_CL_CORNER;
+    if (g_two && !g_single) return MI_P_CL_TWO;
+    return 0;
+}
+static void preset_apply(int id) {
+    int enhanced = id <= MI_P_DYN;
+    if (!g_gl && (enhanced || id == MI_P_CL_SHOWDS || id == MI_P_CL_CORNER || id == MI_P_CL_TWO)) return;   /* (they need OpenGL) */
+    if (g_classic != !enhanced) { g_classic = !enhanced; apply_mode(); g_fps_t0 = 0; }
+    if (enhanced) { g_res_auto = 0; if (g_scale3d != 4) { g_scale3d = 4; gl_render_set_scale(4); } g_opt.lcd = 0; }   /* (widescreen: no DS Lite screen filter) */
+    g_side_by_side = g_corner = g_wide = g_two = g_single = 0; g_small_hide = 0; g_wide_pop = 0;
+    g_swap = 0;                                                   /* (the screens the DS's way round: a swap left on from before is undone) */
+    if (!enhanced && g_gl) g_opt.lcd = 1;                         /* Classic Mode: the DS Lite screen filter too */
+    switch (id) {
+    case MI_P_BASIC: case MI_P_BASIC_DUAL: g_wide = 1; g_wide_dyn = 0; g_wide_pop = id == MI_P_BASIC_DUAL; break;
+    case MI_P_DYN: g_wide = 1; g_wide_dyn = 1; break;
+    case MI_P_CL_STACKED: g_opt.shell = 0; break;
+    case MI_P_CL_SHOWDS: g_opt.shell = 1; default_console_color(); break;   /* (the photo of a real DS Lite) */
+    case MI_P_CL_SIDE: g_side_by_side = 1; break;
+    case MI_P_CL_CORNER: g_corner = 1; break;
+    case MI_P_CL_TWO: g_two = 1; break;
+    }
+    static const char* const NAME[] = { "Basic Widescreen", "Basic Widescreen, two monitors", "Dynamic Widescreen", "Classic, stacked",
+                                        "Classic, the DS shown", "Classic, side by side", "Classic, small screen in the corner", "Classic, two monitors" };
+    notice("%s", NAME[id - MI_P_BASIC]);
+}
 static void do_action(int id) {
     int relayout = 0;
     switch (id) {
@@ -2628,7 +2727,7 @@ static void do_action(int id) {
         if (g_report_last_dir[0]) {
             report_display(g_report_last_dir);
             if (g_gl && g_win) {                                   /* the window now: drawn again (not shown), read back */
-                snprintf(g_report_shot_dir, sizeof g_report_shot_dir, "%s", g_report_last_dir);
+                snprintf(g_report_shot_dir, sizeof g_report_shot_dir, "%s", g_report_last_dir); snprintf(g_report_shot_file, sizeof g_report_shot_file, "window.png");
                 int w, h; SDL_GL_GetDrawableSize(g_win, &w, &h);
                 GlPresent v; canvas_layout(&v, w, h); v.again = 1;
                 gl_present(&v);
@@ -2839,6 +2938,9 @@ static void do_action(int id) {
 #endif
         break;
     case MI_ANALOG: g_analog_walk = !g_analog_walk; break;
+    case MI_P_BASIC: case MI_P_BASIC_DUAL: case MI_P_DYN: case MI_P_CL_STACKED: case MI_P_CL_SHOWDS:
+    case MI_P_CL_SIDE: case MI_P_CL_CORNER: case MI_P_CL_TWO:
+        preset_apply(id); relayout = 1; break;
     case MI_LANG1: case MI_LANG1 + 1: case MI_LANG1 + 2: case MI_LANG1 + 3: case MI_LANG1 + 4: {
         int lang = id - MI_LANG1 + 1;
         if (lang == g_fw_language) break;
@@ -2850,30 +2952,32 @@ static void do_action(int id) {
         break;
     }
     case MI_MODERN_HELP:
-        info_box(SDL_MESSAGEBOX_INFORMATION, "Modern",
-            "Optional ways to play that the DS didn't have. Walking with the stick is on at first; the others are off. With them all off the game is exactly the original.\n\n"
-            "Walk in any direction with the left stick (on at first): on the DS the D-pad walks in 8 directions and only the stylus walks in any. With this on, "
-            "a controller's left stick steers like the stylus while you walk around (the game's own stylus walking). In menus, dialogue and "
-            "battles the stick stays a D-pad. Friends in a session don't need it on.\n\n"
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Presets",
+            "Each preset sets the graphics and the screens together, for a ready way to play. The one your settings match is ticked; "
+            "choosing another changes over to it (there is nothing to untick). Every part can still be changed on its own under Graphics "
+            "and View: then no preset is ticked.\n\n"
+            "Basic Widescreen (Enhanced, 4x): the action (the field, or a battle) is drawn wider than the DS's screen, so you see more of "
+            "the world left and right. Single monitor: the other screen (the map, or the battle commands) sits small in a corner over it: "
+            "K (or the right stick click) moves it to the next corner, I changes its size, O (or the left stick click) how see-through it is; "
+            "U (or the left trigger) hides it; holding F9 (or the right trigger) shows it big. Dual monitor: the other screen in a window of "
+            "its own, to drag to a second monitor.\n\n"
+            "Dynamic Widescreen (Enhanced, 4x; a new install starts with it): the field fills the screen and never moves; the map stays top "
+            "left, the game's windows move right, clear of it (dialogue stays in the middle); screens of their own (Stella's lists, "
+            "Equipment) show 4:3 at the right; in battles the party's panels sit stacked in the bottom left.\n\n"
+            "Classic Mode: the DS's own graphics, exactly. Stacked: the two screens one above the other. Stacked (Show DS): inside a DS Lite. "
+            "Side by side. Small screen in corner: the field as on the DS, the top screen small beside it. Dual monitor: one screen in each "
+            "window, for two monitors (each can be fullscreen).\n\n"
             "Free camera: L and R turn the camera everywhere, also in the towns and dungeons where the game keeps it still, "
-            "and all the way round. The mouse wheel, the right stick up/down, or E and R (Game > Controls) bring the camera closer or "
+            "and all the way round; L+R swings it back. The mouse wheel, the right stick up/down, or E and R (Game > Controls) bring the camera closer or "
             "further (40% to 300%; further than usual leaves out the distance fog). Some places were only made to be seen from the usual angles: the back of walls, bushes and "
-            "trees is drawn too while it is on, but what was never made (the back of a building) stays missing. While playing together (Wireless) the camera is as the game has it.\n\n"
+            "trees is drawn too while it is on, but what was never made (the back of a building) stays missing. In cutscenes the camera is as the game has it. "
+            "While playing together (Wireless) the camera is as the game has it.\n\n"
             "Camera at its usual distance everywhere: some places (a courtyard, a square) pull the camera far away and high up as "
             "you walk in. With this on the camera stays as it is everywhere else. While playing together (Wireless) the camera is as the game has it.\n\n"
-            "Basic Widescreen: the action (the field, or a battle) is drawn wider than the DS's screen, so you see more of the world left and right, "
-            "and the other screen (the map, or the battle commands) sits small in a corner over it. K (or the right stick click) moves it to "
-            "the next corner, I changes its size, O (or the left stick click) how see-through it is; it turns solid while the mouse is on it. "
-            "U (or the left trigger) hides it; holding F9 (or the right trigger) shows it big until you let go. In a window it is 16:9; in "
-            "fullscreen it fills the monitor. Text, menus and the touch screen's buttons stay in the middle, as on the DS. People and things "
-            "at the sides stay in view (except while playing with friends far away). Enhanced mode only (the 3D on the graphics card).\n\n"
-            "Dynamic Widescreen (Experimental): the field never moves; the map stays top left, and the game's windows over the field move "
-            "right, clear of it (dialogue stays in the middle); screens of their own (Stella's lists, Equipment) show 4:3 at the right; "
-            "in battles the party's panels sit stacked in the bottom left.\n\n"
-            "Top screen in the corner: the field as on the DS (4:3), the top screen beside it.\n\n"
-            "Two windows: one screen in each, to put them on two monitors (each can be fullscreen).\n\n"
-            "Single screen (U or the left trigger): only one screen, as big as it gets; F9 or the right trigger shows the other one.\n\n"
-            "All are also under View; F2 goes through the layouts.", g_win);
+            "Walk in any direction with the left stick (on at first): on the DS the D-pad walks in 8 directions and only the stylus walks in "
+            "any. With this on, a controller's left stick steers like the stylus while you walk around. In menus, dialogue and battles the "
+            "stick stays a D-pad.\n\n"
+            "Show on Discord what I'm playing (on at first): your Discord status shows DQIX Enhanced, while Discord is running.", g_win);
         break;
     case MI_SIZE1: case MI_SIZE2: case MI_SIZE3: case MI_SIZE4: g_scale = id - MI_SIZE1 + 1; relayout = 1; break;
     case MI_INTEGER: g_opt.integer = !g_opt.integer; break;
@@ -3065,6 +3169,14 @@ static int controls_ingame(void) {
 
 static void handle_events(void) {
     SDL_Event e;
+    if (g_switched_to_dyn && g_frame > 60 && g_win) {             /* v35.1, once: why the screen looks different */
+        g_switched_to_dyn = 0;
+        settings_save();
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Dynamic Widescreen",
+            "DQIX Enhanced now starts in Dynamic Widescreen: the field fills the screen, the map stays in the corner.\n\n"
+            "Your screen settings were reset to it once, for this update. To play another way, open the new Presets menu "
+            "(Basic Widescreen, Dynamic Widescreen, or Classic Mode as on the DS). You'll only see this message once.", g_win);
+    }
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }

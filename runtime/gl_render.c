@@ -128,7 +128,7 @@ static const char* FS_POLY =
     "in vec4 v_color; in vec2 v_tex; flat in vec4 v_attr; noperspective in vec3 v_bary; flat in int v_ext;\n"
     "layout(location = 0) out vec4 o_color;\n"
     "layout(location = 1) out vec4 o_attr;\n"
-    "uniform sampler2D u_tex;\n"
+    "uniform sampler2D u_tex; uniform sampler2D u_texn; uniform int u_softa; uniform vec2 u_texsize;\n"
     "uniform int u_highlight; uniform int u_alphatest; uniform float u_aref; uniform int u_wbuf; uniform float u_edgew;\n"
     "uniform int u_part;\n"
     "uniform int u_sharpa;\n"                    /* smooth textures: a texture whose texels are see-through or not (no alpha levels): cut at half */                       /* 0 every pixel; 1 only solid ones (alpha 31); 2 only see-through ones */
@@ -152,6 +152,22 @@ static const char* FS_POLY =
     "  if (textured) {\n"
     "    vec4 t = texture(u_tex, v_tex);\n"
     "    if (u_sharpa != 0) t.a = t.a >= 0.5 ? 1.0 : 0.0;\n"
+    /* alpha levels drawn smooth: the four texels around the pixel (the sharp sampler wraps them as
+     * the DS would), each colour weighted by its alpha, so a nearly invisible texel adds almost
+     * nothing; with the alpha test on, a texel it hides counts as invisible (v34.2) */
+    "    if (u_softa != 0) {\n"
+    "      vec2 p = v_tex * u_texsize - 0.5, f = fract(p), b = (floor(p) + 0.5) / u_texsize, d = 1.0 / u_texsize;\n"
+    "      vec4 q[4]; q[0] = texture(u_texn, b); q[1] = texture(u_texn, b + vec2(d.x, 0.0));\n"
+    "      q[2] = texture(u_texn, b + vec2(0.0, d.y)); q[3] = texture(u_texn, b + d);\n"
+    "      float w[4]; w[0] = (1.0 - f.x) * (1.0 - f.y); w[1] = f.x * (1.0 - f.y); w[2] = (1.0 - f.x) * f.y; w[3] = f.x * f.y;\n"
+    "      vec3 rgb = vec3(0.0); float al = 0.0;\n"
+    "      for (int k = 0; k < 4; k++) { float qa = q[k].a; if (u_alphatest != 0 && qa * 31.0 <= u_aref + 0.5) qa = 0.0;\n"
+    "        rgb += q[k].rgb * qa * w[k]; al += qa * w[k]; }\n"
+    "      t = vec4(al > 0.0 ? rgb / al : q[0].rgb, al);\n"
+    /* and only where the DS draws: a pixel whose own texel is invisible (or hidden by the alpha test)
+     * stays undrawn, or the fog and the outlines turn the smoothed fringe into bright rims */
+    "      vec4 n = texture(u_texn, v_tex); if (n.a == 0.0 || (u_alphatest != 0 && n.a * 31.0 <= u_aref + 0.5)) discard;\n"
+    "      t.a = max(t.a, n.a); }\n"                 /* (and never fainter than the DS's own texel: a fainter fringe takes the fog's colour) */
     "    ivec3 tc = ivec3(t.rgb * 31.0 + 0.5); int ta = int(t.a * 31.0 + 0.5);\n"
     "    if (mode == 1) { c = (tc * ta + vc * (31 - ta)) / 31; a = pa; }\n"
     "    else { c = ((tc + 1) * (vc + 1) - 1) >> 5; a = ((ta + 1) * (pa + 1) - 1) >> 5; }\n"
@@ -1358,6 +1374,7 @@ static void gl_render_(const Frame3D* f) {
       float ow = gl_outline_width();
       p_glUniform1f(p_glGetUniformLocation(prog_poly, "u_edgew"), ew > 0 ? ew : ow > 0 ? ow + 1.5f : g_scale >= 2 ? (float)g_scale * 0.5f : 1.0f); }
     p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_tex"), 0);
+    p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_texn"), 5);
     p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_highlight"), (disp3d >> 1) & 1);
     p_glUniform1i(p_glGetUniformLocation(prog_poly, "u_alphatest"), (disp3d >> 2) & 1);
     p_glUniform1f(p_glGetUniformLocation(prog_poly, "u_aref"), (float)(IO16_(0x340) & 31));
@@ -1378,6 +1395,7 @@ static void gl_render_(const Frame3D* f) {
     }
     GLint loc_texsize = p_glGetUniformLocation(prog_poly, "u_texsize");
     GLint loc_sharpa = p_glGetUniformLocation(prog_poly, "u_sharpa");
+    GLint loc_softa = p_glGetUniformLocation(prog_poly, "u_softa");
     GLint loc_part = p_glGetUniformLocation(prog_poly, "u_part");
     p_glUniform1i(loc_part, 0);
     p_glEnable(GL_DEPTH_TEST);
@@ -1398,7 +1416,10 @@ static void gl_render_(const Frame3D* f) {
     for (int i = 0; i < nb; i++) {
         Batch* b = &g_batches[i];
         p_glBindTexture(GL_TEXTURE_2D, b->tex);
-        p_glBindSampler(0, (!b->alpha1 && g_gl_soft_alpha && g_scale >= 2 && b->sampler < 9 ? samplers_soft : samplers)[b->sampler]);
+        int softa = !b->alpha1 && g_gl_soft_alpha && g_scale >= 2 && b->sampler < 9;
+        p_glBindSampler(0, (softa ? samplers_soft : samplers)[b->sampler]);
+        p_glUniform1i(loc_softa, softa);
+        if (softa) { p_glActiveTexture(GL_TEXTURE5); p_glBindTexture(GL_TEXTURE_2D, b->tex); p_glBindSampler(5, samplers[b->sampler]); p_glActiveTexture(GL_TEXTURE0); }
         p_glUniform2f(loc_texsize, b->tw, b->th);
         p_glUniform1i(loc_sharpa, (g_smooth || b->hd) && b->alpha1);
         p_glDepthFunc(b->depth_eq ? GL_EQUAL : GL_LESS);
@@ -1486,6 +1507,7 @@ static void gl_render_(const Frame3D* f) {
     p_glBindFramebuffer(GL_FRAMEBUFFER, fb->post_fbo);
     p_glViewport(0, 0, g_fb3_w, g_fb_h);
     p_glUseProgram(prog_post);
+    p_glBindSampler(5, 0);                                       /* (unit 5: the smooth alpha's sharp twin, not left for the picture's letters) */
     p_glActiveTexture(GL_TEXTURE0); p_glBindTexture(GL_TEXTURE_2D, fb->color); p_glBindSampler(0, 0);
     p_glActiveTexture(GL_TEXTURE1); p_glBindTexture(GL_TEXTURE_2D, fb->attr);
     p_glActiveTexture(GL_TEXTURE2); p_glBindTexture(GL_TEXTURE_2D, fb->depth);
@@ -1590,9 +1612,22 @@ int gl_ui_unshift(int* x, int y) {           /* a point on the 3D screen where a
 }
 extern int gl_ui_dump_frame(void);
 int g_ui_bg2d;   /* 8x8 cells outside the 3D scene with a 2D picture there (not black): a menu screen's own background */
+int g_ui_all3d;  /* the 3D layer over (nearly) the whole screen (v34.2) */
+int g_ui_flat2d; /* the 2D picture is one colour all over (a white or coloured transition screen, v34.2) */
 static int ui_classify(void) {
-    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0;
+    memset(g_move, 0, sizeof g_move); g_ui_area = 0; g_ui_bg2d = 0; g_ui_shift_now = g_ui_shift; g_ui_split = 0; g_ui_all3d = 0; g_ui_flat2d = 0;
     if (g_ui_shift <= 0) return 0;
+    {   /* one colour all over (2D): the white of a transition, not a menu screen's background (v34.2) */
+        uint32_t c0 = g_engine_out[0][256 * 96 + 128] & 0xF8F8F8; long same = 0, n = 0;
+        for (int i = 0; i < 256 * 192; i += 7) { same += (g_engine_out[0][i] & 0xF8F8F8) == c0; n++; }
+        g_ui_flat2d = same * 100 >= n * 97;
+    }
+    {   /* the 3D layer over (nearly) the whole screen: a flash or a fade drawn in 3D (a few big
+         * polygons), not a menu screen's own 2D background (v34.2) */
+        long k1 = 0, n = 0;
+        for (int i = 0; i < 256 * 192; i += 5) { k1 += (g_comp_info[i * 4] & 3) == 1; n++; }
+        g_ui_all3d = k1 * 100 >= n * 95;
+    }
     static uint8_t cell[24][32]; static int16_t comp[24][32];
     extern uint8_t g_ui_field[24][32];
     static char litmap[24][33];
@@ -1797,7 +1832,7 @@ void gl_compose(int a_on_top, int lcd_on) {
     p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_bars"), g_gl_bars);
     {   /* dynamic widescreen: which of the 3D screen's 2D windows move right */
         int sh = has3d && g_wside > 0 ? ui_classify() : 0;
-        if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; memset(g_move, 0, sizeof g_move); }
+        if (!(has3d && g_wside > 0)) { g_ui_bg2d = 0; g_ui_area = 0; g_ui_all3d = 0; g_ui_flat2d = 0; memset(g_move, 0, sizeof g_move); }
         p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_shift"), sh);
         p_glUniform1i(p_glGetUniformLocation(prog_comp, "u_move"), 8);
         p_glActiveTexture(GL_TEXTURE8); p_glBindTexture(GL_TEXTURE_2D, tex_move);

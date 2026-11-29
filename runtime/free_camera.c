@@ -1,4 +1,4 @@
-/* Free camera (Modern > Free camera): the field camera turns with L/R everywhere,
+/* Free camera (Presets > Free camera): the field camera turns with L/R everywhere,
  * all the way round, also where the game locks it and inside camera zones
  * (which turn L/R off and may set an angle of their own). The change is in the
  * recompiled code (patches.txt, "if free_camera"): it reads g_patch_free_camera.
@@ -12,7 +12,7 @@
  * stay missing. free_camera_both_sides = 0 in settings.ini (or
  * DQIX_FREE_CAMERA_ONE_SIDED=1) leaves the DS's culling alone, to compare.
  *
- * Camera at its usual distance everywhere (Modern menu, g_patch_camera_no_zoom):
+ * Camera at its usual distance everywhere (Presets menu, g_patch_camera_no_zoom):
  * places with a camera zone of their own (a courtyard seen from far above)
  * no longer pull the camera away; patches.txt, "if camera_no_zoom". The
  * same rules: off while playing together and in replays.

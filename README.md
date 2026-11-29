@@ -25,7 +25,7 @@ help, news, and friends to play with.
   pixel; Enhanced draws the 3D up to 12x sharper, with HD text and mods.
 - **Play on one screen.** Widescreen turns the DS's two screens into one wide
   view of the world, with the other screen small in a corner or hidden, and
-  **Dynamic Widescreen** (experimental) keeps the map in the corner while the
+  **Dynamic Widescreen**, the default, keeps the map in the corner while the
   game's own windows, menus and battle panels move clear of it.
 - **Always improving.** Contributors add new features and fixes frequently:
   Linux, macOS, HD text and more.
@@ -35,8 +35,8 @@ help, news, and friends to play with.
 
 ## Screenshots
 
-Left: the game as on the DS. Right: Enhanced mode with Dynamic Widescreen
-(Experimental), the 3D drawn at your monitor's resolution and wider than
+Left: the game as on the DS. Right: Enhanced mode with Dynamic Widescreen,
+the 3D drawn at your monitor's resolution and wider than
 the DS's screen.
 
 <table>
@@ -91,12 +91,25 @@ the DS's screen.
 - Reset without closing the game, and a volume slider.
 - The game's own icon (the one the DS menu shows), made from your ROM.
 
-**Modern options** (in the Modern menu; with them all off, the game is the
-original)
+**Presets** (the Presets menu: one choice sets the graphics and the screens
+together; every part can still be changed on its own)
+- **Dynamic Widescreen** (Enhanced, 4x; a new install starts with it): the
+  field fills the screen and never moves; the map stays top left and the
+  game's own windows move right, clear of it, with dialogue in the middle;
+  screens of their own show 4:3; in battles the party's panels sit stacked
+  in the bottom left.
+- **Basic Widescreen** (Enhanced, 4x): the action drawn wider than the DS's
+  screen, so you see more of the world left and right. Single monitor: the
+  other screen (the map, the battle commands) small in a corner (pick the
+  corner, size and how see-through it is, also from a controller). Dual
+  monitor: the other screen in a window of its own.
+- **Classic Mode**: the DS's own graphics, exactly: stacked, stacked inside
+  a DS Lite, side by side, the small screen in the corner, or one screen on
+  each of two monitors.
 - **Walk in any direction with the left stick** (on at first): the stick
   steers like the DS stylus while you walk around, instead of the D-pad's 8
   directions (without the stylus's arrow on the screen).
-- **Free camera**: L and R turn the camera everywhere, also in the towns and
+- **Free camera** (Presets menu): L and R turn the camera everywhere, also in the towns and
   dungeons where the game keeps it still, inside camera zones (a courtyard
   seen from far above), on the boat, and all the way round (the right stick
   too, wherever the camera takes L/R). Some places
@@ -126,27 +139,16 @@ original)
   placing of the camera (`func_0202e5d8`, in `wrap.txt`) is followed by
   scaling its offset from the point it looks at, for the field camera only;
   the game's stored height and distance stay as they are.
-- **Camera at its usual distance everywhere**: some places (a courtyard, a
+- **Camera at its usual distance everywhere** (Presets menu): some places (a courtyard, a
   square) have a camera of their own that pulls far away and high up as you
   walk in; with this on the camera stays as it is everywhere else. Off while
   playing together. (The field camera blends towards a place's camera zone in
   `func_020a299c`; one instruction, `patches.txt`, `... if camera_no_zoom`,
   makes it never count the hero as inside one.)
-- **Basic Widescreen**: the action drawn wider than the DS's screen, so you see
-  more of the world left and right, with the other screen (the map, the
-  battle commands) small in a corner: pick the corner, size and how
-  see-through it is, also from a controller. 16:9 in a window, as wide as
-  your monitor in fullscreen.
-- **Dynamic Widescreen (Experimental)**: the field never moves; the map
-  stays top left and the game's own windows move right, clear of it, with
-  dialogue in the middle; screens of their own show 4:3; in battles the
-  party's panels sit stacked in the bottom left.
 - **Single screen**: one screen as big as it gets, switched with a trigger.
-- **Top screen in the corner**: the same, with the field as on the DS.
 - **Transmog** (Mods menu): a character looks as if they wore other
   equipment, chosen in `transmog.ini`, while what they really wear and every
   number stay the same (see [docs/MODS.md](docs/MODS.md)).
-- Coming: a free camera (see the roadmap).
 
 **Multiplayer, from anywhere**
 - **Tag mode** (canvassing for guests) and **co-op** (visiting and inviting
@@ -176,6 +178,12 @@ You need your own Dragon Quest IX cartridge's ROM (`.nds`; the USA or
 European version, others can be tried; the European one plays in the language
 chosen in Game > Language), Windows 10 or 11 (64-bit), about 3 GB of free space, and the internet the
 first time.
+
+**The easiest way: [RecompLauncher](https://recomplauncher.com/game/dqix-enhanced).**
+Pick DQIX Enhanced there, choose your ROM, and it builds, starts and updates
+the game for you (Windows and Linux).
+
+Or install it yourself:
 
 1. Download the latest **stable** release from the
    **[Releases page](https://github.com/sackchief/dqix-enhanced/releases)**
@@ -236,6 +244,9 @@ Everyone needs the same version of the game.
 
 Then play as you would with DSes side by side: canvass for guests with
 Erinn, or visit and invite through Pavo.
+
+Joining with a code goes through DQIX Enhanced's own relay, which only
+serves DQIX Enhanced's newest version: older versions are asked to update.
 
 If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
