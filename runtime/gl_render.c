@@ -452,7 +452,7 @@ static const char* FS_SCREEN =
     "uniform sampler2D u_bdtex;            // a backdrop picture behind the screens\n"
     "uniform vec4 u_bdrect;                // ...where on the canvas\n"
     "uniform float u_bdalpha, u_bdwhite;   // ...how much of it (0: none); how white\n"
-    "uniform vec2 u_bdalpha2;              // ...beside the top screen, the bottom one\n"
+    "uniform vec2 u_bdalpha2, u_bdwhite2;  // ...beside the top screen, the bottom one: art * alpha + white\n"
     "uniform float u_bdpix;                // ...how far from the screens it is drawn in DS pixels (fading to smooth)\n"
     "uniform vec2 u_skinscale;             // canvas units -> skin texture coordinates\n"
     "\n"
@@ -639,7 +639,8 @@ static const char* FS_SCREEN =
     "        float lod = log2(max(1.0, float(textureSize(u_bdtex, 0).x) / u_bdrect.z));\n"
     "        c = mix(textureLod(u_bdtex, clamp(q, 0.0, 1.0), lod).rgb, c, smoothstep(0.0, u_bdpix, d));\n"
     "    }\n"
-    "    return mix(c * mix(u_bdalpha2.x, u_bdalpha2.y, smoothstep(180.0, 204.0, p.y)), vec3(1.0), u_bdwhite);\n"
+    "    float t = smoothstep(190.0, 194.0, p.y);       // (top screen's rows, bottom screen's rows)\n"
+    "    return clamp(c * mix(u_bdalpha2.x, u_bdalpha2.y, t) + mix(u_bdwhite2.x, u_bdwhite2.y, t), 0.0, 1.0);\n"
     "}\n"
     "\n"
     "void main() {\n"
@@ -2058,6 +2059,7 @@ void gl_present(const GlPresent* v) {
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdalpha"), bd ? v->bd_alpha : 0.0f);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdwhite"), bd ? v->bd_white : 0.0f);
         p_glUniform2f(p_glGetUniformLocation(P, "u_bdalpha2"), v->bd_alpha2[0], v->bd_alpha2[1]);
+        p_glUniform2f(p_glGetUniformLocation(P, "u_bdwhite2"), v->bd_white2[0], v->bd_white2[1]);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdpix"), bd ? v->bd_pix : 0.0f);
         if (bd) {
             p_glUniform4f(p_glGetUniformLocation(P, "u_bdrect"), v->bd[0], v->bd[1], v->bd[2], v->bd[3]);

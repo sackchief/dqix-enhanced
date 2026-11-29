@@ -32,7 +32,7 @@ typedef struct {
     float bd[4];                                      /* a backdrop picture behind the screens (gl_set_backdrop): x, y, w, h on the canvas */
     int bd_which;                                     /* ...which one */
     float bd_alpha, bd_white;                         /* ...how much of it shows (0: none, black there); how white (fading to white) */
-    float bd_alpha2[2];                               /* ...beside the top screen, beside the bottom one */
+    float bd_alpha2[2], bd_white2[2];                 /* ...beside the top screen, beside the bottom one: art * alpha2 + white2 */
     float bd_pix;                                     /* ...how far from the screens it is drawn in DS pixels like theirs (fading to smooth; 0: not) */
     float bclip[2];                                   /* the bottom screen shown only between these canvas rows (bclip[1] 0: all of it) */
     float topx[2], botx[2];                           /* each screen in the composed picture: x offset, width (DS pixels) */

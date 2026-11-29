@@ -294,7 +294,7 @@ static int scene_rule(void) {                                     /* 0, 'b' or '
 static int g_scene_stack;                                         /* this frame: show stacked (both screens are one picture) */
 static int g_title_on;                                            /* dynamic widescreen, the title screen: stacked, the bottom screen cropped */
 static int g_menu_on;                                             /* ...the main menu (before an adventure): stacked, with backdrops/menu.png beside it */
-static float g_bd_alpha, g_bd_alpha2[2], g_bd_white;                    /* ...how much of that art shows (it fades), how white (the game's fades to white), how well it fits */
+static float g_bd_alpha, g_bd_alpha2[2], g_bd_white, g_bd_white2[2];                    /* ...how much of that art shows (it fades), how white (the game's fades to white), how well it fits */
 static int g_bd_w, g_bd_h;                                        /* its size (0: none) */
 static int g_bd_n = -1, g_bd_cur = -1;                            /* how many images (one per time of day); the one shown (-1: none) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
@@ -501,7 +501,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         if (g_gl && g_menu_on && g_bd_h > 0 && (g_bd_alpha > 0 || g_bd_white > 0)) {   /* the main menu's art: its height the two screens', the DS's picture in its middle */
             float k = (float)g_bd_h / 384.0f;
             v->bd[2] = (float)g_bd_w / k; v->bd[3] = 384; v->bd[0] = (256 - v->bd[2]) / 2; v->bd[1] = 0;
-            v->bd_which = g_bd_cur; v->bd_pix = 48; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white;
+            v->bd_which = g_bd_cur; v->bd_pix = 48; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white; v->bd_white2[0] = g_bd_white2[0]; v->bd_white2[1] = g_bd_white2[1];
         }
     }
     if (!wide) { v->top[2] = v->bot[2] = 256; v->top[3] = v->bot[3] = 192; }
@@ -1474,24 +1474,37 @@ static void menu_backdrop_load(void) {
 }
 /* one screen (h: 0 top, 1 bottom) against image b: the brightness that fits best and the
  * median difference at it (against the colours' own brightness: a few rows of detail don't count) */
-static void menu_backdrop_fit(int b, int h, const uint32_t* scr, double* gain, float* med) {
-    double ca = 0, aa = 0; int cv[48][2][3];
+static void menu_backdrop_fit(int b, int h, const uint32_t* scr, const uint8_t* info3d, double* gain, double* off, float* med) {
+    /* the screen as shown = gain * the art + off (a fade to black: off 0; to white: off up to 255),
+     * from the edge pixels the 2D draws (the pictures hold the game's fades, master brightness
+     * included; where 3D shows, they hold what is under it) */
+    double sv = 0, sc = 0, svv = 0, svc = 0, n = 0; int cv[48][2][3], use[48][2];
     for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
-        uint32_t c = scr[(i * 4 + 2) * 256 + (sdx ? 255 : 0)];
+        int x = sdx ? 255 : 0, y = i * 4 + 2;
+        use[i][sdx] = !(info3d && (info3d[(y * 256 + x) * 4] & 3));
+        uint32_t c = scr[y * 256 + x];
         for (int ch = 0; ch < 3; ch++) {
-            int av = g_bd_sig[b][sdx][h * 48 + i][ch];
-            cv[i][sdx][ch] = (int)((c >> (16 - 8 * ch)) & 255); ca += (double)cv[i][sdx][ch] * av; aa += (double)av * av;
+            cv[i][sdx][ch] = (int)((c >> (16 - 8 * ch)) & 255);
+            if (!use[i][sdx]) continue;
+            double v = g_bd_sig[b][sdx][h * 48 + i][ch], cc = cv[i][sdx][ch];
+            sv += v; sc += cc; svv += v * v; svc += v * cc; n++;
         }
     }
-    *gain = aa > 0 ? ca / aa : 0;
+    double den = n * svv - sv * sv;
+    *gain = n > 8 && den > 1e-6 ? (n * svc - sv * sc) / den : 0;
+    *off = n > 8 ? (sc - *gain * sv) / n : 0;
+    if (*off < 0) {                                               /* (no lifting below black: a plain scale) */
+        *off = 0; *gain = svv > 0 ? svc / svv : 0;
+    }
     float rel[96]; int nr = 0;
     for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
+        if (!use[i][sdx]) continue;
         double d = 0, bb = 6;
-        for (int ch = 0; ch < 3; ch++) { double a = *gain * g_bd_sig[b][sdx][h * 48 + i][ch]; d += fabs(cv[i][sdx][ch] - a); bb += a; }
+        for (int ch = 0; ch < 3; ch++) { double a = *gain * g_bd_sig[b][sdx][h * 48 + i][ch] + *off; d += fabs(cv[i][sdx][ch] - a); bb += a; }
         float r = (float)(d / bb); int j = nr++ - 1;
         while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
     }
-    *med = rel[nr / 2];
+    *med = nr ? rel[nr / 2] : 9;
 }
 /* both screens (nearly) black as shown, master brightness included */
 static int screens_dark(int a_on_top) {
@@ -1508,44 +1521,43 @@ static int screens_dark(int a_on_top) {
     return 1;
 }
 static void menu_backdrop_update(int a_on_top, int on) {
-    if (!on) { g_bd_cur = -1; g_bd_alpha = g_bd_alpha2[0] = g_bd_alpha2[1] = 0; return; }
+    if (!on) { g_bd_cur = -1; g_bd_alpha = g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_white2[0] = g_bd_white2[1] = 0; return; }
     if (g_bd_n < 0) menu_backdrop_load();
     if (g_bd_n <= 0) return;
+    extern uint8_t g_comp_info[256 * 192 * 4];
     const uint32_t* scr[2] = { g_engine_out[a_on_top ? 0 : 1], g_engine_out[a_on_top ? 1 : 0] };
-    double gain[2] = { 0, 0 }; float med[2] = { 9, 9 };
+    const uint8_t* info[2] = { a_on_top ? g_comp_info : NULL, a_on_top ? NULL : g_comp_info };   /* (engine A's: where its 3D shows) */
+    double gain[2] = { 0, 0 }, off[2] = { 0, 0 }; float med[2] = { 9, 9 };
     if (g_bd_cur >= 0) {                                          /* the one shown: still the screens' picture? */
         int keep = 1;
         for (int h = 0; h < 2; h++) {
-            menu_backdrop_fit(g_bd_cur, h, scr[h], &gain[h], &med[h]);
-            if (gain[h] >= 0.15 && (med[h] > 0.3f || gain[h] > 1.6)) keep = 0;   /* (nearly black: nothing to tell) */
+            menu_backdrop_fit(g_bd_cur, h, scr[h], info[h], &gain[h], &off[h], &med[h]);
+            int faint = gain[h] < 0.15 || off[h] > 200;           /* (nearly black or white: nothing to tell) */
+            if (!faint && (med[h] > 0.3f || gain[h] > 1.6)) keep = 0;
         }
         if (!keep) g_bd_cur = -1;
     }
-    if (g_bd_cur < 0) {                                           /* which one fits (at least one screen a quarter bright) */
+    if (g_bd_cur < 0) {                                           /* which one fits (at least one screen a quarter shown) */
         float best = 9;
         for (int b = 0; b < g_bd_n; b++) {
-            double gg[2]; float mm[2]; int ok = 1, strong = 0;
+            double gg[2], oo[2]; float mm[2]; int ok = 1, strong = 0;
             for (int h = 0; h < 2; h++) {                         /* (a screen still fading in: a rougher fit will do) */
-                menu_backdrop_fit(b, h, scr[h], &gg[h], &mm[h]);
+                menu_backdrop_fit(b, h, scr[h], info[h], &gg[h], &oo[h], &mm[h]);
                 if (gg[h] > 0.25 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
                 else if (!(gg[h] <= 0.25 && mm[h] < 0.35f)) ok = 0;
             }
             if (!strong) ok = 0;
-            if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; gain[0] = gg[0]; gain[1] = gg[1]; med[0] = mm[0]; med[1] = mm[1]; }
+            if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; for (int h = 0; h < 2; h++) { gain[h] = gg[h]; off[h] = oo[h]; med[h] = mm[h]; } }
         }
     }
     {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
         if (lg && g_bd_cur != was) { was = g_bd_cur; fprintf(stderr, "backdrop f%llu %d (off by %.2f/%.2f, brightness %.2f/%.2f)\n", (unsigned long long)g_frame, g_bd_cur, med[0], med[1], gain[0], gain[1]); } }
-    /* the game's fades by master brightness (not in the screens' pictures): the art the same way */
-    float dark[2] = { 0, 0 }, white = 0;
+    /* the art beside each screen as that screen is shown this frame (the art matches it at full brightness) */
     for (int h = 0; h < 2; h++) {
-        uint16_t mb; memcpy(&mb, &g_io[((h == 0) == !!a_on_top ? 0 : 0x1000) + 0x6C], 2);
-        float f = (float)(mb & 31) / 16.0f; if (f > 1) f = 1;
-        if ((mb >> 14) == 2) dark[h] = f; else if ((mb >> 14) == 1) white += f / 2;
+        g_bd_alpha2[h] = g_bd_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain[h]));
+        g_bd_white2[h] = g_bd_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off[h] / 255.0));
     }
-    for (int h = 0; h < 2; h++)                                   /* (the art matches the screens at full brightness) */
-        g_bd_alpha2[h] = g_bd_cur < 0 ? 0 : (float)fmin(1.0, gain[h] * 1.05) * (1 - dark[h]);
-    g_bd_alpha = fmaxf(g_bd_alpha2[0], g_bd_alpha2[1]); g_bd_white = g_bd_cur < 0 ? 0 : white;
+    g_bd_alpha = fmaxf(g_bd_alpha2[0], g_bd_alpha2[1]); g_bd_white = fmaxf(g_bd_white2[0], g_bd_white2[1]);
 }
 
 /* Dynamic widescreen, the title screen: its movie plays on the top screen and the

@@ -1,6 +1,13 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly6**
+
+- **The art fades exactly with the menu**: measured frame by frame, the
+  art beside each screen is now as bright as that screen's own edge
+  throughout the fades in and out (before, the top half went darker than
+  the top screen while fading: the game's fade was counted twice).
+
 **New in v36-nightly5**
 
 - **No seam between the main menu and the art beside it**: the art was
