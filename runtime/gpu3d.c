@@ -333,7 +333,10 @@ static void wide_submit(int nverts, int facing) {
             s64 sx = x * 128 / (w ? w : 1), sy = y * 96 / (w ? w : 1);           /* DS pixels from the middle */
             if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
         }
-        edge_panel = ok && onedge && x1 - x0 >= 64 && y1 - y0 >= 64;
+        /* ...and on the screen (a veil's piece reaches its edge, not past it): the clouds flown
+         * through on the way to the Observatory are flat and close too, but run far past
+         * the edges, and stretching them made streaks (v34.2) */
+        edge_panel = ok && onedge && x1 - x0 >= 64 && y1 - y0 >= 64 && x0 >= -130 && x1 <= 130 && y0 >= -98 && y1 <= 98;
     }
     Vtx cv[10];
     for (int i = 0; i < nverts; i++) {
