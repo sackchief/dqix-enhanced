@@ -1,14 +1,21 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly5**
+
+- **No seam between the main menu and the art beside it**: the art was
+  reshaped so the tower, sky and clouds continue exactly where the
+  screens end; its colours run into each screen's own edge, row by row;
+  and right next to the screens it is drawn in DS-sized pixels like the
+  game's picture, becoming smooth further out. The screens themselves
+  stay sharp (nightly4's blur over their sides is gone).
+
 **New in v36-nightly4**
 
 - **Character creation and the other screens before an adventure keep the
   usual Dynamic Widescreen layout**: only the main menu itself is stacked
   with the art (nightly2 and 3 stacked everything from the title screen
   until an adventure began).
-- **No hard edge between the screens and the art**: the screens' sides
-  fade into the art, while letters and windows near the edge stay sharp.
 - **Pressing START on the title screen** no longer jumps to another layout
   for a moment before the menu.
 
