@@ -2633,7 +2633,7 @@ static void preset_apply(int id) {
     case MI_P_BASIC: case MI_P_BASIC_DUAL: g_wide = 1; g_wide_dyn = 0; g_wide_pop = id == MI_P_BASIC_DUAL; break;
     case MI_P_DYN: g_wide = 1; g_wide_dyn = 1; break;
     case MI_P_CL_STACKED: g_opt.shell = 0; break;
-    case MI_P_CL_SHOWDS: g_opt.shell = 1; break;
+    case MI_P_CL_SHOWDS: g_opt.shell = 1; default_console_color(); break;   /* (the photo of a real DS Lite) */
     case MI_P_CL_SIDE: g_side_by_side = 1; break;
     case MI_P_CL_CORNER: g_corner = 1; break;
     case MI_P_CL_TWO: g_two = 1; break;
