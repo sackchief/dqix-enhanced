@@ -2617,6 +2617,7 @@ static int preset_current(void) {
         if (g_wide_dyn) return g_wide_pop ? 0 : MI_P_DYN;
         return g_wide_pop ? MI_P_BASIC_DUAL : MI_P_BASIC;
     }
+    if (g_gl && !g_opt.lcd) return 0;                             /* (Classic Mode comes with the DS Lite screen) */
     if (plain) return g_opt.shell && g_gl ? MI_P_CL_SHOWDS : MI_P_CL_STACKED;
     if (g_side_by_side && !g_single) return MI_P_CL_SIDE;
     if (g_corner && !g_wide && !g_single) return MI_P_CL_CORNER;
@@ -2629,6 +2630,7 @@ static void preset_apply(int id) {
     if (g_classic != !enhanced) { g_classic = !enhanced; apply_mode(); g_fps_t0 = 0; }
     if (enhanced) { g_res_auto = 0; if (g_scale3d != 4) { g_scale3d = 4; gl_render_set_scale(4); } }
     g_side_by_side = g_corner = g_wide = g_two = g_single = 0; g_small_hide = 0; g_wide_pop = 0;
+    if (!enhanced && g_gl) g_opt.lcd = 1;                         /* Classic Mode: the DS Lite screen filter too */
     switch (id) {
     case MI_P_BASIC: case MI_P_BASIC_DUAL: g_wide = 1; g_wide_dyn = 0; g_wide_pop = id == MI_P_BASIC_DUAL; break;
     case MI_P_DYN: g_wide = 1; g_wide_dyn = 1; break;
