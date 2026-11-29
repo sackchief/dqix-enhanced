@@ -694,7 +694,7 @@ static GLuint tex_move, tex_layer;
 static GLuint prog_poly, prog_post, prog_comp, prog_copy, prog_piece, prog_screen, prog_ghost, prog_ff, prog_ovl;
 static GLuint ovl_tex; static int ovl_w, ovl_h;                 /* the in-game menu (gl_set_overlay) */
 static GLuint ghost_tex[2], ghost_fbo[2]; static int ghost_cur = -1, ghost_w, ghost_h;
-static GLuint bd_tex;                                       /* the main menu's backdrop */
+static GLuint bd_tex[GL_MAX_BACKDROPS];                     /* the main menu's art, one per time of day */
 static GLuint skin_tex; static int skin_w, skin_h;          /* console photo (View > Console colour) */
 static GLuint vao_poly, vbo_poly, vao_quad, vbo_quad;
 static GLuint samplers[18];                                   /* [s_mode * 3 + t_mode]: clamp, repeat, mirror; +9: filtered (HD text textures) */
@@ -2038,14 +2038,15 @@ void gl_present(const GlPresent* v) {
         p_glUniform2f(p_glGetUniformLocation(P, "u_skinscale"), v->skin_k / (float)skin_w, v->skin_k / (float)skin_h);
         p_glActiveTexture(GL_TEXTURE0);
     }
-    {   int bd = bd_tex && (v->bd_alpha > 0 || v->bd_white > 0) && v->bd[2] > 0 && v->bd[3] > 0;
+    {   int bi = v->bd_which >= 0 && v->bd_which < GL_MAX_BACKDROPS ? v->bd_which : 0;
+        int bd = bd_tex[bi] && (v->bd_alpha > 0 || v->bd_white > 0) && v->bd[2] > 0 && v->bd[3] > 0;
         p_glUniform1i(p_glGetUniformLocation(P, "u_bdtex"), 2);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdalpha"), bd ? v->bd_alpha : 0.0f);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdwhite"), bd ? v->bd_white : 0.0f);
         p_glUniform2f(p_glGetUniformLocation(P, "u_bdalpha2"), v->bd_alpha2[0], v->bd_alpha2[1]);
         if (bd) {
             p_glUniform4f(p_glGetUniformLocation(P, "u_bdrect"), v->bd[0], v->bd[1], v->bd[2], v->bd[3]);
-            p_glActiveTexture(GL_TEXTURE2); p_glBindTexture(GL_TEXTURE_2D, bd_tex); p_glBindSampler(2, 0);
+            p_glActiveTexture(GL_TEXTURE2); p_glBindTexture(GL_TEXTURE_2D, bd_tex[bi]); p_glBindSampler(2, 0);
             p_glActiveTexture(GL_TEXTURE0);
         }
     }
@@ -2091,9 +2092,10 @@ void gl_set_overlay(const uint8_t* rgba, int w, int h) {
 }
 
 /* A console photo (RGBA, rows top-down), drawn around the screens. */
-void gl_set_backdrop(const uint8_t* rgba, int w, int h) {
-    if (!bd_tex) p_glGenTextures(1, &bd_tex);
-    p_glBindTexture(GL_TEXTURE_2D, bd_tex);
+void gl_set_backdrop(int i, const uint8_t* rgba, int w, int h) {
+    if (i < 0 || i >= GL_MAX_BACKDROPS) return;
+    if (!bd_tex[i]) p_glGenTextures(1, &bd_tex[i]);
+    p_glBindTexture(GL_TEXTURE_2D, bd_tex[i]);
     p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
     p_glGenerateMipmap(GL_TEXTURE_2D);

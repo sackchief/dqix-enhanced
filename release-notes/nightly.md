@@ -1,6 +1,17 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly3**
+
+- **The main menu's art follows the time of day**: the menu's picture
+  changes each time the game comes back to it (day, sunset, night), and
+  the art beside it now has a version for each, with stars at night.
+- **The art fades exactly with the menu**, frame by frame, in and out,
+  instead of trailing behind it.
+- **The title screen after the menu waits too long** (the game shows its
+  opening again): the big title layout comes back as the first time,
+  instead of both screens stacked.
+
 **New in v36-nightly2**
 
 - **The main menu, stacked and framed by new art in Dynamic Widescreen**:

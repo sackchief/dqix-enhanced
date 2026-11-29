@@ -30,6 +30,7 @@ typedef struct {
     float ox, oy, sc, cw, ch;
     float top[4], bot[4];                             /* screen rects on the canvas: x, y, w, h */
     float bd[4];                                      /* a backdrop picture behind the screens (gl_set_backdrop): x, y, w, h on the canvas */
+    int bd_which;                                     /* ...which one */
     float bd_alpha, bd_white;                         /* ...how much of it shows (0: none, black there); how white (fading to white) */
     float bd_alpha2[2];                               /* ...beside the top screen, beside the bottom one */
     float bclip[2];                                   /* the bottom screen shown only between these canvas rows (bclip[1] 0: all of it) */
@@ -61,7 +62,8 @@ void gl_set_ui_hold(int on);                          /* a submenu: move nothing
 int gl_ui_area(void);                                 /* 8x8 cells under the 2D windows that would move */                     /* a moved window's point back to where it really is (1: it was one) */
 void gl_hold(void);                                   /* keep this frame's picture (the map window during battles) */
 void gl_set_skin(const uint8_t* rgba, int w, int h);
-void gl_set_backdrop(const uint8_t* rgba, int w, int h);   /* the main menu's art beside the screens (backdrops/menu.png) */
+#define GL_MAX_BACKDROPS 6
+void gl_set_backdrop(int i, const uint8_t* rgba, int w, int h);   /* the main menu's art beside the screens (backdrops/menu*.png) */
 void gl_present(const GlPresent* v);
 uint8_t* gl_read_window(int w, int h);
 int gl_wide_shown(int* side);                         /* widescreen: the screen composed wide (0 top, 1 bottom, -1 none) */
