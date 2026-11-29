@@ -53,6 +53,24 @@ jobs:
       - name: Run recompiler semantic tests
         run: python tests/semantics/run.py 2000
 
+  own-tools:
+    # BUILD.sh on a Linux without gcc or make (like the Steam Deck: Arch-based, Python
+    # without PyYAML): it must fetch its own build tools into build-tools/ and use them
+    name: BUILD.sh gets its own build tools (no gcc, like a Steam Deck)
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - name: A system without build tools
+        run: |
+          pacman -Sy --noconfirm --needed python sdl2 curl git
+          ! command -v gcc && ! command -v make
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Get and check the build tools
+        run: ./BUILD.sh --tools
+      - name: "Again: kept, not downloaded twice"
+        run: ./BUILD.sh --tools | tee second.txt && ! grep -q "Getting the build tools" second.txt
+
   appimage:
     name: Package and smoke-test builder AppImage (${{ matrix.arch }})
     needs: tests

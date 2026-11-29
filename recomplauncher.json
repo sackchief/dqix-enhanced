@@ -63,9 +63,9 @@
         { "label": "Stacked, like a DS", "set": { "layout": "stacked" } },
         { "label": "Side by side", "set": { "layout": "side_by_side" } },
         { "label": "Basic Widescreen", "set": { "layout": "wide" } },
-        { "label": "Dynamic Widescreen (experimental)", "set": { "layout": "wide_dynamic" } }
+        { "label": "Dynamic Widescreen", "set": { "layout": "wide_dynamic" } }
       ],
-      "defaults": { "layout": "stacked" }
+      "defaults": { "layout": "wide_dynamic" }
     },
     {
       "id": "language",

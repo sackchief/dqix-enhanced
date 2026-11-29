@@ -31,6 +31,10 @@ enum {
     MI_SSIZE0 = 254,                                                    /* + 0..2: small, medium, large */
     MI_SEND_REPORT = 210,
     MI_HUD = 320,                                                       /* widescreen battles: the HUD over the 3D */
+    /* Presets (v34.2): one choice sets the graphics and the layout together; the one that
+     * matches the settings is ticked */
+    MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
+    MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
 };
 
 /* Every option, once (menu_items.c): the menu bar and the in-game menu are
