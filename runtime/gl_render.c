@@ -436,6 +436,7 @@ static const char* FS_SCREEN =
     "uniform vec2 u_win;              // drawable size\n"
     "uniform vec3 u_view;             // canvas -> window: window = xy + canvas * z\n"
     "uniform vec2 u_canvas;\n"
+    "uniform vec2 u_bclip;            // the bottom screen only between these canvas rows (y 0: all of it)\n"
     "uniform vec4 u_top, u_bot;       // screen rects (canvas units = DS pixels)\n"
     "uniform vec2 u_topx, u_botx;     // each screen in the source texture: x offset, width (DS pixels)\n"
     "uniform float u_texw;            // the source texture's width (DS pixels)\n"
@@ -630,6 +631,7 @@ static const char* FS_SCREEN =
     "    vec3 outc;                                       // gamma-encoded result\n"
     "    bool in_top = all(greaterThanEqual(p, u_top.xy)) && all(lessThan(p, u_top.xy + u_top.zw));\n"
     "    bool in_bot = all(greaterThanEqual(p, u_bot.xy)) && all(lessThan(p, u_bot.xy + u_bot.zw));\n"
+    "    if (u_bclip.y > 0.0) in_bot = in_bot && p.y >= u_bclip.x && p.y < u_bclip.y;\n"
     "    if (in_top || in_bot) {\n"
     "        bool both = in_top && in_bot;\n"
     "        bool fb = both ? u_front != 0 : in_bot;      // the screen in front\n"
@@ -1999,6 +2001,7 @@ void gl_present(const GlPresent* v) {
     p_glUniform2f(p_glGetUniformLocation(P, "u_win"), (float)v->win_w, (float)v->win_h);
     p_glUniform3fv(p_glGetUniformLocation(P, "u_view"), 1, (const float[3]){ v->ox, v->oy, v->sc });
     p_glUniform2f(p_glGetUniformLocation(P, "u_canvas"), v->cw, v->ch);
+    p_glUniform2f(p_glGetUniformLocation(P, "u_bclip"), v->bclip[0], v->bclip[1]);
     p_glUniform4f(p_glGetUniformLocation(P, "u_top"), v->top[0], v->top[1], v->top[2], v->top[3]);
     p_glUniform4f(p_glGetUniformLocation(P, "u_bot"), v->bot[0], v->bot[1], v->bot[2], v->bot[3]);
     p_glUniform2f(p_glGetUniformLocation(P, "u_topx"), v->topx[0], v->topx[1]);

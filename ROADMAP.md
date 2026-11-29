@@ -5,6 +5,9 @@ bottom with the version they arrived in.
 
 ## Next: v36
 
+- [x] **The title screen big in Dynamic Widescreen** (v36-nightly1): the
+      top screen as big as the window allows, of the bottom one only
+      "Begin your adventure" and START.
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.

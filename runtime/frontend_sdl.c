@@ -292,6 +292,8 @@ static int scene_rule(void) {                                     /* 0, 'b' or '
     return 0;
 }
 static int g_scene_stack;                                         /* this frame: show stacked (both screens are one picture) */
+static int g_title_on;                                            /* dynamic widescreen, the title screen: stacked, the bottom screen cropped */
+static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
 static int g_ui_plain;                                            /* dynamic widescreen: a menu screen of its own: the DS's picture as it is, 4:3 at the right */
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
 static uint64_t g_last_battle;                                    /* the frame the battle panels were last seen */
@@ -480,6 +482,13 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     } else if (shell) {
         v->cw = 560; v->ch = 630;
         v->top[0] = v->bot[0] = 152; v->top[1] = 78; v->bot[1] = 78 + 192 + 90;
+    } else if (g_gl && g_scene_stack && g_title_on) {
+        /* dynamic widescreen, the title screen: the top screen as big as the window
+         * allows, of the bottom one only "Begin your adventure" and START (movie_crop_update) */
+        float h = g_crop[1] - g_crop[0], gap = (g_opt.gap ? 90.0f : 0.0f) * h / 192.0f;
+        v->cw = 256; v->ch = 192 + gap + h;
+        v->top[0] = v->bot[0] = 0; v->top[1] = 0; v->bot[1] = 192 + gap - g_crop[0];
+        v->bclip[0] = 192 + gap; v->bclip[1] = h > 0.01f ? 192 + gap + h : 0.01f;   /* (nothing of it: an empty band) */
     } else {
         int gap = g_gl && g_opt.gap ? 90 : 0;
         v->cw = 256; v->ch = (float)(384 + gap);
@@ -1118,6 +1127,10 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         return 0;                                                 /* on the small top screen in front of it */
     int side = 0; if (g_gl) gl_wide_shown(&side);
     if (g_gl && v.bot[2] <= 0) return 0;                         /* not shown */
+    if (v.bclip[1] > 0) {                                         /* only some of its rows shown (movie_crop) */
+        if (clamp) ly = fminf(fmaxf(ly, v.bclip[0]), v.bclip[1] - 0.01f);
+        else if (ly < v.bclip[0] || ly >= v.bclip[1]) return 0;
+    }
     float bw = v.bot[2] > 0 ? v.bot[2] : 256, bh = v.bot[3] > 0 ? v.bot[3] : 192, bx = v.botx[1] > 0 ? v.botx[1] : 256;
     int x = (int)floorf((lx - v.bot[0]) * bx / bw + (g_gl ? v.botx[0] - (float)side : 0)), y = (int)floorf((ly - v.bot[1]) * 192.0f / bh);
     if (g_gl && gl_wide_shown(&side) == 1 && y >= 0 && y < 192) {   /* dynamic widescreen: a window moved right is touched where it really is */
@@ -1197,7 +1210,8 @@ static void memfind_hook(void) {
 }
 
 static void do_action(int id);
-/* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;...": menu actions and window resizes at given frames */
+static uint64_t g_test_click_until; static int g_test_cx, g_test_cy;   /* (tests: a click, below) */
+/* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;frame:click:x:y;...": menu actions, window resizes and mouse clicks at given frames */
 static void test_actions_hook(void) {
     static const char* e = (const char*)-1; if (e == (const char*)-1) e = getenv("DQIX_TEST_ACTIONS");
     if (!e) return;
@@ -1206,6 +1220,9 @@ static void test_actions_hook(void) {
         if (a && f == g_frame) {
             int w, h;
             if (!strncmp(a + 1, "resize:", 7) && sscanf(a + 8, "%d:%d", &w, &h) == 2) SDL_SetWindowSize(g_win, w, h);
+            else if (!strncmp(a + 1, "click:", 6) && sscanf(a + 7, "%d:%d", &w, &h) == 2) {   /* the mouse held there (window pixels) for 6 frames */
+                g_test_click_until = g_frame + 6; g_test_cx = w; g_test_cy = h;
+            }
             else do_action(atoi(a + 1));
         }
         c = strchr(c, ';'); if (c) c++;
@@ -1408,6 +1425,45 @@ static void wide_update(int a_on_top) {
     else if (g_wide_mix > target) g_wide_mix = fmaxf(target, g_wide_mix - step);
 }
 
+/* Dynamic widescreen, the title screen: its movie plays on the top screen and the
+ * bottom one is black but for "Begin your adventure" and START. The top screen is
+ * shown as big as the window allows and of the bottom one only that band (before it
+ * shows up, during the opening's credits: the top screen alone). The band is every
+ * row seen with something since (so it doesn't jump about); once the bottom screen
+ * has more (the adventure log after START) or there is 3D, the usual layout is back.
+ * Starts after 20 frames like that, ends at once; the band grows over a few frames. */
+static void movie_crop_update(int a_on_top) {
+    static int lo = 192, hi = -1, frames; static uint64_t movie_at = (uint64_t)-1; static char map_at[32];
+    if (g_scene_movie_frame != movie_at) { movie_at = g_scene_movie_frame; snprintf(map_at, sizeof map_at, "%s", g_scene_map); }
+    int sd, on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+                 && !strcmp(g_scene_movie, "TD_nouhin_DS_form.mods") && !strcmp(g_scene_map, map_at)   /* the title's movie, no place since */
+                 && gl_wide_shown(&sd) < 0;                       /* (no 3D) */
+    if (on) {
+        const uint32_t* px = g_engine_out[a_on_top ? 1 : 0];      /* the bottom screen's engine */
+        int a = 192, b = -1;
+        for (int y = 0; y < 192; y++)
+            for (int x = 0; x < 256; x += 2) if (px[y * 256 + x] & 0xF0F0F0) { if (y < a) a = y; b = y; break; }
+        if (b >= 0 && b - a >= 96) on = 0;                        /* the bottom screen in use */
+        else if (b >= 0) { if (a < lo) lo = a; if (b > hi) hi = b; }
+    }
+    if (!on) { lo = 192; hi = -1; frames = 0; }
+    else if (frames < 20) frames++;
+    g_title_on = on && frames >= 20;
+    if (!g_title_on) { g_crop[0] = 0; g_crop[1] = 192; }         /* (back at once: one move, not two) */
+    else {
+        float t0 = hi >= lo ? (lo - 6 < 0 ? 0 : lo - 6) : 192, t1 = hi >= lo ? (hi + 7 > 192 ? 192 : hi + 7) : 192;
+        if (g_crop[0] == 0 && g_crop[1] == 192) { g_crop[0] = t0; g_crop[1] = t1; }   /* (from the usual layout: straight there) */
+        for (int k = 0; k < 2; k++) {
+            float t = k ? t1 : t0, d = t - g_crop[k];
+            g_crop[k] = fabsf(d) < 0.5f ? t : g_crop[k] + d * 0.2f;
+        }
+    }
+    {   static int lg = -1, was = -1, l0, l1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && (g_title_on != was || (int)g_crop[0] != l0 || (int)g_crop[1] != l1) && g_crop[0] == floorf(g_crop[0]) && g_crop[1] == floorf(g_crop[1])) {
+            was = g_title_on; l0 = (int)g_crop[0]; l1 = (int)g_crop[1];
+            fprintf(stderr, "crop f%llu %s %d-%d\n", (unsigned long long)g_frame, g_title_on ? "title" : "off", l0, l1); } }
+}
+
 /* Widescreen battles (3D on the top screen): find the party's panels on the
  * commands screen. They are stacked across it, each framed in white with a
  * grey line (0x515151) between them; the one whose turn it is is taller and
@@ -1525,7 +1581,7 @@ static void present_gl_state(void) {
         if (lg && w != lw) { lw = w; fprintf(stderr, "wide f%llu shown %d\n", (unsigned long long)g_frame, w); } }
     {   int r = g_wide && !g_classic ? scene_rule() : 0;
         g_gl_bars = r == 'b';
-        g_scene_stack = r == 's';
+        g_scene_stack = r == 's' || g_title_on;                    /* (the title screen: stacked, cropped; movie_crop_update) */
     }
     g_wide_side = g_classic ? 0 : wide_side_target();            /* the next 3D frames (only the picture changes) */
     {   static long long off_from = -2;                           /* DQIX_WIDE_OFF_FROM=frame: the DS's width from then (tests) */
@@ -1581,6 +1637,7 @@ static void present_gl(void) {
     gl_compose((pow >> 15) & 1, pow & 1);
     wide_update((pow >> 15) & 1);
     hud_update((pow >> 15) & 1);
+    movie_crop_update((pow >> 15) & 1);
     gl_dump_hook();
     test_hooks();
     {   /* widescreen: the small screen see-through (O), but solid while the mouse is on it */
@@ -3295,6 +3352,7 @@ void frontend_frame(void) {
         }
         int mx, my;
         Uint32 mb = SDL_GetMouseState(&mx, &my);
+        if (g_frame < g_test_click_until) { mx = g_test_cx; my = g_test_cy; mb |= SDL_BUTTON(SDL_BUTTON_LEFT); }   /* (tests) */
         int tx, ty;
         static int dragging;                                  /* the press began on the touch screen */
         int held = (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;

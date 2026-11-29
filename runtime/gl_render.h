@@ -29,6 +29,7 @@ typedef struct {
     int win_w, win_h;
     float ox, oy, sc, cw, ch;
     float top[4], bot[4];                             /* screen rects on the canvas: x, y, w, h */
+    float bclip[2];                                   /* the bottom screen shown only between these canvas rows (bclip[1] 0: all of it) */
     float topx[2], botx[2];                           /* each screen in the composed picture: x offset, width (DS pixels) */
     int front;                                        /* screens overlapping: 1 = the bottom one in front */
     float alpha;                                      /* ...how solid the one in front is (0 or 1 = solid) */
