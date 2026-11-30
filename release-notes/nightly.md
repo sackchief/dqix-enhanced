@@ -24,8 +24,9 @@ adventure; try this one in its own folder with a copy of your save.
   cache (the hair could take the hat's shape, and the game's numbers could
   count it).
 - **Help > Join the Discord**: opens the players' Discord server in your
-  browser. The invite is also in Help > About and in the bug report's
-  steps.
+  browser. The invite is also in Help > About, in the bug report's steps,
+  and in the update messages (with an "Open the Discord" button: what's
+  new in each version is posted there).
 - **BUILD.sh from a folder with a space in its path** (thanks to NelsonMai,
   #68): RecompLauncher installs into "Recomp Library"; on the Steam Deck
   and any Linux that needs BUILD.sh's own build tools, they now go into

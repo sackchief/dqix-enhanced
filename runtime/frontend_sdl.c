@@ -2873,23 +2873,32 @@ static void update_go(const char* branch, const char* version) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Update", m, g_win);
 }
 
+/* the players' Discord: news of every version, help (Help > Join the Discord, the update dialogs) */
+#define UPDATE_DISCORD_LINE "\n\nWhat's new, help and questions: the players' Discord, " DISCORD_INVITE
+static void open_discord(void) {
+    if (SDL_OpenURL(DISCORD_INVITE) != 0)
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Join the Discord", "The browser didn't open. The invite: " DISCORD_INVITE, g_win);
+}
+
 /* at start: a newer stable version */
 static void update_offer(const UpdateInfo* u) {
     if (!u->ok || !update_newer(u->stable, DQIX_VERSION) || !strcmp(u->stable, g_update_skip) || session_requested()) return;
     /* the nightly too, when it's newer still: an optional second choice */
     int nightly = u->nightly[0] && strcmp(u->nightly, u->stable) && update_newer(u->nightly, u->stable);
-    char text[500];
-    snprintf(text, sizeof text, "Dragon Quest IX %s is available (you have %s).\n\nUpdate now?%s", u->stable, DQIX_VERSION,
-             nightly ? "\n\nOr try the nightly version: the newest work, but less tested." : "");
+    char text[700];
+    snprintf(text, sizeof text, "Dragon Quest IX %s is available (you have %s).\n\nUpdate now?%s%s", u->stable, DQIX_VERSION,
+             nightly ? "\n\nOr try the nightly version: the newest work, but less tested." : "", UPDATE_DISCORD_LINE);
     char upd[64], ngt[64];
     snprintf(upd, sizeof upd, "Update to %s", u->stable);
     snprintf(ngt, sizeof ngt, "Install nightly %s", u->nightly);
-    const char* b[4]; int id[4], nb = 0;
+    const char* b[5]; int id[5], nb = 0;
     id[nb] = 1; b[nb++] = upd;
     if (nightly) { id[nb] = 2; b[nb++] = ngt; }
+    id[nb] = 4; b[nb++] = "Open the Discord";
     id[nb] = 3; b[nb++] = "Skip this version";
     id[nb] = 0; b[nb++] = "Later";
-    int r = choose("Update available", text, b, nb, 0, nb - 1);
+    int r;
+    while ((r = choose("Update available", text, b, nb, 0, nb - 1)) >= 0 && r < nb && id[r] == 4) open_discord();   /* (and back here) */
     if (r < 0 || r >= nb) return;
     if (id[r] == 1) update_go("stable", u->stable);
     else if (id[r] == 2) update_go("main", u->nightly);
@@ -2910,19 +2919,21 @@ static void update_menu(void) {
     char back[200] = "";
     if (update_newer(DQIX_VERSION, u.stable))
         snprintf(back, sizeof back, "\n\nInstalling stable goes back to %s, an older version than this one. Your saves and settings are kept.", u.stable);
-    char text[900];
+    char text[1100];
     snprintf(text, sizeof text,
              "This copy: %s\n\nStable: %s%s\nTested; recommended for everyone.\n\nNightly: %s%s\nThe newest work: new features "
-             "and fixes first, but less tested.%s\n\nFriends playing together need the same version.",
-             DQIX_VERSION, u.stable, tag_s, u.nightly, tag_n, back);
+             "and fixes first, but less tested.%s\n\nFriends playing together need the same version.%s",
+             DQIX_VERSION, u.stable, tag_s, u.nightly, tag_n, back, UPDATE_DISCORD_LINE);
     char bs[64], bn[64];
     snprintf(bs, sizeof bs, "Install stable %s", u.stable);
     snprintf(bn, sizeof bn, "Install nightly %s", u.nightly);
-    const char* b[3]; int id[3], nb = 0;
+    const char* b[4]; int id[4], nb = 0;
     if (strcmp(u.stable, DQIX_VERSION)) { id[nb] = 1; b[nb++] = bs; }
     if (strcmp(u.nightly, DQIX_VERSION) && strcmp(u.nightly, u.stable)) { id[nb] = 2; b[nb++] = bn; }
+    id[nb] = 4; b[nb++] = "Open the Discord";
     id[nb] = 0; b[nb++] = "Close";
-    int r = choose("Updates", text, b, nb, nb - 1, nb - 1);
+    int r;
+    while ((r = choose("Updates", text, b, nb, nb - 1, nb - 1)) >= 0 && r < nb && id[r] == 4) open_discord();   /* (and back here) */
     if (r < 0 || r >= nb) return;
     if (id[r] == 1) update_go("stable", u.stable);
     else if (id[r] == 2) update_go("main", u.nightly);
@@ -3493,10 +3504,7 @@ static void do_action(int id) {
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
-    case MI_JOIN_DISCORD:                                       /* the players' Discord server: questions, help, news */
-        if (SDL_OpenURL(DISCORD_INVITE) != 0)
-            info_box(SDL_MESSAGEBOX_INFORMATION, "Join the Discord", "The browser didn't open. The invite: " DISCORD_INVITE, g_win);
-        break;
+    case MI_JOIN_DISCORD: open_discord(); break;              /* the players' Discord server: questions, help, news */
     case MI_ABOUT:
         info_box(SDL_MESSAGEBOX_INFORMATION, "About",
             "Dragon Quest IX for PC, " DQIX_VERSION " (" DQIX_VERSION_DATE "), built " __DATE__ "\n\n"
