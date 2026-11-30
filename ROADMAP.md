@@ -3,16 +3,12 @@
 What's planned for DQIX Enhanced, roughly in order. Done items move to the
 bottom with the version they arrived in.
 
-## Next: v37
+## Next: v36.x, then v37
 
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
 - [ ] **Steering the boat with the stick** in any direction, like walking.
-- [x] **Screenshots (F12) as you see them** (v37-nightly1): the whole
-      window at full size as a PNG in a `screenshots` folder, named by date
-      and time (was: the DS's two screens as BMPs, numbered from 0 again
-      every launch).
 - [ ] **Dynamic Widescreen polish**: the Zoom menu's smear (#16), a flicker
       after leaving the attribute points menu, the paler sky at the far
       sides in battles, and whatever play testing turns up.
@@ -167,6 +163,11 @@ the same room.
 
 ## Done
 
+- [x] **v36.1**: F12 screenshots of the whole window as you see it, at full
+      size, as PNGs in a `screenshots` folder named by date and time (were
+      the DS's two screens as BMPs, numbered from 0 at every launch); the
+      update dialog's Discord line as a sentence, with a "Join the Discord"
+      button.
 - [x] **v36**: a modern opening in Dynamic Widescreen (the logos side by
       side on white, a big title screen, the main menu stacked with custom
       artwork for each time of day, character creation as its own screen
