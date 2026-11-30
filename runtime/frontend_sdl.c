@@ -38,6 +38,7 @@
 #include "music.h"
 #include "transmog.h"
 #include "cheats.h"
+#define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
 #include "menu.h"
 #include "version.h"
@@ -2723,13 +2724,13 @@ static void report_send(const char* dir, const char* description) {
         "  1.  Click in the big text box and press  Ctrl+V\n"
         "        (this attaches your report: a link to the file appears)\n\n"
         "  2.  Press  Create  (the green button)\n\n"
-        "No GitHub account? Press Ctrl+V in a message on the Discord instead.\n\n"
+        "No GitHub account? Press Ctrl+V in a message on the Discord (" DISCORD_INVITE ") instead.\n\n"
         "Ctrl+V did nothing? Press Copy again, or Show the file and drag it into the box.";
     static const char STEPS_DRAG[] =
         "Almost done - 2 steps:\n\n"
         "  1.  Drag the report file from the folder that opened into the big text box on the page\n\n"
         "  2.  Press  Create  (the green button)\n\n"
-        "No GitHub account? Drop the file in a message on the Discord instead.";
+        "No GitHub account? Drop the file in a message on the Discord (" DISCORD_INVITE ") instead.";
     const char* sb[3] = { "Done", copied ? "Copy again" : "Show the file", "Show the file" };
     for (;;) {
         int r = choose("Send the bug report", copied ? STEPS : STEPS_DRAG, sb, copied ? 3 : 2, 0, 0);
@@ -3492,12 +3493,17 @@ static void do_action(int id) {
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_JOIN_DISCORD:                                       /* the players' Discord server: questions, help, news */
+        if (SDL_OpenURL(DISCORD_INVITE) != 0)
+            info_box(SDL_MESSAGEBOX_INFORMATION, "Join the Discord", "The browser didn't open. The invite: " DISCORD_INVITE, g_win);
+        break;
     case MI_ABOUT:
         info_box(SDL_MESSAGEBOX_INFORMATION, "About",
             "Dragon Quest IX for PC, " DQIX_VERSION " (" DQIX_VERSION_DATE "), built " __DATE__ "\n\n"
             "Classic draws the game exactly like the DS; Enhanced draws its 3D "
             "on the graphics card at up to 12x.\n\n"
-            "DS Lite screen colours: Pokefan531's measured DS Lite profile.", g_win);
+            "DS Lite screen colours: Pokefan531's measured DS Lite profile.\n\n"
+            "Questions, or stuck? Join the players' Discord: " DISCORD_INVITE " (Help > Join the Discord).", g_win);
         break;
     default:
         if (id >= MI_SHELLC0 && id < MI_SHELLC0 + N_SHELLS) { g_opt.shell_color = id - MI_SHELLC0; g_color_chosen = 1; relayout = 1; }

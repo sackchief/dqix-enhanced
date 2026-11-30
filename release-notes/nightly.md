@@ -23,6 +23,9 @@ adventure; try this one in its own folder with a copy of your save.
   look on a character without a helmet no longer stays in the game's item
   cache (the hair could take the hat's shape, and the game's numbers could
   count it).
+- **Help > Join the Discord**: opens the players' Discord server in your
+  browser. The invite is also in Help > About and in the bug report's
+  steps.
 - **BUILD.sh from a folder with a space in its path** (thanks to NelsonMai,
   #68): RecompLauncher installs into "Recomp Library"; on the Steam Deck
   and any Linux that needs BUILD.sh's own build tools, they now go into

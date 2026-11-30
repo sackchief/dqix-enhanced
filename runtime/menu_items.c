@@ -224,6 +224,7 @@ const MenuItem g_menu_items[] = {
         IT(MI_UPDATE_AUTO, "Check for updates at &start", NULL),
         SEP,
         IT(MI_SEND_REPORT, "&Send a bug report...", NULL),
+        IT(MI_JOIN_DISCORD, "&Join the Discord (opens your browser)", NULL),
         IT(MI_ABOUT, "&About", NULL),
     END,
     { MK_STOP, 0, NULL, NULL, 0 },
