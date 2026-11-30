@@ -11,7 +11,7 @@ emulator running the DS's code. The game's code has been recompiled into
 native PC code, with the DS's hardware rebuilt around it. So it can play
 exactly like the original, and it can also do things the DS never could.
 
-**Join over 1,000 players on Discord: https://discord.gg/CczgRv36NK** for
+Join over 1,000 players on Discord: https://discord.gg/CczgRv36NK for
 help, news, and friends to play with.
 
 ## Why DQIX Enhanced
