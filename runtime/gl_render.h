@@ -67,7 +67,7 @@ int gl_ui_area(void);                                 /* 8x8 cells under the 2D 
 void gl_hold(void);                                   /* keep this frame's picture (the map window during battles) */
 void gl_set_piece_mask(const uint8_t* m);           /* the bottom screen's pixels for pieces: 1 sprite, 2 parchment's colour (256x192) */
 void gl_set_skin(const uint8_t* rgba, int w, int h);
-#define GL_MAX_BACKDROPS 6
+#define GL_MAX_BACKDROPS 7
 void gl_set_backdrop(int i, const uint8_t* rgba, int w, int h);   /* the main menu's art beside the screens (backdrops/menu*.png) */
 void gl_present(const GlPresent* v);
 uint8_t* gl_read_window(int w, int h);
