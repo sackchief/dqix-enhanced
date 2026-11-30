@@ -301,6 +301,7 @@ static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each i
 static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
+static uint64_t g_logo_end = (uint64_t)-1;                        /* when the logos last ended (the title next: movie_crop_update) */
 static int g_logo_on;                                             /* the companies' logos at the start: side by side (logo_update) */
 static int g_menu_after;                                          /* frames left just after the main menu (movie_crop_update) */
 static int g_ui_plain;                                            /* dynamic widescreen: a menu screen of its own: the DS's picture as it is, 4:3 at the right */
@@ -1719,6 +1720,7 @@ static void logo_update(int a_on_top) {
              && (m >> 20 & 1) && !(m >> 16 & 1) && !g_title_on && !g_menu_on;
     {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
         if (lg && on != g_logo_on) fprintf(stderr, "logos f%llu %d\n", (unsigned long long)g_frame, on); }
+    if (g_logo_on && !on) g_logo_end = g_frame;
     g_logo_on = on;
 }
 static void movie_crop_update(int a_on_top) {
@@ -1728,6 +1730,10 @@ static void movie_crop_update(int a_on_top) {
                  && !strcmp(g_scene_movie, "TD_nouhin_DS_form.mods") && !strcmp(g_scene_map, map_at);   /* the title's movie, no place since */
     /* (not "no 3D": the menu draws some, and whether it counts depends on the layout; the band, and
      * the art fitting the menu's picture, tell the title and the menu from the rest) */
+    /* the black between the logos and the title's movie: the title's layout already (else the usual one, then the
+     * title's: its band small for a moment as it comes in) */
+    int pre = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+              && !g_logo_on && g_logo_end != (uint64_t)-1 && g_frame - g_logo_end < 120 && screens_dark(a_on_top);
     int elig = on;
     if (on) {
         const uint32_t* px = g_engine_out[a_on_top ? 1 : 0];      /* the bottom screen's engine */
@@ -1746,8 +1752,13 @@ static void movie_crop_update(int a_on_top) {
             for (int y = 0; y < 192; y++) if (seen[y] && g_frame + 1 - seen[y] <= 150) { if (y < lo) lo = y; hi = y; }
         }
     }
-    if (!on) { lo = 192; hi = -1; frames = 0; memset(seen, 0, sizeof seen); }
+    if (pre) { lo = 138; hi = 167; frames = 20; on = 1; memset(seen, 0, sizeof seen); }   /* (where the title's band will be) */
+    else if (!on) { lo = 192; hi = -1; frames = 0; memset(seen, 0, sizeof seen); }
     else if (frames < 20) frames++;
+    if (on && frames < 20 && g_logo_end != (uint64_t)-1 && g_frame - g_logo_end < 120) {   /* right after the logos: the title's */
+        frames = 20;                                              /* first frames (before its band shows: where it will be) */
+        if (hi < lo) { lo = 138; hi = 167; }
+    }
     g_title_on = on && frames >= 20 && hi >= lo;                 /* (only with the band: a black bottom screen alone is a fade, not the title) */
     /* the main menu: stacked, with its art; recognised by its picture fitting the art (so not
      * character creation and the like, which keep the usual layout), kept through the black between */

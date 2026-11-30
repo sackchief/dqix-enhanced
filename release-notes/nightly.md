@@ -1,6 +1,12 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly11**
+
+- **The title screen big from its first frame**: right after the logos,
+  "Begin your adventure" showed small for a split second before growing.
+  The title's layout is now ready in the black between them.
+
 **New in v36-nightly10**
 
 - **The companies' logos at the start, side by side** (Dynamic
