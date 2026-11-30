@@ -17,6 +17,12 @@ adventure; try this one in its own folder with a copy of your save.
   Your choices are kept in `cheats.ini`. Cheats are off while playing
   together. Cheats change your adventure, so try them on a copy of your
   save.
+- **Transmog fixes** (thanks to NelsonMai, #58): a face-covering helmet
+  as a look (the Dragon warrior helm, the masks) now hides the face as the
+  real one does (before, the eyes and mouth showed through it); and a head
+  look on a character without a helmet no longer stays in the game's item
+  cache (the hair could take the hat's shape, and the game's numbers could
+  count it).
 - **BUILD.sh from a folder with a space in its path** (thanks to NelsonMai,
   #68): RecompLauncher installs into "Recomp Library"; on the Steam Deck
   and any Linux that needs BUILD.sh's own build tools, they now go into
