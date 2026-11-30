@@ -281,6 +281,17 @@ static void wide_screen_pos(Vtx* v, int side, int widen) {
     v->hpos[1] = (s32)((((((s64)-v->pos[1] + w) * viewport[5]) << 4) / (w << 1)) + (viewport[3] << 4));
 }
 
+/* The game's own flat squares at depth 4.0 (w 16384 at every corner: the X
+ * Menu, item icons, windows) belong to no object: they were hidden with an
+ * object that came into the wide view just before them (box_test: the hiding
+ * lasts until the next box test), so the X Menu flickered while the camera
+ * turned in the fields. They are never hidden for that. */
+static void newobj_keep_ui(HPoly* p, int n) {
+    if (!g_newobj_hide || n < 3) return;
+    for (int i = 0; i < n; i++) if (p->w[i] != 16384) return;
+    p->hidden = g_gx_hide && (poly_tag(p->texparam) & g_gx_hide) != 0;
+}
+
 static void wide_submit(int nverts, int facing) {
     int side = g_wide_side;
     if (w_frame_side == -1) w_frame_side = side; else if (w_frame_side != side) w_frame_side = -2;
@@ -395,6 +406,7 @@ static void wide_submit(int nverts, int facing) {
         if (z < 0) z = 0; else if (z > 0xFFFFFF) z = 0xFFFFFF;
         p->z[i] = z; p->w[i] = w;
     }
+    newobj_keep_ui(p, n);
 }
 
 /* ---------------------------------------------------------------- polygon setup */
@@ -538,6 +550,7 @@ static void submit_polygon(void) {
         if (z < 0) z = 0; else if (z > 0xFFFFFF) z = 0xFFFFFF;
         p->z[i] = z; p->w[i] = w;
     }
+    newobj_keep_ui(p, nverts);
     last_strip = poly_mode >= 2 ? p : NULL;
 }
 
