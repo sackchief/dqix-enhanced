@@ -2888,7 +2888,7 @@ static void update_go(const char* branch, const char* version) {
 }
 
 /* the players' Discord: news of every version, help (Help > Join the Discord, the update dialogs) */
-#define UPDATE_DISCORD_LINE "\n\nWhat's new, help and questions: the players' Discord, " DISCORD_INVITE
+#define UPDATE_DISCORD_LINE "\n\nJoin the players' Discord to see what's new, get help or ask questions."
 static void open_discord(void) {
     if (SDL_OpenURL(DISCORD_INVITE) != 0)
         info_box(SDL_MESSAGEBOX_INFORMATION, "Join the Discord", "The browser didn't open. The invite: " DISCORD_INVITE, g_win);
@@ -2901,14 +2901,14 @@ static void update_offer(const UpdateInfo* u) {
     int nightly = u->nightly[0] && strcmp(u->nightly, u->stable) && update_newer(u->nightly, u->stable);
     char text[700];
     snprintf(text, sizeof text, "Dragon Quest IX %s is available (you have %s).\n\nUpdate now?%s%s", u->stable, DQIX_VERSION,
-             nightly ? "\n\nOr try the nightly version: the newest work, but less tested." : "", UPDATE_DISCORD_LINE);
+             nightly ? "\n\nOr try the nightly version, with the newest work but less testing." : "", UPDATE_DISCORD_LINE);
     char upd[64], ngt[64];
     snprintf(upd, sizeof upd, "Update to %s", u->stable);
     snprintf(ngt, sizeof ngt, "Install nightly %s", u->nightly);
     const char* b[5]; int id[5], nb = 0;
     id[nb] = 1; b[nb++] = upd;
     if (nightly) { id[nb] = 2; b[nb++] = ngt; }
-    id[nb] = 4; b[nb++] = "Open the Discord";
+    id[nb] = 4; b[nb++] = "Join the Discord";
     id[nb] = 3; b[nb++] = "Skip this version";
     id[nb] = 0; b[nb++] = "Later";
     int r;
@@ -2944,7 +2944,7 @@ static void update_menu(void) {
     const char* b[4]; int id[4], nb = 0;
     if (strcmp(u.stable, DQIX_VERSION)) { id[nb] = 1; b[nb++] = bs; }
     if (strcmp(u.nightly, DQIX_VERSION) && strcmp(u.nightly, u.stable)) { id[nb] = 2; b[nb++] = bn; }
-    id[nb] = 4; b[nb++] = "Open the Discord";
+    id[nb] = 4; b[nb++] = "Join the Discord";
     id[nb] = 0; b[nb++] = "Close";
     int r;
     while ((r = choose("Updates", text, b, nb, nb - 1, nb - 1)) >= 0 && r < nb && id[r] == 4) open_discord();   /* (and back here) */
