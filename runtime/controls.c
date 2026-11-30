@@ -43,6 +43,7 @@ const ControlAction g_ctl[CA_N] = {
     [CA_MENU] = { "menu", "The in-game menu (also Esc in a window)", -1 },
     [CA_ZOOMIN] = { "camera_closer", "Free camera: closer (hold; also the mouse wheel, the right stick)", -1 },
     [CA_ZOOMOUT] = { "camera_further", "Free camera: further (hold)", -1 },
+    [CA_CAMBACK] = { "camera_back", "Camera back to the game's angle (L+R in one key)", -1 },
 };
 
 int g_ctl_key[CA_N][2];
@@ -65,7 +66,7 @@ void controls_defaults(void) {
     K(CA_RESET, SDL_SCANCODE_R | CTL_MOD_CTRL, 0); K(CA_SHOT, SDL_SCANCODE_F12, 0); K(CA_REPORT, SDL_SCANCODE_F10, 0);
     K(CA_HDTEXT, SDL_SCANCODE_F1, 0); K(CA_COMPARE, SDL_SCANCODE_BACKSLASH, 0);
     K(CA_MENU, SDL_SCANCODE_GRAVE, 0);
-    K(CA_ZOOMIN, SDL_SCANCODE_E, 0); K(CA_ZOOMOUT, SDL_SCANCODE_R, 0);                                  /* ` (under Esc; Esc too, in a window) */
+    K(CA_ZOOMIN, SDL_SCANCODE_E, 0); K(CA_ZOOMOUT, SDL_SCANCODE_R, 0); K(CA_CAMBACK, SDL_SCANCODE_C, 0);                                  /* ` (under Esc; Esc too, in a window) */
 #undef K
     /* the controller by position (like a DS): right = A, bottom = B, top = X, left = Y */
     g_ctl_pad[CA_A] = SDL_CONTROLLER_BUTTON_B; g_ctl_pad[CA_B] = SDL_CONTROLLER_BUTTON_A;
@@ -148,12 +149,14 @@ int controls_key_held(int action, const Uint8* ks) {
 uint16_t controls_ds_keys(const Uint8* ks) {
     uint16_t b = 0;
     for (int a = 0; a < CA_N_DS; a++) if (controls_key_held(a, ks)) b |= (uint16_t)(1u << g_ctl[a].ds_bit);
+    if (controls_key_held(CA_CAMBACK, ks)) b |= 3u << 8;          /* L and R together: the game's recentring */
     return b;
 }
 uint16_t controls_ds_pad(SDL_GameController* p) {
     uint16_t b = 0;
     if (!p) return 0;
     for (int a = 0; a < CA_N_DS; a++) if (controls_pad_held(a, p)) b |= (uint16_t)(1u << g_ctl[a].ds_bit);
+    if (controls_pad_held(CA_CAMBACK, p)) b |= 3u << 8;
     return b;
 }
 
@@ -245,6 +248,9 @@ void controls_load(void) {
         for (int a = CA_ZOOMIN; a <= CA_ZOOMOUT; a++)
             for (int t = 0; t < CA_N; t++)
                 if (t != a && g_ctl_key[a][0] && (g_ctl_key[t][0] == g_ctl_key[a][0] || g_ctl_key[t][1] == g_ctl_key[a][0])) g_ctl_key[a][0] = 0;
+    /* new here: C turns the camera back (L+R in one key), unless C already has a job */
+    { int seen = 0; FILE* g = fopen(INI, "r"); char l[300]; while (g && fgets(l, sizeof l, g)) if (!strncmp(l, "camera_back", 11)) seen = 1; if (g) fclose(g);
+      if (!seen) { g_ctl_key[CA_CAMBACK][0] = 0; if (controls_key_owner(SDL_SCANCODE_C, NULL) < 0) g_ctl_key[CA_CAMBACK][0] = SDL_SCANCODE_C; } }
     /* version 4: "further" moved from D to R (a file saved by the first build with the zoom has D) */
     if (seen_zoom && version < 4 && g_ctl_key[CA_ZOOMOUT][0] == SDL_SCANCODE_D && controls_key_owner(SDL_SCANCODE_R, NULL) < 0)
         g_ctl_key[CA_ZOOMOUT][0] = SDL_SCANCODE_R;
