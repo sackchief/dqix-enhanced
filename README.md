@@ -11,7 +11,7 @@ emulator running the DS's code. The game's code has been recompiled into
 native PC code, with the DS's hardware rebuilt around it. So it can play
 exactly like the original, and it can also do things the DS never could.
 
-**Join over 1,000 players on Discord: https://discord.gg/CczgRv36NK** for
+Join over 1,000 players on Discord: https://discord.gg/CczgRv36NK for
 help, news, and friends to play with.
 
 ## Why DQIX Enhanced
@@ -113,6 +113,10 @@ together; every part can still be changed on its own)
 - **Transmog** (Mods menu): a character looks as if they wore other
   equipment, chosen in `transmog.ini`, while what they really wear and every
   number stay the same (see [docs/MODS.md](docs/MODS.md)).
+- **Cheats** (Cheats menu, the USA version): infinite HP and MP in battles,
+  every stat at 999, first strikes, critical hits, full combos, tension,
+  coup de grâce, lasting buffs, monsters that can't flee, metal battles,
+  max gold and mini medals, 99 of every item (by Duwang2).
 - Coming: a free camera (see the roadmap).
 
 **Multiplayer, from anywhere**
@@ -192,7 +196,8 @@ Every setting is in the **menu bar** at the top of the window, and
 forward, P pause, Ctrl+R reset, - / = volume, F5 Classic / Enhanced, F2
 layout, U single screen, F9 swap the screens, K / I / O the widescreen small
 screen's corner, size and opacity, F11 fullscreen (double-click outside the
-touch screen to leave it), F12 screenshot, F10 bug report. On a controller:
+touch screen to leave it), F12 screenshot (the window as you see it, in the
+`screenshots` folder), F10 bug report. On a controller:
 the triggers for single screen and swap, the stick clicks for the small
 screen's corner and opacity, Start+Select+L+R held to reset.
 

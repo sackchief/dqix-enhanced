@@ -13,7 +13,7 @@
  *   F3 = window size 1x..4x       F4 = 3D resolution 1x..4x (Enhanced)  F5 = Classic / Enhanced
  *   F6 = DS Lite screen filter    F7 = DS Lite console around the screens   P = pause
  *   F8 = actual size (the screens as big as a real DS Lite's)
- *   F12 = screenshot (dqix-shot-N.bmp)
+ *   F12 = screenshot (screenshots/dqix-<date-time>.png: the window as shown)
  *   F10 = bug report (reports/<date-time>/: screenshot, inputs, saves, log)
  *   Esc = leave fullscreen, or quit (it asks first; confirm_quit in settings.ini)
  * On Windows every setting is also in the menu bar (menu_win32 below).
@@ -37,6 +37,8 @@
 #include "discord.h"
 #include "music.h"
 #include "transmog.h"
+#include "cheats.h"
+#define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
 #include "menu.h"
 #include "version.h"
@@ -292,6 +294,20 @@ static int scene_rule(void) {                                     /* 0, 'b' or '
     return 0;
 }
 static int g_scene_stack;                                         /* this frame: show stacked (both screens are one picture) */
+static int g_title_on;                                            /* dynamic widescreen, the title screen: stacked, the bottom screen cropped */
+static int g_menu_on;                                             /* ...the main menu (before an adventure): stacked, with backdrops/menu.png beside it */
+static float g_bd_alpha, g_bd_alpha2[2], g_bd_white, g_bd_white2[2];                    /* ...how much of that art shows (it fades), how white (the game's fades to white), how well it fits */
+static int g_bd_w, g_bd_h;                                        /* its size (0: none) */
+static int g_bd_n = -1, g_bd_cur = -1;                            /* how many images (one per time of day); the one shown (-1: none) */
+static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each image's size */
+static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
+static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
+static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
+static int g_cgui;                                                /* character creation as its own screen (cgui_update): 0 off, 1 steps 1-7, 2 the name, 3 its question, 4 the hero's flight */
+static int g_cgui_box[4];                                         /* ...the step's own panel on the bottom screen: x, y, w, h */
+static uint64_t g_logo_end = (uint64_t)-1;                        /* when the logos last ended (the title next: movie_crop_update) */
+static int g_logo_on;                                             /* the companies' logos at the start: side by side (logo_update) */
+static int g_menu_after;                                          /* frames left just after the main menu (movie_crop_update) */
 static int g_ui_plain;                                            /* dynamic widescreen: a menu screen of its own: the DS's picture as it is, 4:3 at the right */
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
 static uint64_t g_last_battle;                                    /* the frame the battle panels were last seen */
@@ -362,6 +378,11 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     int shell = g_gl && g_opt.shell && !g_side_by_side && !corner && !wide && !two && !single && !(g_wide && g_scene_stack);   /* (a movie in widescreen: plain stacked, no console) */
     int side = 0, which = -1;
     if (g_gl) which = gl_wide_shown(&side);                       /* how the last picture was composed */
+    if (which < 0 && g_menu_after > 0) {                          /* just after the (stacked) main menu: nothing composed wide yet; */
+        uint16_t pw; memcpy(&pw, &g_io[0x304], 2);                /* the 3D's screen as it will be (no frame with the other one big) */
+        uint32_t d0; memcpy(&d0, &g_io[0], 4);
+        if (d0 & 8) which = (pw >> 15) ? 0 : 1;
+    }
     int flip = alchemimicon_open();                               /* the Alchemimicon: its recipe list (the bottom screen) big */
     v->topx[0] = v->botx[0] = (float)side; v->topx[1] = v->botx[1] = 256;
     if (wide) {
@@ -385,11 +406,21 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
         float* big = topbig ? v->top : v->bot, *small = topbig ? v->bot : v->top;
         float* bigx = topbig ? v->topx : v->botx;
         float wx0 = dyn ? 2 * S : S, wtx0 = (float)side, ww = 256;   /* wide: the field (or, without 3D, the DS's picture: dynamic, at the right) */
-        if (which >= 0 && !flip && !(dyn && g_ui_plain)) { wx0 = S - (float)side; wtx0 = 0; ww = 256 + 2 * (float)side; }   /* (a submenu: 4:3, at the right, black beside it) */
+        if (which >= 0 && !flip && !(dyn && (g_ui_plain || g_menu_after > 0))) { wx0 = S - (float)side; wtx0 = 0; ww = 256 + 2 * (float)side; }   /* (a submenu: 4:3, at the right, black beside it) */
         float cx0 = v->cw - 256, ctx0 = (float)side, cww = 256;   /* corner: the DS's picture at the right */
         big[0] = cx0 + (wx0 - cx0) * t; big[2] = cww + (ww - cww) * t;
         bigx[0] = ctx0 + (wtx0 - ctx0) * t; bigx[1] = big[2];
         big[1] = 0; big[3] = 192;
+        /* the DS's picture 4:3 at the right with black beside it (a screen of its own, like character
+         * creation): its art beside it when there is some for it (backdrops/chargen.png, chargen_update) */
+        g_big_plain = dyn && !(which >= 0 && !flip && !(dyn && (g_ui_plain || g_menu_after > 0))); g_big_top = topbig;
+        if (g_gl && g_big_plain && g_cg_cur >= 0 && (g_bd_alpha2[0] > 0 || g_bd_white2[0] > 0)) {
+            float k = (float)g_bd_h_of[g_cg_cur] / 192.0f;
+            v->bd[2] = (float)g_bd_w_of[g_cg_cur] / k; v->bd[3] = 192; v->bd[0] = big[0] + 256 - v->bd[2]; v->bd[1] = 0;
+            v->bd_which = g_cg_cur; v->bd_pix = 48; v->bd_scr[0] = big[0]; v->bd_scr[1] = 0; v->bd_scr[2] = 256; v->bd_scr[3] = 192;
+            v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = v->bd_alpha2[1] = g_bd_alpha2[0];
+            v->bd_white = g_bd_white; v->bd_white2[0] = v->bd_white2[1] = g_bd_white2[0];
+        }
         if (!g_wide_dyn) {
             static const float SW[3] = { 64, 256.0f / 3, 128 }, SH[3] = { 48, 64, 96 };
             int z = g_small_size < 0 || g_small_size > 2 ? 1 : g_small_size, c = g_small_corner & 3;
@@ -409,6 +440,34 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             if (second) { v->cw = 256; v->ch = 192; big[0] = big[1] = big[2] = big[3] = 0; small[0] = small[1] = 0; small[2] = 256; small[3] = 192; }
             else small[0] = small[1] = small[2] = small[3] = 0;
         }
+        if (g_gl && g_cgui && dyn && topbig && (g_cgui == 4 || (g_big_plain && g_cg_cur >= 0)) && !second && !g_peek && !pop) {
+            /* character creation as its own screen (cgui_update): pieces of the touch screen around the hero */
+            small[0] = small[1] = small[2] = small[3] = 0;
+            #define CG_PIECE(sx, sy, sw, sh, dx, dy, k, see, mode) do { if (v->npiece < GL_MAX_PIECES) {                 v->piece_mode[v->npiece] = (mode); float* q_ = v->piece[v->npiece++];                 q_[4] = 1; q_[5] = (sx); q_[6] = (sy); q_[7] = (sw); q_[8] = (sh);                 q_[0] = (dx); q_[1] = (dy); q_[2] = (sw) * (k); q_[3] = (sh) * (k); q_[9] = (see); } } while (0)
+            float cx = v->cw / 2;                                 /* the middle of the window */
+            if (g_cgui != 4) {                                    /* the steps' numbers, the step's name: the top left */
+                CG_PIECE(118, 7, 132, 18, 4, 3, 0.6f, 0, 3);
+                CG_PIECE(12, 7, 86, 18, 4, 17, 0.9f, 0, 3);
+            }
+            if (g_cgui == 1 || g_cgui == 2) {                     /* the hints along the bottom left (closer together) */
+                CG_PIECE(12, 165, 58, 17, 4, 176, 0.7f, 0, 1);
+                CG_PIECE(139, 165, 50, 17, 47, 176, 0.7f, 0, 1);
+                CG_PIECE(197, 165, 38, 17, 86, 176, 0.7f, 0, 1);
+            }
+            if (g_cgui == 1 && g_cgui_box[2] > 0) {               /* the step's panel under them, as wide as the left side allows */
+                float w = (float)g_cgui_box[2], h = (float)g_cgui_box[3], k = fminf(1.0f, fminf(112.0f / w, 118.0f / h));
+                CG_PIECE(g_cgui_box[0], g_cgui_box[1], w, h, 4, 50, k, 0, 2);
+            }
+            if (g_cgui == 2) {                                    /* the name, the keyboard: big in the middle, see-through */
+                CG_PIECE(78, 31, 100, 20, cx - 50 * 0.9f, 46, 0.9f, 0, 2);
+                CG_PIECE(10, 50, 236, 108, cx - 118 * 0.9f, 66, 0.9f, 0.72f, 2);
+            }
+            if (g_cgui == 3) {                                    /* the question: big in the middle, its yes / no over it */
+                CG_PIECE(1, 115, 254, 76, cx - 127 * 0.82f, 128, 0.82f, 0.85f, 2);
+                CG_PIECE(205, 70, 50, 47, cx + 127 * 0.82f - 50 * 0.82f, 128 - 47 * 0.82f - 2, 0.82f, 0.85f, 2);
+            }
+            #undef CG_PIECE
+        } else
         if (which == 0 && (g_hud_n > 0 || g_hud_win[2]) && !g_peek && !(g_small_hide && !pop)) {
             /* Battle HUD: the commands screen cut into its panels, over the 3D,
              * stacked in the bottom left at half size: the one whose turn it
@@ -480,10 +539,29 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     } else if (shell) {
         v->cw = 560; v->ch = 630;
         v->top[0] = v->bot[0] = 152; v->top[1] = 78; v->bot[1] = 78 + 192 + 90;
+    } else if (g_gl && g_scene_stack && g_logo_on && !second) {
+        /* dynamic widescreen, the logos at the start: side by side, the window around them in their colour (logo_update) */
+        v->cw = 512; v->ch = 192;
+        if (ww > 0 && wh > 0 && (float)wh / (float)ww * 512.0f > 192.0f) v->ch = (float)wh / (float)ww * 512.0f;   /* (the canvas the window's shape) */
+        v->top[0] = 0; v->bot[0] = 256; v->top[1] = v->bot[1] = floorf((v->ch - 192) / 2);
+        v->fill_on = 1;
+    } else if (g_gl && g_scene_stack && g_title_on) {
+        /* dynamic widescreen, the title screen: the top screen as big as the window
+         * allows, of the bottom one only "Begin your adventure" and START (movie_crop_update) */
+        float h = g_crop[1] - g_crop[0], gap = (g_opt.gap ? 90.0f : 0.0f) * h / 192.0f;
+        v->cw = 256; v->ch = 192 + gap + h;
+        v->top[0] = v->bot[0] = 0; v->top[1] = 0; v->bot[1] = 192 + gap - g_crop[0];
+        v->bclip[0] = 192 + gap; v->bclip[1] = h > 0.01f ? 192 + gap + h : 0.01f;   /* (nothing of it: an empty band) */
     } else {
         int gap = g_gl && g_opt.gap ? 90 : 0;
+        if (g_menu_on) gap = 0;                                   /* (the art is drawn for the screens touching) */
         v->cw = 256; v->ch = (float)(384 + gap);
         v->top[0] = v->bot[0] = 0; v->top[1] = 0; v->bot[1] = (float)(192 + gap);
+        if (g_gl && g_menu_on && g_bd_h > 0 && (g_bd_alpha > 0 || g_bd_white > 0)) {   /* the main menu's art: its height the two screens', the DS's picture in its middle */
+            float k = (float)g_bd_h / 384.0f;
+            v->bd[2] = (float)g_bd_w / k; v->bd[3] = 384; v->bd[0] = (256 - v->bd[2]) / 2; v->bd[1] = 0;
+            v->bd_which = g_bd_cur; v->bd_pix = 48; v->bd_scr[0] = 0; v->bd_scr[1] = 0; v->bd_scr[2] = 256; v->bd_scr[3] = 384; v->bd_alpha = g_bd_alpha; v->bd_alpha2[0] = g_bd_alpha2[0]; v->bd_alpha2[1] = g_bd_alpha2[1]; v->bd_white = g_bd_white; v->bd_white2[0] = g_bd_white2[0]; v->bd_white2[1] = g_bd_white2[1];
+        }
     }
     if (!wide) { v->top[2] = v->bot[2] = 256; v->top[3] = v->bot[3] = 192; }
     if (corner) { v->top[2] = 256.0f / 3; v->top[3] = 64; }
@@ -1007,6 +1085,7 @@ void frontend_init(int argc, char** argv) {
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
     /* real pixels on high-DPI Windows setups (not stretched by the system), so
@@ -1118,6 +1197,10 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         return 0;                                                 /* on the small top screen in front of it */
     int side = 0; if (g_gl) gl_wide_shown(&side);
     if (g_gl && v.bot[2] <= 0) return 0;                         /* not shown */
+    if (v.bclip[1] > 0) {                                         /* only some of its rows shown (movie_crop) */
+        if (clamp) ly = fminf(fmaxf(ly, v.bclip[0]), v.bclip[1] - 0.01f);
+        else if (ly < v.bclip[0] || ly >= v.bclip[1]) return 0;
+    }
     float bw = v.bot[2] > 0 ? v.bot[2] : 256, bh = v.bot[3] > 0 ? v.bot[3] : 192, bx = v.botx[1] > 0 ? v.botx[1] : 256;
     int x = (int)floorf((lx - v.bot[0]) * bx / bw + (g_gl ? v.botx[0] - (float)side : 0)), y = (int)floorf((ly - v.bot[1]) * 192.0f / bh);
     if (g_gl && gl_wide_shown(&side) == 1 && y >= 0 && y < 192) {   /* dynamic widescreen: a window moved right is touched where it really is */
@@ -1140,29 +1223,43 @@ static void save_bmp_screens(const uint32_t scr[2][256 * 192], const char* path)
     SDL_FreeSurface(sf);
 }
 
+/* F12: the window as you see it, at full size, as a PNG in the screenshots
+ * folder, named by date and time (not the in-game menu, the mouse or the
+ * title bar). */
 static void save_screenshot(void) {
-    if (g_gl) {
-        static uint32_t scr[2][256 * 192];
-        static int n;
-        char path[64];
-        gl_read_screens(scr);
-        snprintf(path, sizeof path, "dqix-shot-%d.bmp", n++);
-        save_bmp_screens(scr, path);
-        fprintf(stderr, "screenshot: %s\n", path);
-        return;
+    int w = 0, h = 0;
+    uint8_t* rgb = NULL;
+    if (g_gl && g_win) {
+        SDL_GL_GetDrawableSize(g_win, &w, &h);
+        if (w <= 0 || h <= 0) return;
+        if (g_win2) SDL_GL_MakeCurrent(g_win, g_glctx);           /* (two windows: the main one) */
+        GlPresent v; canvas_layout(&v, w, h); v.again = 1;       /* drawn again (not shown), as in a bug report */
+        gl_present(&v);
+        rgb = gl_read_window(w, h);
+    } else if (g_ren) {
+        SDL_GetRendererOutputSize(g_ren, &w, &h);
+        if (w <= 0 || h <= 0) return;
+        rgb = malloc((size_t)w * h * 3);
+        if (rgb && SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_RGB24, rgb, w * 3) != 0) { free(rgb); rgb = NULL; }
     }
-    int w, h;
-    SDL_GetRendererOutputSize(g_ren, &w, &h);
-    SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-    if (!sf) return;
-    if (SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0) {
-        static int n;
-        char path[64];
-        snprintf(path, sizeof path, "dqix-shot-%d.bmp", n++);
-        SDL_SaveBMP(sf, path);
-        fprintf(stderr, "screenshot: %s\n", path);
+    if (!rgb) return;
+#ifdef _WIN32
+    _mkdir("screenshots");
+#else
+    mkdir("screenshots", 0755);
+#endif
+    time_t now = time(NULL); struct tm* t = localtime(&now);
+    char base[64], path[96];
+    snprintf(base, sizeof base, "screenshots/dqix-%04d-%02d-%02d-%02d%02d%02d", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
+             t->tm_hour, t->tm_min, t->tm_sec);
+    snprintf(path, sizeof path, "%s.png", base);
+    for (int k = 2; k < 100; k++) {                              /* more than one in the same second */
+        FILE* f = fopen(path, "rb"); if (!f) break; fclose(f);
+        snprintf(path, sizeof path, "%s-%d.png", base, k);
     }
-    SDL_FreeSurface(sf);
+    if (stbi_write_png(path, w, h, 3, rgb, w * 3)) { fprintf(stderr, "screenshot: %s\n", path); notice("Screenshot saved: %s", path); }
+    else notice("The screenshot couldn't be saved (%s)", path);
+    free(rgb);
 }
 
 /* tests: DQIX_MEMFIND="frame,hex,hex...": at that frame, the main RAM / DTCM
@@ -1197,7 +1294,8 @@ static void memfind_hook(void) {
 }
 
 static void do_action(int id);
-/* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;...": menu actions and window resizes at given frames */
+static uint64_t g_test_click_until; static int g_test_cx, g_test_cy;   /* (tests: a click, below) */
+/* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;frame:click:x:y;...": menu actions, window resizes and mouse clicks at given frames */
 static void test_actions_hook(void) {
     static const char* e = (const char*)-1; if (e == (const char*)-1) e = getenv("DQIX_TEST_ACTIONS");
     if (!e) return;
@@ -1206,6 +1304,9 @@ static void test_actions_hook(void) {
         if (a && f == g_frame) {
             int w, h;
             if (!strncmp(a + 1, "resize:", 7) && sscanf(a + 8, "%d:%d", &w, &h) == 2) SDL_SetWindowSize(g_win, w, h);
+            else if (!strncmp(a + 1, "click:", 6) && sscanf(a + 7, "%d:%d", &w, &h) == 2) {   /* the mouse held there (window pixels) for 6 frames */
+                g_test_click_until = g_frame + 6; g_test_cx = w; g_test_cy = h;
+            }
             else do_action(atoi(a + 1));
         }
         c = strchr(c, ';'); if (c) c++;
@@ -1408,6 +1509,403 @@ static void wide_update(int a_on_top) {
     else if (g_wide_mix > target) g_wide_mix = fmaxf(target, g_wide_mix - step);
 }
 
+/* The main menu's art (backdrops/menu*.png, made for it, one for each time of day the
+ * menu's picture is shown at): the two screens stacked in its middle, at its height; the
+ * rest of it fills the window beside them. Which one, and whether any: each image's
+ * colours next to the screens against the screens' own edge colours, at the brightness
+ * that fits best. The game fades its screens in and out (one after the other): the art
+ * beside each goes with it, frame by frame. Another picture (character creation): none.
+ * DQIX_NO_BACKDROP (tests): never. */
+#define BD_MAX GL_MAX_BACKDROPS
+static uint8_t g_bd_sig[BD_MAX][2][96][3];                        /* their colours by the left and right edge, every 4th DS row */
+static void menu_backdrop_load(void) {
+    g_bd_n = 0;
+    if (getenv("DQIX_NO_BACKDROP")) return;
+    static const char* const NAMES[BD_MAX - 1] = { "menu.png", "menu-2.png", "menu-3.png", "menu-4.png", "menu-5.png" };   /* (the last slot: character creation's) */
+    for (int f = 0; f < BD_MAX - 1; f++) {
+        char path[64]; snprintf(path, sizeof path, "backdrops/%s", NAMES[f]);
+        int w, h, n;
+        uint8_t* px = stbi_load(path, &w, &h, &n, 4);
+        if (!px) continue;
+        float k = (float)h / 384.0f, x0 = ((float)w - 256 * k) / 2;
+        if (x0 < 4 || (g_bd_n && (w != g_bd_w || h != g_bd_h))) { stbi_image_free(px); continue; }   /* (all the same size) */
+        for (int i = 0; i < 96; i++)
+            for (int sdx = 0; sdx < 2; sdx++) {
+                int y = (int)((i * 4 + 2) * k), x = sdx ? (int)(x0 + 256 * k) + 2 : (int)x0 - 3;
+                for (int c = 0; c < 3; c++) {
+                    int t = 0;
+                    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                        int yy = y + dy < 0 ? 0 : y + dy >= h ? h - 1 : y + dy, xx = x + dx < 0 ? 0 : x + dx >= w ? w - 1 : x + dx;
+                        t += px[((size_t)yy * w + xx) * 4 + c];
+                    }
+                    g_bd_sig[g_bd_n][sdx][i][c] = (uint8_t)(t / 9);
+                }
+            }
+        gl_set_backdrop(g_bd_n, px, w, h);
+        stbi_image_free(px);
+        g_bd_w_of[g_bd_n] = w; g_bd_h_of[g_bd_n] = h;
+        g_bd_w = w; g_bd_h = h; g_bd_n++;
+    }
+}
+/* one screen (h: 0 top, 1 bottom) against image b: the brightness that fits best and the
+ * median difference at it (against the colours' own brightness: a few rows of detail don't count) */
+/* a screen pixel as shown: where its engine's 3D shows, the picture holds it before the master
+ * brightness (the shader applies that to the 3D), so it is applied here the same way */
+static uint32_t shown_px(uint32_t c, int is3d, uint16_t mb) {
+    if (!is3d) return c;
+    int mode = mb >> 14, f = mb & 31; if (f > 16) f = 16;
+    if (mode != 1 && mode != 2) return c;
+    uint32_t o = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        int v = (int)((c >> sh) & 255);
+        v = mode == 2 ? v - v * f / 16 : v + (255 - v) * f / 16;
+        o |= (uint32_t)v << sh;
+    }
+    return o;
+}
+static void menu_backdrop_fit(int b, int h, const uint32_t* scr, const uint8_t* info3d, uint16_t mb, double* gain, double* off, float* med) {
+    /* the screen as shown = gain * the art + off (a fade to black: off 0; to white: off up to 255),
+     * from the edge pixels the 2D draws (the pictures hold the game's fades, master brightness
+     * included; where 3D shows, they hold what is under it) */
+    double sv = 0, sc = 0, svv = 0, svc = 0, n = 0; int cv[48][2][3], use[48][2];
+    for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
+        int x = sdx ? 255 : 0, y = i * 4 + 2;
+        use[i][sdx] = 1;
+        uint32_t c = shown_px(scr[y * 256 + x], info3d && (info3d[(y * 256 + x) * 4] & 3), mb);
+        for (int ch = 0; ch < 3; ch++) {
+            cv[i][sdx][ch] = (int)((c >> (16 - 8 * ch)) & 255);
+            if (!use[i][sdx]) continue;
+            double v = g_bd_sig[b][sdx][h * 48 + i][ch], cc = cv[i][sdx][ch];
+            sv += v; sc += cc; svv += v * v; svc += v * cc; n++;
+        }
+    }
+    /* two fits: a plain scale (a fade to black), and scale + offset (a fade to white); the second
+     * only when it fits clearly better (else the offset just soaks up a picture that doesn't fit) */
+    double fg[2], fo[2]; float fm[2];
+    double den = n * svv - sv * sv;
+    fg[0] = svv > 0 ? svc / svv : 0; fo[0] = 0;
+    fg[1] = n > 8 && den > 1e-6 ? (n * svc - sv * sc) / den : fg[0]; fo[1] = n > 8 ? (sc - fg[1] * sv) / n : 0;
+    if (fo[1] < 0) { fg[1] = fg[0]; fo[1] = 0; }
+    for (int f = 0; f < 2; f++) {
+        float rel[96]; int nr = 0;
+        for (int i = 0; i < 48; i++) for (int sdx = 0; sdx < 2; sdx++) {
+            if (!use[i][sdx]) continue;
+            double d = 0, bb = 6;
+            for (int ch = 0; ch < 3; ch++) { double a = fg[f] * g_bd_sig[b][sdx][h * 48 + i][ch] + fo[f]; d += fabs(cv[i][sdx][ch] - a); bb += a; }
+            float r = (float)(d / bb); int j = nr++ - 1;
+            while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
+        }
+        fm[f] = nr ? rel[nr / 2] : 9;
+    }
+    int w = fo[1] > 10 && fm[1] < 0.6f * fm[0];
+    *gain = fg[w]; *off = fo[w]; *med = fm[w];
+}
+/* both screens (nearly) black as shown, master brightness included */
+static int screens_dark(int a_on_top) {
+    for (int h = 0; h < 2; h++) {
+        const uint32_t* scr = g_engine_out[(h == 0) == !!a_on_top ? 0 : 1];
+        uint16_t mb; memcpy(&mb, &g_io[((h == 0) == !!a_on_top ? 0 : 0x1000) + 0x6C], 2);
+        int f = (mb >> 14) == 2 ? (mb & 31) > 16 ? 16 : (mb & 31) : 0;
+        for (int y = 4; y < 192; y += 12) for (int x = 4; x < 256; x += 12) {
+            uint32_t c = scr[y * 256 + x];
+            int m = (int)(c >> 16 & 255); if ((int)(c >> 8 & 255) > m) m = (int)(c >> 8 & 255); if ((int)(c & 255) > m) m = (int)(c & 255);
+            if (m * (16 - f) / 16 > 24) return 0;
+        }
+    }
+    return 1;
+}
+/* one screen as shown: nearly black (1), nearly white (2), or something to tell (0) */
+static int screen_blank(const uint32_t* scr, int is_a, uint16_t mb) {
+    extern uint8_t g_comp_info[256 * 192 * 4];
+    int lo = 255, hi = 0;
+    for (int y = 4; y < 192; y += 8) for (int x = 4; x < 256; x += 8) {
+        uint32_t c = shown_px(scr[y * 256 + x], is_a && (g_comp_info[(y * 256 + x) * 4] & 3), mb);
+        int m = (int)(c >> 16 & 255), n = m;
+        for (int s = 8; s >= 0; s -= 8) { int v = (int)(c >> s & 255); if (v > m) m = v; if (v < n) n = v; }
+        if (m > hi) hi = m; if (n < lo) lo = n;
+    }
+    return hi <= 20 ? 1 : lo >= 235 ? 2 : 0;
+}
+static void menu_backdrop_update(int a_on_top, int on, int lenient) {
+    if (!on) { g_bd_cur = -1; g_bd_alpha = g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_white2[0] = g_bd_white2[1] = 0; return; }
+    if (g_bd_n < 0) menu_backdrop_load();
+    if (g_bd_n <= 0) return;
+    extern uint8_t g_comp_info[256 * 192 * 4];
+    const uint32_t* scr[2] = { g_engine_out[a_on_top ? 0 : 1], g_engine_out[a_on_top ? 1 : 0] };
+    const uint8_t* info[2] = { a_on_top ? g_comp_info : NULL, a_on_top ? NULL : g_comp_info };   /* (engine A's: where its 3D shows) */
+    uint16_t mbs[2]; memcpy(&mbs[0], &g_io[(a_on_top ? 0 : 0x1000) + 0x6C], 2); memcpy(&mbs[1], &g_io[(a_on_top ? 0x1000 : 0) + 0x6C], 2);
+    double gain[2] = { 0, 0 }, off[2] = { 0, 0 }; float med[2] = { 9, 9 };
+    if (g_bd_cur >= 0) {                                          /* the one shown: still the screens' picture? */
+        int keep = 1;
+        for (int h = 0; h < 2; h++) {
+            menu_backdrop_fit(g_bd_cur, h, scr[h], info[h], mbs[h], &gain[h], &off[h], &med[h]);
+            /* (nearly black or white as shown: nothing to tell. Not from the fit: another picture,
+             *  dim, fits the art as faint too, and the art stayed over character creation fading in) */
+            int faint = screen_blank(scr[h], info[h] != NULL, mbs[h]);
+            if (!faint && (med[h] > 0.3f || gain[h] > 1.6)) keep = 0;
+        }
+        if (!keep) g_bd_cur = -1;
+    }
+    if (g_bd_cur < 0) {                                           /* which one fits (at least one screen a quarter shown) */
+        float best = 9;
+        for (int b = 0; b < g_bd_n; b++) {
+            double gg[2], oo[2]; float mm[2]; int ok = 1, strong = 0;
+            for (int h = 0; h < 2; h++) {                         /* (a screen still fading in: a rougher fit will do) */
+                menu_backdrop_fit(b, h, scr[h], info[h], mbs[h], &gg[h], &oo[h], &mm[h]);
+                if (gg[h] > 0.1 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
+                else if (!(gg[h] <= 0.1 && mm[h] < 0.35f)) ok = 0;
+            }
+            if (!strong || (!lenient && strong < 2)) ok = 0;      /* (one screen alone: only from the title or the menu) */
+            if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; for (int h = 0; h < 2; h++) { gain[h] = gg[h]; off[h] = oo[h]; med[h] = mm[h]; } }
+        }
+    }
+    {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && g_bd_cur != was) { was = g_bd_cur; fprintf(stderr, "backdrop f%llu %d (off by %.2f/%.2f, brightness %.2f/%.2f)\n", (unsigned long long)g_frame, g_bd_cur, med[0], med[1], gain[0], gain[1]); } }
+    /* the art beside each screen as that screen is shown this frame (the art matches it at full brightness) */
+    for (int h = 0; h < 2; h++) {
+        g_bd_alpha2[h] = g_bd_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain[h]));
+        g_bd_white2[h] = g_bd_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off[h] / 255.0));
+    }
+    g_bd_alpha = fmaxf(g_bd_alpha2[0], g_bd_alpha2[1]); g_bd_white = fmaxf(g_bd_white2[0], g_bd_white2[1]);
+}
+
+/* Character creation (and any screen the game shows 4:3 at the right, black beside it, in
+ * dynamic widescreen): backdrops/chargen.png, its height the screen's, the screen at its right
+ * end, fills the window to the left of it (the small screen stays over it). Shown while the
+ * screen's left edge fits it, as bright as that edge, frame by frame (as the main menu's). */
+static uint8_t g_cg_sig[96][3];                                   /* its colours by the screen's left edge, every 2nd DS row */
+static int g_cg_slot = -2;                                        /* its slot (-1: none; -2: not loaded yet) */
+static void chargen_load(void) {
+    g_cg_slot = -1;
+    if (getenv("DQIX_NO_BACKDROP")) return;
+    int w, h, n;
+    uint8_t* px = stbi_load("backdrops/chargen.png", &w, &h, &n, 4);
+    if (!px) return;
+    float k = (float)h / 192.0f; int x = (int)((float)w - 256 * k) - 3;
+    if (x < 4) { stbi_image_free(px); return; }
+    for (int i = 0; i < 96; i++) {
+        int y = (int)((i * 2 + 1) * k);
+        for (int c = 0; c < 3; c++) {
+            int t = 0;
+            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                int yy = y + dy < 0 ? 0 : y + dy >= h ? h - 1 : y + dy;
+                t += px[((size_t)yy * w + x + dx) * 4 + c];
+            }
+            g_cg_sig[i][c] = (uint8_t)(t / 9);
+        }
+    }
+    g_cg_slot = BD_MAX - 1;
+    gl_set_backdrop(g_cg_slot, px, w, h);
+    g_bd_w_of[g_cg_slot] = w; g_bd_h_of[g_cg_slot] = h;
+    stbi_image_free(px);
+}
+static void chargen_update(int a_on_top) {
+    int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single) && g_big_plain && !g_menu_on && !g_title_on;
+    if (!on) { g_cg_cur = -1; return; }
+    if (g_cg_slot == -2) chargen_load();
+    if (g_cg_slot < 0) return;
+    int eng = g_big_top == !!a_on_top ? 0 : 1;                    /* the big screen's engine */
+    extern uint8_t g_comp_info[256 * 192 * 4];
+    const uint32_t* scr = g_engine_out[eng];
+    /* the screen as shown = gain * the art + off, from its left edge's 2D pixels (as menu_backdrop_fit) */
+    double sv = 0, sc = 0, svv = 0, svc = 0, n = 0; int cv[96][3], use[96];
+    uint16_t mb; memcpy(&mb, &g_io[(eng ? 0x1000 : 0) + 0x6C], 2);
+    for (int i = 0; i < 96; i++) {
+        int y = i * 2 + 1;
+        use[i] = 1;
+        uint32_t c = shown_px(scr[y * 256], eng == 0 && (g_comp_info[(y * 256) * 4] & 3), mb);
+        for (int ch = 0; ch < 3; ch++) {
+            cv[i][ch] = (int)((c >> (16 - 8 * ch)) & 255);
+            if (!use[i]) continue;
+            double v = g_cg_sig[i][ch], cc = cv[i][ch];
+            sv += v; sc += cc; svv += v * v; svc += v * cc; n++;
+        }
+    }
+    double fg[2], fo[2]; float fm[2], den = (float)(n * svv - sv * sv);   /* (scale; scale + offset only when clearly better: as menu_backdrop_fit) */
+    fg[0] = svv > 0 ? svc / svv : 0; fo[0] = 0;
+    fg[1] = n > 8 && den > 1e-6f ? (n * svc - sv * sc) / den : fg[0]; fo[1] = n > 8 ? (sc - fg[1] * sv) / n : 0;
+    if (fo[1] < 0) { fg[1] = fg[0]; fo[1] = 0; }
+    for (int f = 0; f < 2; f++) {
+        float rel[96]; int nr = 0;
+        for (int i = 0; i < 96; i++) {
+            if (!use[i]) continue;
+            double d = 0, bb = 6;
+            for (int ch = 0; ch < 3; ch++) { double a = fg[f] * g_cg_sig[i][ch] + fo[f]; d += fabs(cv[i][ch] - a); bb += a; }
+            float r = (float)(d / bb); int j = nr++ - 1;
+            while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
+        }
+        fm[f] = nr ? rel[nr / 2] : 9;
+    }
+    int wf = fo[1] > 10 && fm[1] < 0.6f * fm[0];
+    double gain = fg[wf], off = fo[wf]; float med = fm[wf];
+    int faint = screen_blank(scr, eng == 0, mb);                  /* (as the main menu's) */
+    if (g_cg_cur >= 0) { if (!faint && (med > 0.3f || gain > 1.6)) g_cg_cur = -1; }
+    else if (gain > 0.1 && gain < 1.6 && med < 0.15f) g_cg_cur = g_cg_slot;   /* (from early in a fade in) */
+    {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && g_cg_cur != was) { was = g_cg_cur; fprintf(stderr, "chargen art f%llu %d (off by %.2f, brightness %.2f)\n", (unsigned long long)g_frame, g_cg_cur, med, gain); } }
+    g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_alpha = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain));
+    g_bd_white2[0] = g_bd_white2[1] = g_bd_white = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off / 255.0));
+}
+
+/* Dynamic widescreen, the title screen: its movie plays on the top screen and the
+ * bottom one is black but for "Begin your adventure" and START. The top screen is
+ * shown as big as the window allows and of the bottom one only that band (before it
+ * shows up, during the opening's credits: the top screen alone). The band is every
+ * row seen with something in the last 150 frames (so it doesn't jump about); once the bottom screen
+ * has more (the adventure log after START), the usual layout is back.
+ * Starts after 20 frames like that, ends at once; the band grows over a few frames. */
+/* Dynamic widescreen, the companies' logos at the start (and again when the title
+ * screen starts over): the two screens side by side, the same size, like a modern
+ * game's logos; the window around them in the colour of each screen's edge (white
+ * with the logos, following the fades; gl_render.c, edgecol). While the game's logo
+ * overlay (20) is in, before the title's (16). */
+/* Dynamic widescreen, character creation: its touch screen taken apart into a
+ * screen of its own around the hero (canvas_layout_for): the steps' numbers and
+ * name in the top left, the step's own panel under them, the buttons' hints at
+ * the bottom; the name's keyboard big in the middle, see-through; the question
+ * at the end big in the middle; and nothing of it while the hero flies off.
+ * Told from the touch screen itself: the steps' numbers (sprites) across its
+ * top right, which one is gold; the question's box (BG1) across its bottom; the
+ * flight: after the question, the top screen with nothing but its 3D. The step's
+ * panel: what isn't the parchment's colour between the top row and the hints. */
+static int cg_parch(uint32_t c) {                                 /* the parchment's colours (its browns and golds, its shadows) */
+    int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255);
+    return r - b > 40 && g - b > 25 && r > 60;
+}
+static void cgui_update(int a_on_top) {
+    extern uint8_t g_eng_layer[2][256 * 192], g_comp_layer[256 * 192];
+    static int asked;                                             /* frames since the question closed (0: not asked) */
+    static int bare;
+    int was = g_cgui;
+    g_cgui = 0;
+    int be = a_on_top ? 1 : 0;                                    /* the bottom screen's engine */
+    const uint32_t* px = g_engine_out[be]; const uint8_t* L = g_eng_layer[be];
+    int n2d = 0;                                                  /* the top screen (engine A, with the 3D): anything 2D on it */
+    for (int i = 0; i < 256 * 192; i += 7) n2d += g_comp_layer[i] < 6;
+    int ok = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+             && g_big_top && !g_menu_on && !g_title_on && !g_logo_on && a_on_top;
+    if (!ok) { asked = bare = 0; return; }
+    int strip = 0, title = 0;                                     /* its top row: the steps' numbers, the step's name (not the parchment) */
+    for (int y = 9; y < 24; y++) {
+        for (int x = 120; x < 248; x++) strip += !cg_parch(px[y * 256 + x]);
+        for (int x = 14; x < 96; x++) title += !cg_parch(px[y * 256 + x]);
+    }
+    int ui = strip > 900 && title > 900;                          /* (about 1100 and 1200) */
+    uint16_t mb; memcpy(&mb, &g_io[(be ? 0x1000 : 0) + 0x6C], 2);
+    if (was == 4 && (n2d == 0 || ui || ((mb >> 14) && (mb & 31)))) { g_cgui = 4; return; }   /* the flight: until the next scene's 2D (through the fade) */
+    if (g_cg_cur < 0 || !g_big_plain) { asked = bare = 0; return; }
+    int q = 0;                                                    /* the question's box (BG1) along the bottom */
+    for (int y = 120; y < 188; y += 2) for (int x = 6; x < 250; x += 4) q += L[y * 256 + x] == 1;
+    if (q > 34 * 61 * 7 / 10) { g_cgui = 3; asked = 1; bare = 0; }
+    else if (!ui) { asked = bare = 0; return; }
+    else {
+        if (asked) {                                              /* answered: yes, if the top screen empties (no: it keeps its list) */
+            if (n2d == 0) { if (++bare >= 3) { g_cgui = 4; asked = 0; return; } }
+            else bare = 0;
+            if (++asked > 120) asked = 0;
+        }
+        int kb = 0;                                               /* the name's keyboard: dark down to its bottom row (the steps' panels end higher) */
+        for (int y = 130; y < 150; y += 2) for (int x = 20; x < 236; x += 4) kb += !cg_parch(px[y * 256 + x]);
+        g_cgui = kb > 10 * 54 * 7 / 10 ? 2 : 1;
+    }
+    if (g_cgui == 1) {                                            /* the step's panel: between the top row and the hints (inside the parchment's torn edge) */
+        int x0 = 256, y0 = 192, x1 = -1, y1 = -1;
+        for (int y = 27; y < 164; y++) {
+            int n = 0, a = 256, b = -1;
+            for (int x = 12; x < 245; x++) if (!cg_parch(px[y * 256 + x]) || L[y * 256 + x] == 4) { n++; if (x < a) a = x; b = x; }
+            if (n >= 3) { if (a < x0) x0 = a; if (b > x1) x1 = b; if (y < y0) y0 = y; y1 = y; }
+        }
+        if (x1 >= x0) { g_cgui_box[0] = x0; g_cgui_box[1] = y0; g_cgui_box[2] = x1 - x0 + 1; g_cgui_box[3] = y1 - y0 + 1; }
+        else g_cgui_box[2] = 0;
+    }
+    {   static uint8_t m[256 * 192];                              /* the mask for the pieces' see-through parts (gl_render.c) */
+        for (int i = 0; i < 256 * 192; i++) m[i] = (uint8_t)((L[i] == 4) | (cg_parch(px[i]) ? 2 : 0));
+        if (g_cgui == 1 && g_cgui_box[2] > 0)                     /* the panel's rows that are parchment across it (between its buttons): 4 */
+            for (int y = g_cgui_box[1]; y < g_cgui_box[1] + g_cgui_box[3]; y++) {
+                int n = 0, x0 = g_cgui_box[0], x1 = x0 + g_cgui_box[2];
+                for (int x = x0; x < x1; x++) n += (m[y * 256 + x] & 2) != 0;
+                if (n * 10 >= (x1 - x0) * 7) for (int x = x0; x < x1; x++) if (m[y * 256 + x] & 2) m[y * 256 + x] |= 4;
+            }
+        gl_set_piece_mask(m);
+    }
+}
+static void logo_update(int a_on_top) {
+    (void)a_on_top;
+    extern uint64_t overlays_loaded_mask(void);
+    uint64_t m = overlays_loaded_mask();
+    int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+             && (m >> 20 & 1) && !(m >> 16 & 1) && !g_title_on && !g_menu_on;
+    {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && on != g_logo_on) fprintf(stderr, "logos f%llu %d\n", (unsigned long long)g_frame, on); }
+    if (g_logo_on && !on) g_logo_end = g_frame;
+    g_logo_on = on;
+}
+static void movie_crop_update(int a_on_top) {
+    static int lo = 192, hi = -1, frames; static uint64_t movie_at = (uint64_t)-1, seen[192]; static char map_at[32];
+    if (g_scene_movie_frame != movie_at) { movie_at = g_scene_movie_frame; snprintf(map_at, sizeof map_at, "%s", g_scene_map); }
+    int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+                 && !strcmp(g_scene_movie, "TD_nouhin_DS_form.mods") && !strcmp(g_scene_map, map_at);   /* the title's movie, no place since */
+    /* (not "no 3D": the menu draws some, and whether it counts depends on the layout; the band, and
+     * the art fitting the menu's picture, tell the title and the menu from the rest) */
+    /* the black between the logos and the title's movie: the title's layout already (else the usual one, then the
+     * title's: its band small for a moment as it comes in) */
+    int pre = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+              && !g_logo_on && g_logo_end != (uint64_t)-1 && g_frame - g_logo_end < 120 && screens_dark(a_on_top);
+    int elig = on;
+    if (on) {
+        const uint32_t* px = g_engine_out[a_on_top ? 1 : 0];      /* the bottom screen's engine */
+        uint16_t mb; memcpy(&mb, &g_io[(a_on_top ? 0x1000 : 0) + 0x6C], 2);   /* ...darkened by its master brightness? */
+        int f = (mb >> 14) == 2 ? (mb & 31) > 16 ? 16 : (mb & 31) : 0;
+        int thr = f >= 15 ? 256 : 16 * 16 / (16 - f);             /* (what still shows: at least 16 of 255) */
+        int a = 192, b = -1;
+        for (int y = 0; y < 192 && thr < 256; y++)
+            for (int x = 0; x < 256; x += 2) {
+                uint32_t c = px[y * 256 + x];
+                if ((int)(c >> 16 & 255) >= thr || (int)(c >> 8 & 255) >= thr || (int)(c & 255) >= thr) { if (y < a) a = y; b = y; seen[y] = g_frame + 1; break; }
+            }
+        if (b >= 0 && b - a >= 96) on = 0;                        /* the bottom screen in use */
+        else {                                                    /* the band: the rows with something in the last few seconds */
+            lo = 192; hi = -1;                                    /* (not since the start: what a fade left behind passes) */
+            for (int y = 0; y < 192; y++) if (seen[y] && g_frame + 1 - seen[y] <= 150) { if (y < lo) lo = y; hi = y; }
+        }
+    }
+    if (pre) { lo = 138; hi = 167; frames = 20; on = 1; memset(seen, 0, sizeof seen); }   /* (where the title's band will be) */
+    else if (!on) { lo = 192; hi = -1; frames = 0; memset(seen, 0, sizeof seen); }
+    else if (frames < 20) frames++;
+    if (on && frames < 20 && g_logo_end != (uint64_t)-1 && g_frame - g_logo_end < 120) {   /* right after the logos: the title's */
+        frames = 20;                                              /* first frames (before its band shows: where it will be) */
+        if (hi < lo) { lo = 138; hi = 167; }
+    }
+    g_title_on = on && frames >= 20 && hi >= lo;                 /* (only with the band: a black bottom screen alone is a fade, not the title) */
+    /* the main menu: stacked, with its art; recognised by its picture fitting the art (so not
+     * character creation and the like, which keep the usual layout), kept through the black between */
+    {   static int was, was_title, wait;
+        int cand = elig && !g_title_on;
+        menu_backdrop_update(a_on_top, cand, was || wait > 0);
+        if (was_title && !g_title_on) wait = 20;
+        if (g_menu_after > 0) g_menu_after--;                  /* (from the title to the menu: stacked meanwhile, while the art is recognised) */
+        g_menu_on = cand && (g_bd_cur >= 0 || wait > 0 || (was && screens_dark(a_on_top)));
+        if (wait > 0) wait--;
+        {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+            if (lg && g_menu_on != was) fprintf(stderr, "menu f%llu %d\n", (unsigned long long)g_frame, g_menu_on); }
+        if (was && !g_menu_on) g_menu_after = 12;                 /* (character creation next: its layout straight away, canvas_layout_for, present_gl) */
+        was = g_menu_on; was_title = g_title_on;
+    }
+    if (!g_title_on) { g_crop[0] = 0; g_crop[1] = 192; }         /* (back at once: one move, not two) */
+    else {
+        float t0 = hi >= lo ? (lo - 6 < 0 ? 0 : lo - 6) : 192, t1 = hi >= lo ? (hi + 7 > 192 ? 192 : hi + 7) : 192;
+        if (g_crop[0] == 0 && g_crop[1] == 192) { g_crop[0] = t0; g_crop[1] = t1; }   /* (from the usual layout: straight there) */
+        for (int k = 0; k < 2; k++) {
+            float t = k ? t1 : t0, d = t - g_crop[k];
+            g_crop[k] = fabsf(d) < 0.5f ? t : g_crop[k] + d * 0.2f;
+        }
+    }
+    {   static int lg = -1, was = -1, l0, l1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && (g_title_on != was || (int)g_crop[0] != l0 || (int)g_crop[1] != l1) && g_crop[0] == floorf(g_crop[0]) && g_crop[1] == floorf(g_crop[1])) {
+            was = g_title_on; l0 = (int)g_crop[0]; l1 = (int)g_crop[1];
+            fprintf(stderr, "crop f%llu %s %d-%d\n", (unsigned long long)g_frame, g_title_on ? "title" : "off", l0, l1); } }
+}
+
 /* Widescreen battles (3D on the top screen): find the party's panels on the
  * commands screen. They are stacked across it, each framed in white with a
  * grey line (0x515151) between them; the one whose turn it is is taller and
@@ -1525,7 +2023,7 @@ static void present_gl_state(void) {
         if (lg && w != lw) { lw = w; fprintf(stderr, "wide f%llu shown %d\n", (unsigned long long)g_frame, w); } }
     {   int r = g_wide && !g_classic ? scene_rule() : 0;
         g_gl_bars = r == 'b';
-        g_scene_stack = r == 's';
+        g_scene_stack = r == 's' || g_title_on || g_menu_on || g_logo_on;      /* (the title screen: stacked, cropped; the main menu: stacked; movie_crop_update) */
     }
     g_wide_side = g_classic ? 0 : wide_side_target();            /* the next 3D frames (only the picture changes) */
     {   static long long off_from = -2;                           /* DQIX_WIDE_OFF_FROM=frame: the DS's width from then (tests) */
@@ -1566,7 +2064,7 @@ static void present_gl(void) {
                                                                                                * around it (the quest list), not black */
         if (menu_screen) { over++; under = 0; } else { under++; over = 0; }
         if (!on) g_ui_plain = 0;
-        else if (!g_ui_plain && over >= 2) g_ui_plain = 1;
+        else if (!g_ui_plain && (over >= 2 || g_menu_after > 0)) g_ui_plain = 1;   /* (just after the main menu: character creation's, not wide for a frame or two) */
         else if (g_ui_plain && (under >= 6 || (under >= 1 && g_ui_scene >= 24 * 32 * 3 / 4))) g_ui_plain = 0;   /* (the field back: at once) */
         g_ui_hold = g_ui_plain; gl_set_ui_hold(g_ui_plain);
         {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_UILOG") != NULL;     /* tests: what the menu-screen test sees */
@@ -1581,6 +2079,10 @@ static void present_gl(void) {
     gl_compose((pow >> 15) & 1, pow & 1);
     wide_update((pow >> 15) & 1);
     hud_update((pow >> 15) & 1);
+    movie_crop_update((pow >> 15) & 1);
+    chargen_update((pow >> 15) & 1);
+    logo_update((pow >> 15) & 1);
+    cgui_update((pow >> 15) & 1);
     gl_dump_hook();
     test_hooks();
     {   /* widescreen: the small screen see-through (O), but solid while the mouse is on it */
@@ -1723,6 +2225,7 @@ static void menu_sync(void) {
     for (int i = MI_TEXPACK; i <= MI_TEXFOLDER; i++) menu_enable(i, g_gl != 0);
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
+    for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
     for (int i = 0; i < 3; i++) { menu_check(MI_OUTLINE0 + i, g_gl_outline == (i == 0 ? 1 : i == 1 ? 2 : 0)); menu_enable(MI_OUTLINE0 + i, g_gl && !g_classic); }
@@ -2235,13 +2738,13 @@ static void report_send(const char* dir, const char* description) {
         "  1.  Click in the big text box and press  Ctrl+V\n"
         "        (this attaches your report: a link to the file appears)\n\n"
         "  2.  Press  Create  (the green button)\n\n"
-        "No GitHub account? Press Ctrl+V in a message on the Discord instead.\n\n"
+        "No GitHub account? Press Ctrl+V in a message on the Discord (" DISCORD_INVITE ") instead.\n\n"
         "Ctrl+V did nothing? Press Copy again, or Show the file and drag it into the box.";
     static const char STEPS_DRAG[] =
         "Almost done - 2 steps:\n\n"
         "  1.  Drag the report file from the folder that opened into the big text box on the page\n\n"
         "  2.  Press  Create  (the green button)\n\n"
-        "No GitHub account? Drop the file in a message on the Discord instead.";
+        "No GitHub account? Drop the file in a message on the Discord (" DISCORD_INVITE ") instead.";
     const char* sb[3] = { "Done", copied ? "Copy again" : "Show the file", "Show the file" };
     for (;;) {
         int r = choose("Send the bug report", copied ? STEPS : STEPS_DRAG, sb, copied ? 3 : 2, 0, 0);
@@ -2384,23 +2887,32 @@ static void update_go(const char* branch, const char* version) {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Update", m, g_win);
 }
 
+/* the players' Discord: news of every version, help (Help > Join the Discord, the update dialogs) */
+#define UPDATE_DISCORD_LINE "\n\nJoin the players' Discord to see what's new, get help or ask questions."
+static void open_discord(void) {
+    if (SDL_OpenURL(DISCORD_INVITE) != 0)
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Join the Discord", "The browser didn't open. The invite: " DISCORD_INVITE, g_win);
+}
+
 /* at start: a newer stable version */
 static void update_offer(const UpdateInfo* u) {
     if (!u->ok || !update_newer(u->stable, DQIX_VERSION) || !strcmp(u->stable, g_update_skip) || session_requested()) return;
     /* the nightly too, when it's newer still: an optional second choice */
     int nightly = u->nightly[0] && strcmp(u->nightly, u->stable) && update_newer(u->nightly, u->stable);
-    char text[500];
-    snprintf(text, sizeof text, "Dragon Quest IX %s is available (you have %s).\n\nUpdate now?%s", u->stable, DQIX_VERSION,
-             nightly ? "\n\nOr try the nightly version: the newest work, but less tested." : "");
+    char text[700];
+    snprintf(text, sizeof text, "Dragon Quest IX %s is available (you have %s).\n\nUpdate now?%s%s", u->stable, DQIX_VERSION,
+             nightly ? "\n\nOr try the nightly version, with the newest work but less testing." : "", UPDATE_DISCORD_LINE);
     char upd[64], ngt[64];
     snprintf(upd, sizeof upd, "Update to %s", u->stable);
     snprintf(ngt, sizeof ngt, "Install nightly %s", u->nightly);
-    const char* b[4]; int id[4], nb = 0;
+    const char* b[5]; int id[5], nb = 0;
     id[nb] = 1; b[nb++] = upd;
     if (nightly) { id[nb] = 2; b[nb++] = ngt; }
+    id[nb] = 4; b[nb++] = "Join the Discord";
     id[nb] = 3; b[nb++] = "Skip this version";
     id[nb] = 0; b[nb++] = "Later";
-    int r = choose("Update available", text, b, nb, 0, nb - 1);
+    int r;
+    while ((r = choose("Update available", text, b, nb, 0, nb - 1)) >= 0 && r < nb && id[r] == 4) open_discord();   /* (and back here) */
     if (r < 0 || r >= nb) return;
     if (id[r] == 1) update_go("stable", u->stable);
     else if (id[r] == 2) update_go("main", u->nightly);
@@ -2421,19 +2933,21 @@ static void update_menu(void) {
     char back[200] = "";
     if (update_newer(DQIX_VERSION, u.stable))
         snprintf(back, sizeof back, "\n\nInstalling stable goes back to %s, an older version than this one. Your saves and settings are kept.", u.stable);
-    char text[900];
+    char text[1100];
     snprintf(text, sizeof text,
              "This copy: %s\n\nStable: %s%s\nTested; recommended for everyone.\n\nNightly: %s%s\nThe newest work: new features "
-             "and fixes first, but less tested.%s\n\nFriends playing together need the same version.",
-             DQIX_VERSION, u.stable, tag_s, u.nightly, tag_n, back);
+             "and fixes first, but less tested.%s\n\nFriends playing together need the same version.%s",
+             DQIX_VERSION, u.stable, tag_s, u.nightly, tag_n, back, UPDATE_DISCORD_LINE);
     char bs[64], bn[64];
     snprintf(bs, sizeof bs, "Install stable %s", u.stable);
     snprintf(bn, sizeof bn, "Install nightly %s", u.nightly);
-    const char* b[3]; int id[3], nb = 0;
+    const char* b[4]; int id[4], nb = 0;
     if (strcmp(u.stable, DQIX_VERSION)) { id[nb] = 1; b[nb++] = bs; }
     if (strcmp(u.nightly, DQIX_VERSION) && strcmp(u.nightly, u.stable)) { id[nb] = 2; b[nb++] = bn; }
+    id[nb] = 4; b[nb++] = "Join the Discord";
     id[nb] = 0; b[nb++] = "Close";
-    int r = choose("Updates", text, b, nb, nb - 1, nb - 1);
+    int r;
+    while ((r = choose("Updates", text, b, nb, nb - 1, nb - 1)) >= 0 && r < nb && id[r] == 4) open_discord();   /* (and back here) */
     if (r < 0 || r >= nb) return;
     if (id[r] == 1) update_go("stable", u.stable);
     else if (id[r] == 2) update_go("main", u.nightly);
@@ -2662,6 +3176,25 @@ static void preset_apply(int id) {
 }
 static void do_action(int id) {
     int relayout = 0;
+    {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
+        if (cheats_action(id, &cmsg)) {
+            if (id == MI_CH_HELP && cheats_available())
+                info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
+                    "Cheats for the USA version of the game, kept in cheats.ini next to it. They're off while playing together.\n\n"
+                    "Party: infinite HP and MP and a full heal (in battles: outside them the game keeps HP its own way), and every stat kept at 999.\n\n"
+                    "Battle: who strikes first, coup de gr\xc3\xa2" "ce always ready, tension always at 100, critical hits and spells every time, "
+                    "the full combo bonus on every attack, buffs and debuffs that last the whole battle, monsters that can't run away, "
+                    "platinum king jewels or gem slimes in every monster battle (boss battles stay as they are), and the enemies' HP and MP "
+                    "shown in the window's title bar.\n\n"
+                    "Money and items: max gold, gold in the bank and mini medals, and 99 of every item you already have.\n\n"
+                    "Cheats change your adventure: save on a copy of your save file if you'd like to keep the original as it is "
+                    "(Game > Save file > Export).\n\n"
+                    "From Duwang2's Cheats menu.", g_win);
+            else if (cmsg) notice("%s", cmsg);
+            menu_sync();                                         /* its ticks */
+            return;
+        }
+    }
     switch (id) {
     case MI_PAUSE: g_paused = !g_paused; break;
     case MI_TURBO: g_turbo = !g_turbo; notice(g_turbo ? "Fast forward on (Tab)" : "Fast forward off"); break;
@@ -2985,12 +3518,14 @@ static void do_action(int id) {
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_JOIN_DISCORD: open_discord(); break;              /* the players' Discord server: questions, help, news */
     case MI_ABOUT:
         info_box(SDL_MESSAGEBOX_INFORMATION, "About",
             "Dragon Quest IX for PC, " DQIX_VERSION " (" DQIX_VERSION_DATE "), built " __DATE__ "\n\n"
             "Classic draws the game exactly like the DS; Enhanced draws its 3D "
             "on the graphics card at up to 12x.\n\n"
-            "DS Lite screen colours: Pokefan531's measured DS Lite profile.", g_win);
+            "DS Lite screen colours: Pokefan531's measured DS Lite profile.\n\n"
+            "Questions, or stuck? Join the players' Discord: " DISCORD_INVITE " (Help > Join the Discord).", g_win);
         break;
     default:
         if (id >= MI_SHELLC0 && id < MI_SHELLC0 + N_SHELLS) { g_opt.shell_color = id - MI_SHELLC0; g_color_chosen = 1; relayout = 1; }
@@ -3258,8 +3793,11 @@ void frontend_frame(void) {
         static int was = -1; int want = g_mus_pack && !session_running();
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }
         transmog_block(session_running());                     /* transmog: the same (it changes what the game loads) */
+        cheats_block(session_running());                       /* cheats: the same (they change the game's memory) */
         char nm[64]; if (music_now(nm, sizeof nm) && g_mus_names && g_win) notice("Music: %s", nm);   /* Mods > Show each song's name */
         music_export_poll();
+        const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
+        if (cm && g_win) notice("%s", cm);
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
@@ -3295,6 +3833,7 @@ void frontend_frame(void) {
         }
         int mx, my;
         Uint32 mb = SDL_GetMouseState(&mx, &my);
+        if (g_frame < g_test_click_until) { mx = g_test_cx; my = g_test_cy; mb |= SDL_BUTTON(SDL_BUTTON_LEFT); }   /* (tests) */
         int tx, ty;
         static int dragging;                                  /* the press began on the touch screen */
         int held = (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;

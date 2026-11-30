@@ -1,47 +1,149 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
-**New in v34-nightly2**
+**New in v36-nightly13**
 
-- **Fewer messages through the relay** ("Join a friend" with a code): the
-  host sends one message for all its friends instead of one each, about a
-  sixth fewer with three players and a third fewer with four, so the
-  relay's daily allowance lasts longer. Older versions still work with it.
-- **When the relay is full for the day**, joining with a code now says so
-  and what to do meanwhile (the host's address, or a free virtual LAN:
-  Tailscale, ZeroTier or Radmin VPN), instead of a vague error.
+- **A Cheats menu** (the USA version; thanks to Duwang2, #40):
+  - Party: infinite HP and MP in battles, a full heal in a battle, and
+    every stat kept at 999.
+  - Battle: who strikes first, coup de grâce always ready, tension always
+    at 100, critical hits every time, the full combo bonus on every attack,
+    buffs and debuffs that last the whole battle, monsters that can't run
+    away, platinum king jewels or gem slimes in every monster battle (boss
+    battles stay as they are), and the enemies' HP and MP in the window's
+    title bar.
+  - Money and items: max gold, gold in the bank and mini medals, and 99 of
+    every item you already have.
+  Your choices are kept in `cheats.ini`. Cheats are off while playing
+  together. Cheats change your adventure, so try them on a copy of your
+  save.
+- **Transmog fixes** (thanks to NelsonMai, #58): a face-covering helmet
+  as a look (the Dragon warrior helm, the masks) now hides the face as the
+  real one does (before, the eyes and mouth showed through it); and a head
+  look on a character without a helmet no longer stays in the game's item
+  cache (the hair could take the hat's shape, and the game's numbers could
+  count it).
+- **Help > Join the Discord**: opens the players' Discord server in your
+  browser. The invite is also in Help > About, in the bug report's steps,
+  and in the update messages (with an "Open the Discord" button: what's
+  new in each version is posted there).
+- **BUILD.sh from a folder with a space in its path** (thanks to NelsonMai,
+  #68): RecompLauncher installs into "Recomp Library"; on the Steam Deck
+  and any Linux that needs BUILD.sh's own build tools, they now go into
+  `~/.local/share/dqix-enhanced/build-tools` there, so the build no longer
+  stops with "Error 127".
 
-**New in v34-nightly1** (since stable v33)
+**New in v36-nightly12**
 
-- **An in-game menu** (first version): **Esc**, or the controller's
-  **Home / Guide** button, or **Select + Start** together. Every option of
-  the menu bar, in a list over the game, for a controller, keyboard or
-  mouse: up / down to choose, A or Enter to pick, B or Esc to go back. The
-  game waits while it is open. Exit and Fullscreen are in it (Game, View),
-  so Esc no longer quits or leaves fullscreen by itself. The menu bar is
-  still there on Windows; both are made from one list of options, so they
-  always match. Its button can be changed in Game > Controls.
-- **Messages and questions show inside the game** instead of in windows
-  of their own: About, the help texts, "Reset?", "Quit?", the update
-  offer, the bug report's questions. Left / right choose a button.
-- **The volume is changed right in the menu** (Game > Volume: left /
-  right).
-- **Nothing opens a window of its own any more**:
-  - **Controls**: every action with its keys and controller button in a
-    list; pick one, then press the new key or button.
-  - **Save file**: export and import choose a folder or a save in a list
-    inside the game (starting in Downloads, with Documents, Desktop and
-    the game's folder one step away).
-  - **Typing** (your name, a friend's code, a bug report's description):
-    type on the keyboard, or with a controller or the mouse use the
-    keyboard drawn on the screen (A a letter, B delete, X space,
-    Y capitals, Start done).
-  - **Playing with friends**: the code to give out, who has joined, and
-    Start / Copy the code / Cancel, inside the game.
+- **Character creation as a screen of its own** (Dynamic Widescreen): the
+  little touch screen in the corner is taken apart around your hero:
+  - the steps' numbers and the step's name in the top left, without the
+    parchment;
+  - the step's own choices (gender, body type, hairstyle, hair colour,
+    face, skin colour, eye colour) under them, bigger;
+  - the button hints along the bottom left;
+  - the name: the keyboard big in the middle, see-through, with the name
+    above it;
+  - "Begin your adventure with this character?": big in the middle, with
+    Yes / No, so you can look your hero over before you answer;
+  - after Yes: nothing of it, the hero's flight on its own.
+  Everything still works by touch (mouse) where it is shown.
+- The opening logos' sides cost less to draw (for slower graphics chips).
 
+**New in v36-nightly11**
 
-See ROADMAP.md for what's planned.
+- **The title screen big from its first frame**: right after the logos,
+  "Begin your adventure" showed small for a split second before growing.
+  The title's layout is now ready in the black between them.
 
-**How to install**: download *Source code (zip)* below, unzip it and
-double-click `Install Dragon Quest IX.bat`. Already playing? Use Help >
-Check for updates instead.
+**New in v36-nightly10**
+
+- **The companies' logos at the start, side by side** (Dynamic
+  Widescreen): the two screens the same size next to each other, like a
+  modern game's logos, and the rest of the window in the colour of the
+  screens' edges: white with the logos, fading in and out with them. Also
+  when they play again after the title screen.
+
+**New in v36-nightly9**
+
+- **No more flashes going from the main menu to character creation**:
+  the menu's art no longer stays over character creation while it fades
+  in, and character creation takes its own layout from its first frame
+  (before, the usual layout, then a stretched picture showed for a frame
+  or two each).
+- **The menu's art no longer shows up on other screens**: after naming
+  your character, the white fade could be taken for the night menu for a
+  moment (the bottom screen flashed). The art now needs both screens to
+  match, except right after the title screen or during the menu itself.
+
+**New in v36-nightly8**
+
+- **The main menu's stacked layout and art come straight after the title
+  screen**: no more few frames of the usual layout in between, and the
+  menu is recognised from the first frames of its fade in.
+
+**New in v36-nightly7**
+
+- **Character creation fills the window in Dynamic Widescreen**: the
+  blue background continues to the left of the screen, under the small
+  screen, instead of black (custom artwork: `backdrops/chargen.png`). It joins
+  the game's picture the same way as the main menu's art, and fades in
+  and out with it frame by frame.
+- **The main menu's art beside the bottom screen** now also follows the
+  fades exactly (the bottom screen's picture is drawn as 3D there, which
+  the game fades separately).
+
+**New in v36-nightly6**
+
+- **The art fades exactly with the menu**: measured frame by frame, the
+  art beside each screen is now as bright as that screen's own edge
+  throughout the fades in and out (before, the top half went darker than
+  the top screen while fading: the game's fade was counted twice).
+
+**New in v36-nightly5**
+
+- **No seam between the main menu and the art beside it**: the art was
+  reshaped so the tower, sky and clouds continue exactly where the
+  screens end; its colours run into each screen's own edge, row by row;
+  and right next to the screens it is drawn in DS-sized pixels like the
+  game's picture, becoming smooth further out. The screens themselves
+  stay sharp (nightly4's blur over their sides is gone).
+
+**New in v36-nightly4**
+
+- **Character creation and the other screens before an adventure keep the
+  usual Dynamic Widescreen layout**: only the main menu itself is stacked
+  with the art (nightly2 and 3 stacked everything from the title screen
+  until an adventure began).
+- **Pressing START on the title screen** no longer jumps to another layout
+  for a moment before the menu.
+
+**New in v36-nightly3**
+
+- **The main menu's art follows the time of day**: the menu's picture
+  changes each time the game comes back to it (day, sunset, night), and
+  the art beside it now has a version for each, with stars at night.
+- **The art fades exactly with the menu**, frame by frame, in and out,
+  instead of trailing behind it.
+- **The title screen after the menu waits too long** (the game shows its
+  opening again): the big title layout comes back as the first time,
+  instead of both screens stacked.
+
+**New in v36-nightly2**
+
+- **The main menu, stacked and framed by custom artwork in Dynamic Widescreen**:
+  after the title screen, the two screens sit stacked in the middle of the
+  window (as on the DS) and painted sky, clouds and the rest of the tower
+  fill the window beside them, continuing the menu's own picture. The art
+  fades with the game's own fades and only shows while the menu's picture
+  is there (creating your character, for example, has black sides as
+  before). The artwork is `backdrops/menu.png` in the game's folder.
+
+**New in v36-nightly1** (since stable v35.5)
+
+- **A bigger title screen in Dynamic Widescreen**: the title screen's
+  movie used to sit small in the window, with a mostly black bottom
+  screen taking the rest. Now the movie fills as much of the window as it
+  can, and of the bottom screen only "Begin your adventure" and START
+  show, right under it (clicking START works as before). Once you press
+  START, the usual layout is back. The other presets are unchanged.
