@@ -196,7 +196,8 @@ Every setting is in the **menu bar** at the top of the window, and
 forward, P pause, Ctrl+R reset, - / = volume, F5 Classic / Enhanced, F2
 layout, U single screen, F9 swap the screens, K / I / O the widescreen small
 screen's corner, size and opacity, F11 fullscreen (double-click outside the
-touch screen to leave it), F12 screenshot, F10 bug report. On a controller:
+touch screen to leave it), F12 screenshot (the window as you see it, in the
+`screenshots` folder), F10 bug report. On a controller:
 the triggers for single screen and swap, the stick clicks for the small
 screen's corner and opacity, Start+Select+L+R held to reset.
 

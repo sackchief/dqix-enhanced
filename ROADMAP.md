@@ -9,9 +9,10 @@ bottom with the version they arrived in.
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
 - [ ] **Steering the boat with the stick** in any direction, like walking.
-- [ ] **Screenshots (F12) as you see them**: the whole window as a PNG in a
-      `screenshots` folder, named by date and time (now: the DS's two
-      screens as BMPs, numbered from 0 again every launch).
+- [x] **Screenshots (F12) as you see them** (v37-nightly1): the whole
+      window at full size as a PNG in a `screenshots` folder, named by date
+      and time (was: the DS's two screens as BMPs, numbered from 0 again
+      every launch).
 - [ ] **Dynamic Widescreen polish**: the Zoom menu's smear (#16), a flicker
       after leaving the attribute points menu, the paler sky at the far
       sides in battles, and whatever play testing turns up.

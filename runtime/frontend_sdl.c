@@ -13,7 +13,7 @@
  *   F3 = window size 1x..4x       F4 = 3D resolution 1x..4x (Enhanced)  F5 = Classic / Enhanced
  *   F6 = DS Lite screen filter    F7 = DS Lite console around the screens   P = pause
  *   F8 = actual size (the screens as big as a real DS Lite's)
- *   F12 = screenshot (dqix-shot-N.bmp)
+ *   F12 = screenshot (screenshots/dqix-<date-time>.png: the window as shown)
  *   F10 = bug report (reports/<date-time>/: screenshot, inputs, saves, log)
  *   Esc = leave fullscreen, or quit (it asks first; confirm_quit in settings.ini)
  * On Windows every setting is also in the menu bar (menu_win32 below).
@@ -1223,29 +1223,43 @@ static void save_bmp_screens(const uint32_t scr[2][256 * 192], const char* path)
     SDL_FreeSurface(sf);
 }
 
+/* F12: the window as you see it, at full size, as a PNG in the screenshots
+ * folder, named by date and time (not the in-game menu, the mouse or the
+ * title bar). */
 static void save_screenshot(void) {
-    if (g_gl) {
-        static uint32_t scr[2][256 * 192];
-        static int n;
-        char path[64];
-        gl_read_screens(scr);
-        snprintf(path, sizeof path, "dqix-shot-%d.bmp", n++);
-        save_bmp_screens(scr, path);
-        fprintf(stderr, "screenshot: %s\n", path);
-        return;
+    int w = 0, h = 0;
+    uint8_t* rgb = NULL;
+    if (g_gl && g_win) {
+        SDL_GL_GetDrawableSize(g_win, &w, &h);
+        if (w <= 0 || h <= 0) return;
+        if (g_win2) SDL_GL_MakeCurrent(g_win, g_glctx);           /* (two windows: the main one) */
+        GlPresent v; canvas_layout(&v, w, h); v.again = 1;       /* drawn again (not shown), as in a bug report */
+        gl_present(&v);
+        rgb = gl_read_window(w, h);
+    } else if (g_ren) {
+        SDL_GetRendererOutputSize(g_ren, &w, &h);
+        if (w <= 0 || h <= 0) return;
+        rgb = malloc((size_t)w * h * 3);
+        if (rgb && SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_RGB24, rgb, w * 3) != 0) { free(rgb); rgb = NULL; }
     }
-    int w, h;
-    SDL_GetRendererOutputSize(g_ren, &w, &h);
-    SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
-    if (!sf) return;
-    if (SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch) == 0) {
-        static int n;
-        char path[64];
-        snprintf(path, sizeof path, "dqix-shot-%d.bmp", n++);
-        SDL_SaveBMP(sf, path);
-        fprintf(stderr, "screenshot: %s\n", path);
+    if (!rgb) return;
+#ifdef _WIN32
+    _mkdir("screenshots");
+#else
+    mkdir("screenshots", 0755);
+#endif
+    time_t now = time(NULL); struct tm* t = localtime(&now);
+    char base[64], path[96];
+    snprintf(base, sizeof base, "screenshots/dqix-%04d-%02d-%02d-%02d%02d%02d", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
+             t->tm_hour, t->tm_min, t->tm_sec);
+    snprintf(path, sizeof path, "%s.png", base);
+    for (int k = 2; k < 100; k++) {                              /* more than one in the same second */
+        FILE* f = fopen(path, "rb"); if (!f) break; fclose(f);
+        snprintf(path, sizeof path, "%s-%d.png", base, k);
     }
-    SDL_FreeSurface(sf);
+    if (stbi_write_png(path, w, h, 3, rgb, w * 3)) { fprintf(stderr, "screenshot: %s\n", path); notice("Screenshot saved: %s", path); }
+    else notice("The screenshot couldn't be saved (%s)", path);
+    free(rgb);
 }
 
 /* tests: DQIX_MEMFIND="frame,hex,hex...": at that frame, the main RAM / DTCM
