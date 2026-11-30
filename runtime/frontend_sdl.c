@@ -301,7 +301,8 @@ static int g_bd_w, g_bd_h;                                        /* its size (0
 static int g_bd_n = -1, g_bd_cur = -1;                            /* how many images (one per time of day); the one shown (-1: none) */
 static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each image's size */
 static int g_cg_cur = -1;                                         /* a screen of its own's art (chargen.png, equip.png), its slot when shown (-1: not) */
-static int g_cg_chargen;                                          /* the art shown is character creation's */
+static int g_cg_chargen;
+static int g_eq_panel, g_eq_lab_r, g_eq_val_l;                   /* Equip: the item's panel on the top screen; its numbers' names end, values start (equip_panel_update) */                                          /* the art shown is character creation's */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
 static int g_cgui;                                                /* character creation as its own screen (cgui_update): 0 off, 1 steps 1-7, 2 the name, 3 its question, 4 the hero's flight */
@@ -441,6 +442,24 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             if (second) { v->cw = 256; v->ch = 192; big[0] = big[1] = big[2] = big[3] = 0; small[0] = small[1] = 0; small[2] = 256; small[3] = 192; }
             else small[0] = small[1] = small[2] = small[3] = 0;
         }
+        if (g_gl && dyn && !topbig && g_big_plain && g_cg_cur >= 0 && g_eq_panel && !second && !g_peek && !pop && big[0] >= 40) {
+            /* Equip as its own screen (equip.png shown, the item's panel on the top screen: equip_panel_update):
+             * the panel cut into its parts down the left, beside the hero (the user's layout) */
+            small[0] = small[1] = small[2] = small[3] = 0;
+            float f = fminf(1.0f, big[0] / 85.3f);                /* (narrower than 16:9: all of it smaller) */
+            #define EQ_PIECE(sx, sy, sw, sh, dx, dy, k) do { if (v->npiece < GL_MAX_PIECES) {                 v->piece_mode[v->npiece] = 0; float* q_ = v->piece[v->npiece++];                 q_[4] = 0; q_[5] = (sx); q_[6] = (sy); q_[7] = (sw); q_[8] = (sh);                 q_[0] = (dx) * f; q_[1] = (dy) * f; q_[2] = (sw) * (k) * f; q_[3] = (sh) * (k) * f; q_[9] = 0; } } while (0)
+            EQ_PIECE(16, 8, 128, 16, 4, 3, 0.86f);                /* the icon and the name */
+            EQ_PIECE(178, 10, 71, 14, 4, 23, 0.86f);              /* Rarity */
+            EQ_PIECE(16, 28, 160, 71, 3, 43, 0.54f);              /* the description */
+            EQ_PIECE(184, 34, 57, 144, 3, 85, 0.71f);             /* Used by */
+            float sx = 45.5f;                                     /* the numbers: the names, then the values beside them */
+            if (g_eq_lab_r > 0 && g_eq_val_l > g_eq_lab_r) {
+                float lw = (float)(g_eq_lab_r + 4 - 16), vw = (float)(175 - (g_eq_val_l - 4));
+                EQ_PIECE(16, 103, lw, 74, sx, 85, 0.5f);
+                EQ_PIECE(g_eq_val_l - 4, 103, vw, 74, sx + lw * 0.5f, 85, 0.5f);
+            } else EQ_PIECE(16, 103, 160, 74, sx, 85, 0.5f);
+            #undef EQ_PIECE
+        } else
         if (g_gl && g_cgui && dyn && topbig && (g_cgui == 4 || (g_big_plain && g_cg_chargen)) && !second && !g_peek && !pop) {
             /* character creation as its own screen (cgui_update): pieces of the touch screen around the hero */
             small[0] = small[1] = small[2] = small[3] = 0;
@@ -1708,6 +1727,32 @@ static void chargen_load(void) {
         stbi_image_free(px);
     }
 }
+/* Equip: is the item's panel on the other screen (the parchment between its name and its
+ * description), and where do the names of its numbers end and their values start (white letters
+ * in the dark box, x 20-172: the widest gap between them) */
+static void equip_panel_update(int eng) {
+    g_eq_panel = 0;
+    if (g_cg_cur != BD_MENU + 1) return;
+    const uint32_t* px = g_engine_out[eng];
+    int tan = 0;
+    for (int y = 26; y < 28; y++) for (int x = 20; x < 170; x++) {
+        uint32_t c = px[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        tan += r > 150 && g > 100 && r > b + 40;
+    }
+    if (tan < 200) return;
+    g_eq_panel = 1;
+    unsigned char col[256] = { 0 };
+    for (int y = 105; y < 175; y++) for (int x = 20; x < 173; x++) {
+        uint32_t c = px[y * 256 + x];
+        if (((c >> 16) & 255) > 190 && ((c >> 8) & 255) > 190 && (c & 255) > 190) col[x] = 1;
+    }
+    int best = 0, a = -1, b = -1, last = -1;
+    for (int x = 20; x < 173; x++) if (col[x]) {
+        if (last >= 0 && x - last - 1 > best) { best = x - last - 1; a = last; b = x; }
+        last = x;
+    }
+    if (best >= 8) { g_eq_lab_r = a; g_eq_val_l = b; } else g_eq_lab_r = g_eq_val_l = 0;
+}
 static void chargen_update(int a_on_top) {
     int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single) && g_big_plain && !g_menu_on && !g_title_on;
     if (!on) { g_cg_cur = -1; g_cg_chargen = 0; return; }
@@ -1763,6 +1808,7 @@ static void chargen_update(int a_on_top) {
     g_cg_chargen = g_cg_cur == BD_MENU;
     {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
         if (lg && g_cg_cur != was) { was = g_cg_cur; fprintf(stderr, "screen art f%llu %d (off by %.2f, brightness %.2f)\n", (unsigned long long)g_frame, g_cg_cur, med, gain); } }
+    equip_panel_update(eng ? 0 : 1);
     g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_alpha = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain));
     g_bd_white2[0] = g_bd_white2[1] = g_bd_white = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off / 255.0));
 }

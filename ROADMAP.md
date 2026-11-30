@@ -163,6 +163,9 @@ the same room.
 
 ## Done
 
+- [x] **v36.2**: Equip as a screen of its own in Dynamic Widescreen: its
+      background beside it (`backdrops/equip.png`), the item's panel cut into
+      its parts down the left (name, rarity, description, Used by, numbers).
 - [x] **v36.1**: F12 screenshots of the whole window as you see it, at full
       size, as PNGs in a `screenshots` folder named by date and time (were
       the DS's two screens as BMPs, numbered from 0 at every launch); the
