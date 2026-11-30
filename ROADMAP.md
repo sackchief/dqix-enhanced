@@ -3,29 +3,8 @@
 What's planned for DQIX Enhanced, roughly in order. Done items move to the
 bottom with the version they arrived in.
 
-## Next: v36
+## Next: v37
 
-- [x] **The main menu stacked, with custom artwork beside it** (v36-nightly2):
-      `backdrops/menu.png`, shown while the menu's picture fits it;
-      nightly3: a version for each time of day (`menu-2.png` sunset,
-      `menu-3.png` night), fading frame by frame with the menu;
-      nightly7: character creation's (`chargen.png`); nightly9: no
-      flashes from the menu to character creation and after it.
-- [x] **A Cheats menu** (v36-nightly13; Duwang2, #40): party, battle, money
-      and item cheats, ported from the exe patch into the runtime (cheats.c,
-      hooks in wrap.txt). Not yet: editing stats by number, changing
-      vocation anywhere with the best gear, the spell and ability editor,
-      every buff at once (they need the game's own functions called from
-      the runtime, and the ROM's item table at build time).
-- [x] **Character creation as its own screen in Dynamic Widescreen**
-      (v36-nightly12): the touch screen cut into pieces around the hero
-      (sprites and panels, the parchment keyed out), the keyboard and the
-      last question big in the middle, nothing during the flight.
-- [x] **The opening logos side by side in Dynamic Widescreen**
-      (v36-nightly10): the window around them in the screens' own colour.
-- [x] **The title screen big in Dynamic Widescreen** (v36-nightly1): the
-      top screen as big as the window allows, of the bottom one only
-      "Begin your adventure" and START.
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
@@ -60,7 +39,7 @@ bottom with the version they arrived in.
 
 ## Then
 
-- [ ] **Direct connections between players** (v36): friends connect
+- [ ] **Direct connections between players** (v37): friends connect
       straight to each other where their networks allow (the MIT-licensed
       recomp-net approach, with credit), and the relay is only the fallback.
 - [ ] **A reported bug with coups de grâce** (what goes wrong isn't known
@@ -80,7 +59,7 @@ what's missing is everything around it.
 - [ ] **Installing on Linux**: rakmahefa's AppImage builder (v32) builds
       the game from your ROM; still to come: a desktop shortcut for the
       game and the updater without `.bat` files.
-- [ ] **Steam Deck** (the v36 headline; in v34: "should work through the
+- [ ] **Steam Deck** (the v37 headline; in v34: "should work through the
       Linux AppImage, testers wanted"):
       - building with no compiler on SteamOS: BUILD.sh falls back to the
         AppImage's own toolchain (so RecompLauncher works on the Deck too);
@@ -187,6 +166,14 @@ the same room.
 
 ## Done
 
+- [x] **v36**: a modern opening in Dynamic Widescreen (the logos side by
+      side on white, a big title screen, the main menu stacked with custom
+      artwork for each time of day, character creation as its own screen
+      with the keyboard and the last question big in the middle); a Cheats
+      menu (Duwang2, #40; not yet: editing stats by number, changing
+      vocation anywhere with the best gear, the spell and ability editor,
+      every buff at once); transmog fixes (NelsonMai, #58); Help > Join the
+      Discord; BUILD.sh in a folder with a space (NelsonMai, #68).
 - [x] **v35.5**: an update always compiles the new version: the build no longer
       trusts file dates (an update could keep the old program and still say v35.3).
 - [x] **v35.4**: SDL3.dll's own DLLs (libiconv-2.dll) ship with the game, so
