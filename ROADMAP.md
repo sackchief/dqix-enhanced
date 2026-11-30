@@ -5,7 +5,7 @@ bottom with the version they arrived in.
 
 ## Next: v36
 
-- [x] **The main menu stacked, with art beside it** (v36-nightly2):
+- [x] **The main menu stacked, with custom artwork beside it** (v36-nightly2):
       `backdrops/menu.png`, shown while the menu's picture fits it;
       nightly3: a version for each time of day (`menu-2.png` sunset,
       `menu-3.png` night), fading frame by frame with the menu;

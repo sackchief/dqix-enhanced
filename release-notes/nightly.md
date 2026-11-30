@@ -54,7 +54,7 @@ adventure; try this one in its own folder with a copy of your save.
 
 - **Character creation fills the window in Dynamic Widescreen**: the
   blue background continues to the left of the screen, under the small
-  screen, instead of black (new art: `backdrops/chargen.png`). It joins
+  screen, instead of black (custom artwork: `backdrops/chargen.png`). It joins
   the game's picture the same way as the main menu's art, and fades in
   and out with it frame by frame.
 - **The main menu's art beside the bottom screen** now also follows the
@@ -99,13 +99,13 @@ adventure; try this one in its own folder with a copy of your save.
 
 **New in v36-nightly2**
 
-- **The main menu, stacked and framed by new art in Dynamic Widescreen**:
+- **The main menu, stacked and framed by custom artwork in Dynamic Widescreen**:
   after the title screen, the two screens sit stacked in the middle of the
   window (as on the DS) and painted sky, clouds and the rest of the tower
   fill the window beside them, continuing the menu's own picture. The art
   fades with the game's own fades and only shows while the menu's picture
   is there (creating your character, for example, has black sides as
-  before). The art is `backdrops/menu.png` in the game's folder.
+  before). The artwork is `backdrops/menu.png` in the game's folder.
 
 **New in v36-nightly1** (since stable v35.5)
 
