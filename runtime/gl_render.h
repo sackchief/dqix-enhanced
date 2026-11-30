@@ -29,6 +29,14 @@ typedef struct {
     int win_w, win_h;
     float ox, oy, sc, cw, ch;
     float top[4], bot[4];                             /* screen rects on the canvas: x, y, w, h */
+    float bd[4];                                      /* a backdrop picture behind the screens (gl_set_backdrop): x, y, w, h on the canvas */
+    int bd_which;                                     /* ...which one */
+    float bd_alpha, bd_white;                         /* ...how much of it shows (0: none, black there); how white (fading to white) */
+    float bd_alpha2[2], bd_white2[2];                 /* ...beside the top screen, beside the bottom one: art * alpha2 + white2 */
+    float bd_scr[4];                                  /* ...the screen it continues (x, y, w, h on the canvas): its DS pixels' grid, the distance from it */
+    float bd_pix;                                     /* ...how far from the screens it is drawn in DS pixels like theirs (fading to smooth; 0: not) */
+    int fill_on;                                      /* around the screens: the colour of their outer edges (the left one's, the right one's) */
+    float bclip[2];                                   /* the bottom screen shown only between these canvas rows (bclip[1] 0: all of it) */
     float topx[2], botx[2];                           /* each screen in the composed picture: x offset, width (DS pixels) */
     int front;                                        /* screens overlapping: 1 = the bottom one in front */
     float alpha;                                      /* ...how solid the one in front is (0 or 1 = solid) */
@@ -43,6 +51,7 @@ typedef struct {
     int npiece;                                       /* parts of a screen drawn over the canvas (widescreen battle HUD) */
     float piece[24][10];                              /* ...each: x, y, w, h on the canvas; screen (0 top, 1 bottom); x, y, w, h on it;
                                                        * see-through: 0 solid, else how solid its fill is (its white lines and letters stay solid) */
+    int piece_mode[24];                               /* ...0 all of it; 1 its sprites only; 2 no parchment at its edges; 3 none (gl_set_piece_mask) */
     int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
     int overlay;                                      /* draw the in-game menu's layer on top (gl_set_overlay) */
 } GlPresent;
@@ -56,7 +65,10 @@ int gl_ui_unshift(int* x, int y);
 void gl_set_ui_hold(int on);                          /* a submenu: move nothing */
 int gl_ui_area(void);                                 /* 8x8 cells under the 2D windows that would move */                     /* a moved window's point back to where it really is (1: it was one) */
 void gl_hold(void);                                   /* keep this frame's picture (the map window during battles) */
+void gl_set_piece_mask(const uint8_t* m);           /* the bottom screen's pixels for pieces: 1 sprite, 2 parchment's colour (256x192) */
 void gl_set_skin(const uint8_t* rgba, int w, int h);
+#define GL_MAX_BACKDROPS 6
+void gl_set_backdrop(int i, const uint8_t* rgba, int w, int h);   /* the main menu's art beside the screens (backdrops/menu*.png) */
 void gl_present(const GlPresent* v);
 uint8_t* gl_read_window(int w, int h);
 int gl_wide_shown(int* side);                         /* widescreen: the screen composed wide (0 top, 1 bottom, -1 none) */

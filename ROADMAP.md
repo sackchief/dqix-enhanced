@@ -3,15 +3,12 @@
 What's planned for DQIX Enhanced, roughly in order. Done items move to the
 bottom with the version they arrived in.
 
-## Next: v36
+## Next: v36.x, then v37
 
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
 - [ ] **Steering the boat with the stick** in any direction, like walking.
-- [ ] **Screenshots (F12) as you see them**: the whole window as a PNG in a
-      `screenshots` folder, named by date and time (now: the DS's two
-      screens as BMPs, numbered from 0 again every launch).
 - [ ] **Dynamic Widescreen polish**: the Zoom menu's smear (#16), a flicker
       after leaving the attribute points menu, the paler sky at the far
       sides in battles, and whatever play testing turns up.
@@ -39,7 +36,7 @@ bottom with the version they arrived in.
 
 ## Then
 
-- [ ] **Direct connections between players** (v36): friends connect
+- [ ] **Direct connections between players** (v37): friends connect
       straight to each other where their networks allow (the MIT-licensed
       recomp-net approach, with credit), and the relay is only the fallback.
 - [ ] **A reported bug with coups de grâce** (what goes wrong isn't known
@@ -59,7 +56,7 @@ what's missing is everything around it.
 - [ ] **Installing on Linux**: rakmahefa's AppImage builder (v32) builds
       the game from your ROM; still to come: a desktop shortcut for the
       game and the updater without `.bat` files.
-- [ ] **Steam Deck** (the v36 headline; in v34: "should work through the
+- [ ] **Steam Deck** (the v37 headline; in v34: "should work through the
       Linux AppImage, testers wanted"):
       - building with no compiler on SteamOS: BUILD.sh falls back to the
         AppImage's own toolchain (so RecompLauncher works on the Deck too);
@@ -168,6 +165,23 @@ the same room.
 
 ## Done
 
+- [x] **v36.1**: F12 screenshots of the whole window as you see it, at full
+      size, as PNGs in a `screenshots` folder named by date and time (were
+      the DS's two screens as BMPs, numbered from 0 at every launch); the
+      update dialog's Discord line as a sentence, with a "Join the Discord"
+      button.
+- [x] **v36**: a modern opening in Dynamic Widescreen (the logos side by
+      side on white, a big title screen, the main menu stacked with custom
+      artwork for each time of day, character creation as its own screen
+      with the keyboard and the last question big in the middle); a Cheats
+      menu (Duwang2, #40; not yet: editing stats by number, changing
+      vocation anywhere with the best gear, the spell and ability editor,
+      every buff at once); transmog fixes (NelsonMai, #58); Help > Join the
+      Discord; BUILD.sh in a folder with a space (NelsonMai, #68).
+- [x] **v35.5**: an update always compiles the new version: the build no longer
+      trusts file dates (an update could keep the old program and still say v35.3).
+- [x] **v35.4**: SDL3.dll's own DLLs (libiconv-2.dll) ship with the game, so
+      RecompLauncher starts it on every Windows PC (Flardarmar, #66).
 - [x] **v35.3**: presets (and the one-time reset) undo a screen swap left on.
 - [x] **v35.2**: the DS Lite screen filter off by default (new installs,
       the widescreen presets, settings reset by v35.1); Classic Mode keeps it.
