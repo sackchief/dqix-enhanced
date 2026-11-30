@@ -456,6 +456,7 @@ static const char* FS_SCREEN =
     "uniform vec4 u_bdscr;                 // ...the screen it continues\n"
     "uniform float u_bdpix;                // ...how far from the screens it is drawn in DS pixels (fading to smooth)\n"
     "uniform vec2 u_skinscale;             // canvas units -> skin texture coordinates\n"
+    "uniform int u_fillon;                 // around the screens: the colour of their outer edges (left: the top screen's)\n"
     "\n"
     "const mat3 DSL = mat3(0.93, 0.025, 0.008,  0.14, 0.90, -0.03,  -0.07, 0.075, 1.022);\n"
     "const float DSL_LUM = 0.935;\n"
@@ -630,6 +631,17 @@ static const char* FS_SCREEN =
     "    return pow(clamp(screen(sp, in_bot ? 1 : 0), 0.0, 1.0), vec3(1.0 / 2.2));\n"
     "}\n"
     "\n"
+    "vec3 edgecol(int bottom, float ox) {            // a screen's outer edge (top and bottom rows, column ox), linear, as composed\n"
+    "    vec3 sum = vec3(0.0);\n"
+    "    float dx = bottom != 0 ? u_botx.x : u_topx.x, y0 = bottom != 0 ? 0.5 : 1.0;\n"
+    "    for (int i = 0; i < 40; i++) {\n"
+    "        vec2 q = i < 32 ? vec2((float(i & 15) + 0.5) * 16.0, i < 16 ? 0.5 : 191.5) : vec2(ox, (float(i - 32) + 0.5) * 24.0);\n"
+    "        vec3 c = textureLod(u_src, vec2((q.x + dx) / u_texw, y0 - q.y / 384.0), 0.0).rgb;\n"
+    "        sum += u_src_linear != 0 ? c : to_lin(c);\n"
+    "    }\n"
+    "    return sum / 40.0;\n"
+    "}\n"
+    "\n"
     "vec3 bdcol(vec2 p) {                              // the backdrop at canvas point p, as shown (with the game's fades)\n"
     "    vec2 uv = clamp((p - u_bdrect.xy) / u_bdrect.zw, 0.0, 1.0);\n"
     "    vec3 c = texture(u_bdtex, uv).rgb;\n"
@@ -657,6 +669,13 @@ static const char* FS_SCREEN =
     "        bool fb = both ? u_front != 0 : in_bot;      // the screen in front\n"
     "        outc = shade(fb, p);\n"
     "        if (both && u_alpha < 0.999) outc = mix(shade(!fb, p), outc, u_alpha);   // see-through: the other one behind it\n"
+    "    } else if (u_fillon != 0) {\n"
+    "        vec3 lin = mix(edgecol(0, 0.5), edgecol(1, 255.5), smoothstep(-24.0, 24.0, p.x - u_canvas.x * 0.5));\n"
+    "        if (u_lcd != 0) {                            // (as screen() shows a colour; without the LCD look the screens are the picture as it is)\n"
+    "            if (u_lcdcolor != 0) lin = clamp(DSL * lin * DSL_LUM, 0.0, 1.0);\n"
+    "            lin = lin * u_backlight; lin = lin * (1.0 - 0.002) + 0.002 * u_backlight;\n"
+    "        }\n"
+    "        outc = pow(clamp(lin, 0.0, 1.0), vec3(1.0 / 2.2));\n"
     "    } else if (u_bdalpha > 0.0 || u_bdwhite > 0.0) {\n"
     "        outc = bdcol(p);\n"
     "    } else if (u_shell != 0 && u_skinmode != 0) {\n"
@@ -2056,6 +2075,7 @@ void gl_present(const GlPresent* v) {
     }
     {   int bi = v->bd_which >= 0 && v->bd_which < GL_MAX_BACKDROPS ? v->bd_which : 0;
         int bd = bd_tex[bi] && (v->bd_alpha > 0 || v->bd_white > 0) && v->bd[2] > 0 && v->bd[3] > 0;
+        p_glUniform1i(p_glGetUniformLocation(P, "u_fillon"), v->fill_on);
         p_glUniform1i(p_glGetUniformLocation(P, "u_bdtex"), 2);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdalpha"), bd ? v->bd_alpha : 0.0f);
         p_glUniform1f(p_glGetUniformLocation(P, "u_bdwhite"), bd ? v->bd_white : 0.0f);

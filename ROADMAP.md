@@ -11,6 +11,8 @@ bottom with the version they arrived in.
       `menu-3.png` night), fading frame by frame with the menu;
       nightly7: character creation's (`chargen.png`); nightly9: no
       flashes from the menu to character creation and after it.
+- [x] **The opening logos side by side in Dynamic Widescreen**
+      (v36-nightly10): the window around them in the screens' own colour.
 - [x] **The title screen big in Dynamic Widescreen** (v36-nightly1): the
       top screen as big as the window allows, of the bottom one only
       "Begin your adventure" and START.

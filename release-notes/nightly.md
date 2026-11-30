@@ -1,6 +1,14 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly10**
+
+- **The companies' logos at the start, side by side** (Dynamic
+  Widescreen): the two screens the same size next to each other, like a
+  modern game's logos, and the rest of the window in the colour of the
+  screens' edges: white with the logos, fading in and out with them. Also
+  when they play again after the title screen.
+
 **New in v36-nightly9**
 
 - **No more flashes going from the main menu to character creation**:

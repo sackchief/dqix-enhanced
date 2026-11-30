@@ -301,6 +301,7 @@ static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each i
 static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
+static int g_logo_on;                                             /* the companies' logos at the start: side by side (logo_update) */
 static int g_menu_after;                                          /* frames left just after the main menu (movie_crop_update) */
 static int g_ui_plain;                                            /* dynamic widescreen: a menu screen of its own: the DS's picture as it is, 4:3 at the right */
 static int g_hud_right, g_hud_top;                                            /* the battle panels' right edge on the canvas (0: none) */
@@ -505,6 +506,12 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     } else if (shell) {
         v->cw = 560; v->ch = 630;
         v->top[0] = v->bot[0] = 152; v->top[1] = 78; v->bot[1] = 78 + 192 + 90;
+    } else if (g_gl && g_scene_stack && g_logo_on && !second) {
+        /* dynamic widescreen, the logos at the start: side by side, the window around them in their colour (logo_update) */
+        v->cw = 512; v->ch = 192;
+        if (ww > 0 && wh > 0 && (float)wh / (float)ww * 512.0f > 192.0f) v->ch = (float)wh / (float)ww * 512.0f;   /* (the canvas the window's shape) */
+        v->top[0] = 0; v->bot[0] = 256; v->top[1] = v->bot[1] = floorf((v->ch - 192) / 2);
+        v->fill_on = 1;
     } else if (g_gl && g_scene_stack && g_title_on) {
         /* dynamic widescreen, the title screen: the top screen as big as the window
          * allows, of the bottom one only "Begin your adventure" and START (movie_crop_update) */
@@ -1699,6 +1706,21 @@ static void chargen_update(int a_on_top) {
  * row seen with something in the last 150 frames (so it doesn't jump about); once the bottom screen
  * has more (the adventure log after START), the usual layout is back.
  * Starts after 20 frames like that, ends at once; the band grows over a few frames. */
+/* Dynamic widescreen, the companies' logos at the start (and again when the title
+ * screen starts over): the two screens side by side, the same size, like a modern
+ * game's logos; the window around them in the colour of each screen's edge (white
+ * with the logos, following the fades; gl_render.c, edgecol). While the game's logo
+ * overlay (20) is in, before the title's (16). */
+static void logo_update(int a_on_top) {
+    (void)a_on_top;
+    extern uint64_t overlays_loaded_mask(void);
+    uint64_t m = overlays_loaded_mask();
+    int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+             && (m >> 20 & 1) && !(m >> 16 & 1) && !g_title_on && !g_menu_on;
+    {   static int lg = -1; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
+        if (lg && on != g_logo_on) fprintf(stderr, "logos f%llu %d\n", (unsigned long long)g_frame, on); }
+    g_logo_on = on;
+}
 static void movie_crop_update(int a_on_top) {
     static int lo = 192, hi = -1, frames; static uint64_t movie_at = (uint64_t)-1, seen[192]; static char map_at[32];
     if (g_scene_movie_frame != movie_at) { movie_at = g_scene_movie_frame; snprintf(map_at, sizeof map_at, "%s", g_scene_map); }
@@ -1873,7 +1895,7 @@ static void present_gl_state(void) {
         if (lg && w != lw) { lw = w; fprintf(stderr, "wide f%llu shown %d\n", (unsigned long long)g_frame, w); } }
     {   int r = g_wide && !g_classic ? scene_rule() : 0;
         g_gl_bars = r == 'b';
-        g_scene_stack = r == 's' || g_title_on || g_menu_on;      /* (the title screen: stacked, cropped; the main menu: stacked; movie_crop_update) */
+        g_scene_stack = r == 's' || g_title_on || g_menu_on || g_logo_on;      /* (the title screen: stacked, cropped; the main menu: stacked; movie_crop_update) */
     }
     g_wide_side = g_classic ? 0 : wide_side_target();            /* the next 3D frames (only the picture changes) */
     {   static long long off_from = -2;                           /* DQIX_WIDE_OFF_FROM=frame: the DS's width from then (tests) */
@@ -1931,6 +1953,7 @@ static void present_gl(void) {
     hud_update((pow >> 15) & 1);
     movie_crop_update((pow >> 15) & 1);
     chargen_update((pow >> 15) & 1);
+    logo_update((pow >> 15) & 1);
     gl_dump_hook();
     test_hooks();
     {   /* widescreen: the small screen see-through (O), but solid while the mouse is on it */
