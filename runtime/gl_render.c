@@ -415,8 +415,23 @@ static const char* FS_FF =
 static const char* FS_PIECE =
     "#version 330 core\n"
     "in vec2 v_uv; out vec4 o_color; uniform sampler2D u_src; uniform float u_see;\n"
+    "uniform vec4 u_uv, u_ds;                // the piece in the composed picture; ...in the screen's DS pixels\n"
+    "uniform int u_mode;                     // 0: all of it; 1: its sprites only; 2: no parchment at its edges; 3: none of it (gl_set_piece_mask)\n"
+    "uniform sampler2D u_mask;               // the bottom screen: 1 sprite, 2 parchment's colour\n"
     "void main() { vec3 c = texture(u_src, v_uv).rgb;\n"
     "  float a = 1.0; if (u_see > 0.0) a = mix(u_see, 1.0, smoothstep(0.80, 0.92, min(c.r, min(c.g, c.b))));\n"
+    "  if (u_mode != 0) {\n"
+    "    vec2 t = (v_uv - u_uv.xy) / u_uv.zw;\n"
+    "    vec2 ds = vec2(u_ds.x + t.x * u_ds.z, u_ds.y + u_ds.w - t.y * u_ds.w);\n"
+    "    ivec2 q = clamp(ivec2(floor(ds)), ivec2(0), ivec2(255, 191));\n"
+    "    int m = int(texelFetch(u_mask, q, 0).r * 255.0 + 0.5);\n"
+    "    if (u_mode == 1 && (m & 1) == 0) a = 0.0;\n"
+    "    if (u_mode == 3 && m == 2) a = 0.0;                // the parchment's colour, all of it (but sprites)\n"
+    "    if (u_mode == 2 && (m & 2) != 0) {\n"
+    "      vec2 e = min(ds - u_ds.xy, u_ds.xy + u_ds.zw - ds);\n"
+    "      if (min(e.x, e.y) < 4.0 || (m & 4) != 0) a = 0.0;   // (the rounded corners, the shadow; rows of it between buttons)\n"
+    "    }\n"
+    "  }\n"
     "  o_color = vec4(c, a); }\n";
 
 static const char* FS_COPY =
@@ -634,12 +649,12 @@ static const char* FS_SCREEN =
     "vec3 edgecol(int bottom, float ox) {            // a screen's outer edge (top and bottom rows, column ox), linear, as composed\n"
     "    vec3 sum = vec3(0.0);\n"
     "    float dx = bottom != 0 ? u_botx.x : u_topx.x, y0 = bottom != 0 ? 0.5 : 1.0;\n"
-    "    for (int i = 0; i < 40; i++) {\n"
-    "        vec2 q = i < 32 ? vec2((float(i & 15) + 0.5) * 16.0, i < 16 ? 0.5 : 191.5) : vec2(ox, (float(i - 32) + 0.5) * 24.0);\n"
+    "    for (int i = 0; i < 20; i++) {                // (few: drawn for every pixel around the screens)\n"
+    "        vec2 q = i < 16 ? vec2((float(i & 7) + 0.5) * 32.0, i < 8 ? 0.5 : 191.5) : vec2(ox, (float(i - 16) + 0.5) * 48.0);\n"
     "        vec3 c = textureLod(u_src, vec2((q.x + dx) / u_texw, y0 - q.y / 384.0), 0.0).rgb;\n"
     "        sum += u_src_linear != 0 ? c : to_lin(c);\n"
     "    }\n"
-    "    return sum / 40.0;\n"
+    "    return sum / 20.0;\n"
     "}\n"
     "\n"
     "vec3 bdcol(vec2 p) {                              // the backdrop at canvas point p, as shown (with the game's fades)\n"
@@ -1977,6 +1992,19 @@ void gl_hold(void) {
 
 /* Widescreen battle HUD: parts of a screen (the party's panels, the commands)
  * drawn over the picture just shown, each where the layout puts it. */
+static GLuint piece_mask_tex;
+void gl_set_piece_mask(const uint8_t* m) {                        /* 256x192, one byte a pixel */
+    if (!piece_mask_tex) {
+        p_glGenTextures(1, &piece_mask_tex);
+        p_glBindTexture(GL_TEXTURE_2D, piece_mask_tex);
+        p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        p_glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 192, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+    }
+    p_glBindTexture(GL_TEXTURE_2D, piece_mask_tex);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 192, GL_RED, GL_UNSIGNED_BYTE, m);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+}
 static void draw_pieces(const GlPresent* v, GLuint src) {
     float W = (float)(256 + 2 * g_wside);
     GLuint prog_copy = prog_piece;                                /* (see-through pieces) */
@@ -1989,6 +2017,10 @@ static void draw_pieces(const GlPresent* v, GLuint src) {
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     p_glUniform1i(p_glGetUniformLocation(prog_copy, "u_src"), 0);
     GLint loc_rect = p_glGetUniformLocation(prog_copy, "u_rect"), loc_uv = p_glGetUniformLocation(prog_copy, "u_uv");
+    GLint loc_mode = p_glGetUniformLocation(prog_copy, "u_mode"), loc_ds = p_glGetUniformLocation(prog_copy, "u_ds");
+    p_glUniform1i(p_glGetUniformLocation(prog_copy, "u_mask"), 3);
+    p_glActiveTexture(GL_TEXTURE3); p_glBindTexture(GL_TEXTURE_2D, piece_mask_tex); p_glBindSampler(3, 0);
+    p_glActiveTexture(GL_TEXTURE0);
     p_glBindVertexArray(vao_quad);
     for (int i = 0; i < v->npiece && i < GL_MAX_PIECES; i++) {
         const float* q = v->piece[i];
@@ -2001,6 +2033,8 @@ static void draw_pieces(const GlPresent* v, GLuint src) {
         float vtop = q[4] < 0.5f ? 1.0f : 0.5f;
         p_glUniform4f(loc_uv, ((float)g_wside + q[5]) / W, vtop - (q[6] + q[8]) / 384.0f, q[7] / W, q[8] / 384.0f);
         p_glUniform1f(loc_see, q[9]);
+        p_glUniform1i(loc_mode, piece_mask_tex ? v->piece_mode[i] : 0);
+        p_glUniform4f(loc_ds, q[5], q[6], q[7], q[8]);
         p_glDrawArrays(GL_TRIANGLES, 0, 6);
     }
     p_glDisable(GL_BLEND);

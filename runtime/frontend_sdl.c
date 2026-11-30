@@ -301,6 +301,8 @@ static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each i
 static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
+static int g_cgui;                                                /* character creation as its own screen (cgui_update): 0 off, 1 steps 1-7, 2 the name, 3 its question, 4 the hero's flight */
+static int g_cgui_box[4];                                         /* ...the step's own panel on the bottom screen: x, y, w, h */
 static uint64_t g_logo_end = (uint64_t)-1;                        /* when the logos last ended (the title next: movie_crop_update) */
 static int g_logo_on;                                             /* the companies' logos at the start: side by side (logo_update) */
 static int g_menu_after;                                          /* frames left just after the main menu (movie_crop_update) */
@@ -436,6 +438,34 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             if (second) { v->cw = 256; v->ch = 192; big[0] = big[1] = big[2] = big[3] = 0; small[0] = small[1] = 0; small[2] = 256; small[3] = 192; }
             else small[0] = small[1] = small[2] = small[3] = 0;
         }
+        if (g_gl && g_cgui && dyn && topbig && (g_cgui == 4 || (g_big_plain && g_cg_cur >= 0)) && !second && !g_peek && !pop) {
+            /* character creation as its own screen (cgui_update): pieces of the touch screen around the hero */
+            small[0] = small[1] = small[2] = small[3] = 0;
+            #define CG_PIECE(sx, sy, sw, sh, dx, dy, k, see, mode) do { if (v->npiece < GL_MAX_PIECES) {                 v->piece_mode[v->npiece] = (mode); float* q_ = v->piece[v->npiece++];                 q_[4] = 1; q_[5] = (sx); q_[6] = (sy); q_[7] = (sw); q_[8] = (sh);                 q_[0] = (dx); q_[1] = (dy); q_[2] = (sw) * (k); q_[3] = (sh) * (k); q_[9] = (see); } } while (0)
+            float cx = v->cw / 2;                                 /* the middle of the window */
+            if (g_cgui != 4) {                                    /* the steps' numbers, the step's name: the top left */
+                CG_PIECE(118, 7, 132, 18, 4, 3, 0.6f, 0, 3);
+                CG_PIECE(12, 7, 86, 18, 4, 17, 0.9f, 0, 3);
+            }
+            if (g_cgui == 1 || g_cgui == 2) {                     /* the hints along the bottom left (closer together) */
+                CG_PIECE(12, 165, 58, 17, 4, 176, 0.7f, 0, 1);
+                CG_PIECE(139, 165, 50, 17, 47, 176, 0.7f, 0, 1);
+                CG_PIECE(197, 165, 38, 17, 86, 176, 0.7f, 0, 1);
+            }
+            if (g_cgui == 1 && g_cgui_box[2] > 0) {               /* the step's panel under them, as wide as the left side allows */
+                float w = (float)g_cgui_box[2], h = (float)g_cgui_box[3], k = fminf(1.0f, fminf(112.0f / w, 118.0f / h));
+                CG_PIECE(g_cgui_box[0], g_cgui_box[1], w, h, 4, 50, k, 0, 2);
+            }
+            if (g_cgui == 2) {                                    /* the name, the keyboard: big in the middle, see-through */
+                CG_PIECE(78, 31, 100, 20, cx - 50 * 0.9f, 46, 0.9f, 0, 2);
+                CG_PIECE(10, 50, 236, 108, cx - 118 * 0.9f, 66, 0.9f, 0.72f, 2);
+            }
+            if (g_cgui == 3) {                                    /* the question: big in the middle, its yes / no over it */
+                CG_PIECE(1, 115, 254, 76, cx - 127 * 0.82f, 128, 0.82f, 0.85f, 2);
+                CG_PIECE(205, 70, 50, 47, cx + 127 * 0.82f - 50 * 0.82f, 128 - 47 * 0.82f - 2, 0.82f, 0.85f, 2);
+            }
+            #undef CG_PIECE
+        } else
         if (which == 0 && (g_hud_n > 0 || g_hud_win[2]) && !g_peek && !(g_small_hide && !pop)) {
             /* Battle HUD: the commands screen cut into its panels, over the 3D,
              * stacked in the bottom left at half size: the one whose turn it
@@ -1712,6 +1742,76 @@ static void chargen_update(int a_on_top) {
  * game's logos; the window around them in the colour of each screen's edge (white
  * with the logos, following the fades; gl_render.c, edgecol). While the game's logo
  * overlay (20) is in, before the title's (16). */
+/* Dynamic widescreen, character creation: its touch screen taken apart into a
+ * screen of its own around the hero (canvas_layout_for): the steps' numbers and
+ * name in the top left, the step's own panel under them, the buttons' hints at
+ * the bottom; the name's keyboard big in the middle, see-through; the question
+ * at the end big in the middle; and nothing of it while the hero flies off.
+ * Told from the touch screen itself: the steps' numbers (sprites) across its
+ * top right, which one is gold; the question's box (BG1) across its bottom; the
+ * flight: after the question, the top screen with nothing but its 3D. The step's
+ * panel: what isn't the parchment's colour between the top row and the hints. */
+static int cg_parch(uint32_t c) {                                 /* the parchment's colours (its browns and golds, its shadows) */
+    int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255);
+    return r - b > 40 && g - b > 25 && r > 60;
+}
+static void cgui_update(int a_on_top) {
+    extern uint8_t g_eng_layer[2][256 * 192], g_comp_layer[256 * 192];
+    static int asked;                                             /* frames since the question closed (0: not asked) */
+    static int bare;
+    int was = g_cgui;
+    g_cgui = 0;
+    int be = a_on_top ? 1 : 0;                                    /* the bottom screen's engine */
+    const uint32_t* px = g_engine_out[be]; const uint8_t* L = g_eng_layer[be];
+    int n2d = 0;                                                  /* the top screen (engine A, with the 3D): anything 2D on it */
+    for (int i = 0; i < 256 * 192; i += 7) n2d += g_comp_layer[i] < 6;
+    int ok = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single)
+             && g_big_top && !g_menu_on && !g_title_on && !g_logo_on && a_on_top;
+    if (!ok) { asked = bare = 0; return; }
+    int strip = 0, title = 0;                                     /* its top row: the steps' numbers, the step's name (not the parchment) */
+    for (int y = 9; y < 24; y++) {
+        for (int x = 120; x < 248; x++) strip += !cg_parch(px[y * 256 + x]);
+        for (int x = 14; x < 96; x++) title += !cg_parch(px[y * 256 + x]);
+    }
+    int ui = strip > 900 && title > 900;                          /* (about 1100 and 1200) */
+    uint16_t mb; memcpy(&mb, &g_io[(be ? 0x1000 : 0) + 0x6C], 2);
+    if (was == 4 && (n2d == 0 || ui || ((mb >> 14) && (mb & 31)))) { g_cgui = 4; return; }   /* the flight: until the next scene's 2D (through the fade) */
+    if (g_cg_cur < 0 || !g_big_plain) { asked = bare = 0; return; }
+    int q = 0;                                                    /* the question's box (BG1) along the bottom */
+    for (int y = 120; y < 188; y += 2) for (int x = 6; x < 250; x += 4) q += L[y * 256 + x] == 1;
+    if (q > 34 * 61 * 7 / 10) { g_cgui = 3; asked = 1; bare = 0; }
+    else if (!ui) { asked = bare = 0; return; }
+    else {
+        if (asked) {                                              /* answered: yes, if the top screen empties (no: it keeps its list) */
+            if (n2d == 0) { if (++bare >= 3) { g_cgui = 4; asked = 0; return; } }
+            else bare = 0;
+            if (++asked > 120) asked = 0;
+        }
+        int kb = 0;                                               /* the name's keyboard: dark down to its bottom row (the steps' panels end higher) */
+        for (int y = 130; y < 150; y += 2) for (int x = 20; x < 236; x += 4) kb += !cg_parch(px[y * 256 + x]);
+        g_cgui = kb > 10 * 54 * 7 / 10 ? 2 : 1;
+    }
+    if (g_cgui == 1) {                                            /* the step's panel: between the top row and the hints (inside the parchment's torn edge) */
+        int x0 = 256, y0 = 192, x1 = -1, y1 = -1;
+        for (int y = 27; y < 164; y++) {
+            int n = 0, a = 256, b = -1;
+            for (int x = 12; x < 245; x++) if (!cg_parch(px[y * 256 + x]) || L[y * 256 + x] == 4) { n++; if (x < a) a = x; b = x; }
+            if (n >= 3) { if (a < x0) x0 = a; if (b > x1) x1 = b; if (y < y0) y0 = y; y1 = y; }
+        }
+        if (x1 >= x0) { g_cgui_box[0] = x0; g_cgui_box[1] = y0; g_cgui_box[2] = x1 - x0 + 1; g_cgui_box[3] = y1 - y0 + 1; }
+        else g_cgui_box[2] = 0;
+    }
+    {   static uint8_t m[256 * 192];                              /* the mask for the pieces' see-through parts (gl_render.c) */
+        for (int i = 0; i < 256 * 192; i++) m[i] = (uint8_t)((L[i] == 4) | (cg_parch(px[i]) ? 2 : 0));
+        if (g_cgui == 1 && g_cgui_box[2] > 0)                     /* the panel's rows that are parchment across it (between its buttons): 4 */
+            for (int y = g_cgui_box[1]; y < g_cgui_box[1] + g_cgui_box[3]; y++) {
+                int n = 0, x0 = g_cgui_box[0], x1 = x0 + g_cgui_box[2];
+                for (int x = x0; x < x1; x++) n += (m[y * 256 + x] & 2) != 0;
+                if (n * 10 >= (x1 - x0) * 7) for (int x = x0; x < x1; x++) if (m[y * 256 + x] & 2) m[y * 256 + x] |= 4;
+            }
+        gl_set_piece_mask(m);
+    }
+}
 static void logo_update(int a_on_top) {
     (void)a_on_top;
     extern uint64_t overlays_loaded_mask(void);
@@ -1965,6 +2065,7 @@ static void present_gl(void) {
     movie_crop_update((pow >> 15) & 1);
     chargen_update((pow >> 15) & 1);
     logo_update((pow >> 15) & 1);
+    cgui_update((pow >> 15) & 1);
     gl_dump_hook();
     test_hooks();
     {   /* widescreen: the small screen see-through (O), but solid while the mouse is on it */

@@ -1,6 +1,23 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly12**
+
+- **Character creation as a screen of its own** (Dynamic Widescreen): the
+  little touch screen in the corner is taken apart around your hero:
+  - the steps' numbers and the step's name in the top left, without the
+    parchment;
+  - the step's own choices (gender, body type, hairstyle, hair colour,
+    face, skin colour, eye colour) under them, bigger;
+  - the button hints along the bottom left;
+  - the name: the keyboard big in the middle, see-through, with the name
+    above it;
+  - "Begin your adventure with this character?": big in the middle, with
+    Yes / No, so you can look your hero over before you answer;
+  - after Yes: nothing of it, the hero's flight on its own.
+  Everything still works by touch (mouse) where it is shown.
+- The opening logos' sides cost less to draw (for slower graphics chips).
+
 **New in v36-nightly11**
 
 - **The title screen big from its first frame**: right after the logos,
