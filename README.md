@@ -113,6 +113,10 @@ together; every part can still be changed on its own)
 - **Transmog** (Mods menu): a character looks as if they wore other
   equipment, chosen in `transmog.ini`, while what they really wear and every
   number stay the same (see [docs/MODS.md](docs/MODS.md)).
+- **Cheats** (Cheats menu, the USA version): infinite HP and MP in battles,
+  every stat at 999, first strikes, critical hits, full combos, tension,
+  coup de grâce, lasting buffs, monsters that can't flee, metal battles,
+  max gold and mini medals, 99 of every item (by Duwang2).
 - Coming: a free camera (see the roadmap).
 
 **Multiplayer, from anywhere**

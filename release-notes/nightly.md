@@ -1,6 +1,28 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36-nightly13**
+
+- **A Cheats menu** (the USA version; thanks to Duwang2, #40):
+  - Party: infinite HP and MP in battles, a full heal in a battle, and
+    every stat kept at 999.
+  - Battle: who strikes first, coup de grâce always ready, tension always
+    at 100, critical hits every time, the full combo bonus on every attack,
+    buffs and debuffs that last the whole battle, monsters that can't run
+    away, platinum king jewels or gem slimes in every monster battle (boss
+    battles stay as they are), and the enemies' HP and MP in the window's
+    title bar.
+  - Money and items: max gold, gold in the bank and mini medals, and 99 of
+    every item you already have.
+  Your choices are kept in `cheats.ini`. Cheats are off while playing
+  together. Cheats change your adventure, so try them on a copy of your
+  save.
+- **BUILD.sh from a folder with a space in its path** (thanks to NelsonMai,
+  #68): RecompLauncher installs into "Recomp Library"; on the Steam Deck
+  and any Linux that needs BUILD.sh's own build tools, they now go into
+  `~/.local/share/dqix-enhanced/build-tools` there, so the build no longer
+  stops with "Error 127".
+
 **New in v36-nightly12**
 
 - **Character creation as a screen of its own** (Dynamic Widescreen): the

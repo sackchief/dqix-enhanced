@@ -11,6 +11,12 @@ bottom with the version they arrived in.
       `menu-3.png` night), fading frame by frame with the menu;
       nightly7: character creation's (`chargen.png`); nightly9: no
       flashes from the menu to character creation and after it.
+- [x] **A Cheats menu** (v36-nightly13; Duwang2, #40): party, battle, money
+      and item cheats, ported from the exe patch into the runtime (cheats.c,
+      hooks in wrap.txt). Not yet: editing stats by number, changing
+      vocation anywhere with the best gear, the spell and ability editor,
+      every buff at once (they need the game's own functions called from
+      the runtime, and the ROM's item table at build time).
 - [x] **Character creation as its own screen in Dynamic Widescreen**
       (v36-nightly12): the touch screen cut into pieces around the hero
       (sprites and panels, the parchment keyed out), the keyboard and the

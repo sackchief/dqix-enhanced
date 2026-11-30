@@ -4,6 +4,7 @@
  * the in-game menu has every setting). */
 #pragma once
 #include "SDL.h"
+#include "cheats.h"                  /* the Cheats menu's items (MI_CH_*) */
 #include <stddef.h>
 
 enum {
@@ -35,6 +36,7 @@ enum {
      * matches the settings is ticked */
     MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
     MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
+    /* the Cheats menu: 400.. (cheats.h) */
 };
 
 /* Every option, once (menu_items.c): the menu bar and the in-game menu are

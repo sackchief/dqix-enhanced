@@ -37,6 +37,7 @@
 #include "discord.h"
 #include "music.h"
 #include "transmog.h"
+#include "cheats.h"
 #include "text_hd.h"
 #include "menu.h"
 #include "version.h"
@@ -1083,6 +1084,7 @@ void frontend_init(int argc, char** argv) {
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
     /* real pixels on high-DPI Windows setups (not stretched by the system), so
@@ -2208,6 +2210,7 @@ static void menu_sync(void) {
     for (int i = MI_TEXPACK; i <= MI_TEXFOLDER; i++) menu_enable(i, g_gl != 0);
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
+    for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
     for (int i = 0; i < 3; i++) { menu_check(MI_OUTLINE0 + i, g_gl_outline == (i == 0 ? 1 : i == 1 ? 2 : 0)); menu_enable(MI_OUTLINE0 + i, g_gl && !g_classic); }
@@ -3147,6 +3150,25 @@ static void preset_apply(int id) {
 }
 static void do_action(int id) {
     int relayout = 0;
+    {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
+        if (cheats_action(id, &cmsg)) {
+            if (id == MI_CH_HELP && cheats_available())
+                info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
+                    "Cheats for the USA version of the game, kept in cheats.ini next to it. They're off while playing together.\n\n"
+                    "Party: infinite HP and MP and a full heal (in battles: outside them the game keeps HP its own way), and every stat kept at 999.\n\n"
+                    "Battle: who strikes first, coup de gr\xc3\xa2" "ce always ready, tension always at 100, critical hits and spells every time, "
+                    "the full combo bonus on every attack, buffs and debuffs that last the whole battle, monsters that can't run away, "
+                    "platinum king jewels or gem slimes in every monster battle (boss battles stay as they are), and the enemies' HP and MP "
+                    "shown in the window's title bar.\n\n"
+                    "Money and items: max gold, gold in the bank and mini medals, and 99 of every item you already have.\n\n"
+                    "Cheats change your adventure: save on a copy of your save file if you'd like to keep the original as it is "
+                    "(Game > Save file > Export).\n\n"
+                    "From Duwang2's Cheats menu.", g_win);
+            else if (cmsg) notice("%s", cmsg);
+            menu_sync();                                         /* its ticks */
+            return;
+        }
+    }
     switch (id) {
     case MI_PAUSE: g_paused = !g_paused; break;
     case MI_TURBO: g_turbo = !g_turbo; notice(g_turbo ? "Fast forward on (Tab)" : "Fast forward off"); break;
@@ -3743,8 +3765,11 @@ void frontend_frame(void) {
         static int was = -1; int want = g_mus_pack && !session_running();
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }
         transmog_block(session_running());                     /* transmog: the same (it changes what the game loads) */
+        cheats_block(session_running());                       /* cheats: the same (they change the game's memory) */
         char nm[64]; if (music_now(nm, sizeof nm) && g_mus_names && g_win) notice("Music: %s", nm);   /* Mods > Show each song's name */
         music_export_poll();
+        const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
+        if (cm && g_win) notice("%s", cm);
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
