@@ -1,6 +1,39 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36.3-nightly1** (since stable v36.2): chat and open rooms, for
+testing before v36.3.
+
+- **Chat while playing together**: a chat box at the bottom left, in the
+  lobby and in the game, with everyone's names in their own colours.
+  - Click the line at the bottom to type: the keyboard types into the chat
+    instead of the game, Enter sends, Esc stops. Ctrl+V pastes.
+  - *Quick* sends a short message ("Ready!", "Wait for me!", "Thanks!",
+    "Heading to a grotto"...).
+  - The arrow at the top folds it into a small tab, which shows how many
+    messages are new and glows until you open it again.
+  - Click someone's name to mute them (click again to hear them).
+  - With a controller: *Wireless > Play with friends far away > Chat:
+    write a message* (with the on-screen keyboard), *a quick message*, or
+    *fold away / show*.
+  - Messages are never saved, and never in bug reports or screenshots.
+- **Open rooms: play with anyone**: when you host, choose *Open to anyone*
+  and write a short note ("grotto farming", "story, chapter 5", "new
+  players welcome"). Your room is listed in *Wireless > Play with friends
+  far away > Browse open rooms* until the session starts, for everyone on
+  the same version.
+  - In open rooms the chat hides rude words, and the host can remove a
+    player (*Remove a player*).
+  - Your save is copied to the `backups` folder before you play with
+    people you don't know.
+  - Hosting for friends works as before, with a code.
+- **The lobby's window now closes when the session starts** (it could stay
+  over the game, on friends' screens especially).
+
+**To test it together**, everyone needs v36.3-nightly1 (open rooms only
+list rooms on your own version). Please send F10 bug reports from each
+player if something goes wrong.
+
 **New in v36-nightly13**
 
 - **A Cheats menu** (the USA version; thanks to Duwang2, #40):
