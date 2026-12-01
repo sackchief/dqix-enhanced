@@ -174,7 +174,9 @@ the same room.
       names, click to type, Quick messages, mute, folds into a tab with a
       new-message count; nothing saved); open rooms (host for anyone with a
       note, Browse open rooms, the word filter, remove a player, the save
-      backed up first); the lobby's window closes when the session starts.
+      backed up first); the lobby's window closes when the session starts;
+      the main menu's artwork with a save; Equip's layout only on Equip;
+      controllers in lists and typing; paste (#61); experience x2-x8 (#70).
 - [x] **v36.2**: Equip as a screen of its own in Dynamic Widescreen: its
       background beside it (`backdrops/equip.png`), the item's panel cut into
       its parts down the left (name, rarity, description, Used by, numbers);
