@@ -307,7 +307,7 @@ static int g_bd_n = -1, g_bd_cur = -1;                            /* how many im
 static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each image's size */
 static int g_cg_cur = -1;                                         /* a screen of its own's art (chargen.png, equip.png), its slot when shown (-1: not) */
 static int g_cg_chargen;                                          /* the art shown is character creation's */
-static int g_eq_panel, g_eq_slot = -1;                           /* Equip: the item's panel on the top screen (equip_panel_update); equip.png's slot */
+static int g_eq_panel, g_eq_screen, g_eq_slot = -1;                           /* Equip: the item's panel on the top screen (equip_panel_update); equip.png's slot */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
 static int g_cgui;                                                /* character creation as its own screen (cgui_update): 0 off, 1 steps 1-7, 2 the name, 3 its question, 4 the hero's flight */
@@ -447,7 +447,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             if (second) { v->cw = 256; v->ch = 192; big[0] = big[1] = big[2] = big[3] = 0; small[0] = small[1] = 0; small[2] = 256; small[3] = 192; }
             else small[0] = small[1] = small[2] = small[3] = 0;
         }
-        if (g_gl && dyn && !topbig && g_big_plain && g_eq_slot >= 0 && g_cg_cur == g_eq_slot && !second && !g_peek && !pop && big[0] >= 40) {
+        if (g_gl && dyn && !topbig && g_big_plain && g_eq_screen && !second && !g_peek && !pop && big[0] >= 40) {
             /* Equip as its own screen (equip.png shown, the item's panel on the top screen: equip_panel_update):
              * the panel cut into its parts down the left, beside the hero (the user's layout) */
             small[0] = small[1] = small[2] = small[3] = 0;               /* (no small screen while its art shows: not while the panel fades in or out either) */
@@ -1402,6 +1402,7 @@ static void test_pad_hook(void) {
             if (idx >= 0) { vj = SDL_JoystickOpen(idx); if (!g_pad && SDL_IsGameController(idx)) g_pad = SDL_GameControllerOpen(idx); }
         }
     }
+    { static int clip; const char* c = getenv("DQIX_TEST_CLIP"); if (c && !clip && g_win) { clip = 1; SDL_SetClipboardText(c); } }
     if (!e || !vj) return;
     Uint32 now = SDL_GetTicks();
     for (int i = 0; i < 32; i++) if (ups[i] && now >= up_at[i]) { SDL_JoystickSetVirtualButton(vj, i, 0); ups[i] = 0; }
@@ -1768,6 +1769,10 @@ static void menu_backdrop_update(int a_on_top, int on, int lenient) {
     }
     {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
         if (lg && g_bd_cur != was) { was = g_bd_cur; fprintf(stderr, "backdrop f%llu %d (off by %.2f/%.2f, brightness %.2f/%.2f)\n", (unsigned long long)g_frame, g_bd_cur, med[0], med[1], gain[0], gain[1]); } }
+    /* one screen fits closely and the other only loosely (with a save, the Adventure Log and the menu cover the
+     * touch screen's edges, which reads as darker): the close one's brightness for both, as the game fades them together */
+    for (int h = 0; h < 2; h++)
+        if (g_bd_cur >= 0 && med[h] < 0.05f && med[1 - h] > 0.12f && gain[h] > 0.1) { gain[1 - h] = gain[h]; off[1 - h] = off[h]; }
     /* the art beside each screen as that screen is shown this frame (the art matches it at full brightness) */
     for (int h = 0; h < 2; h++) {
         g_bd_alpha2[h] = g_bd_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain[h]));
@@ -1816,9 +1821,23 @@ static void chargen_load(void) {
 /* Equip: is the item's panel on the other screen (the parchment between its name and its
  * description, by its hue, so also while it fades in and out) */
 static void equip_panel_update(int eng) {
-    g_eq_panel = 0;
+    g_eq_panel = g_eq_screen = 0;
     g_eq_slot = BD_MENU + 1;
     if (g_cg_cur != g_eq_slot) return;
+    {   /* only Equip: its name and level bar under the hero (dark blue, rows 164-172 of the big screen). Battle
+         * Records and the story so far share its parchment, but not this (their top screens aren't its panel) */
+        static int was;
+        const uint32_t* bp = g_engine_out[eng ^ 1]; int navy = 0, lit = 0;
+        for (int y = 164; y < 173; y++) for (int x = 10; x < 110; x++) {
+            uint32_t c = bp[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+            navy += b >= 12 && b > r + 12 && g > r + 6 && b > g;
+            lit += r + g + b > 60;
+        }
+        int keep = was && lit < 100;                                /* (fading out, too dark to tell: still Equip) */
+        was = navy >= 600 || keep;
+        if (!was) return;
+        g_eq_screen = 1;
+    }
     const uint32_t* px = g_engine_out[eng];
     int tan = 0;
     for (int y = 26; y < 28; y++) for (int x = 20; x < 170; x++) {

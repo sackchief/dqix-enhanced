@@ -11,7 +11,8 @@ enum {
     MI_CH_FS0 = 410,                          /* first strike: + 0 as usual, 1 the party, 2 the enemies */
     MI_CH_INFO = 413, MI_CH_COUP, MI_CH_TENSION, MI_CH_PERM_BUFFS, MI_CH_CRIT, MI_CH_COMBO, MI_CH_PKJ, MI_CH_GEM, MI_CH_NO_FLEE,
     MI_CH_ALLOFF, MI_CH_HELP,
-    MI_CH_LAST = MI_CH_HELP,
+    MI_CH_XP0 = 424,                          /* experience: + 0 as usual, 1 x2, 2 x3, 3 x4, 4 x8 */
+    MI_CH_LAST = MI_CH_XP0 + 4,
 };
 
 void cheats_load(const char* path);          /* cheats.ini: the cheats chosen last time */

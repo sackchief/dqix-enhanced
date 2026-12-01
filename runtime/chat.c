@@ -34,7 +34,7 @@ static struct {
     char names[SESSION_MAX][32]; int n, me, state;
     unsigned drawn_seq; int pulse;
     char note[80]; int note_frames;   /* "Too fast" etc., inside the box */
-} C = { .collapsed = 0, .dirty = 1 };
+} C = { .collapsed = 1, .dirty = 1 };   /* (folded at first: players open it themselves) */
 
 /* Open rooms (strangers): words starting with these shown as ***. Kept backwards here, so
  * the source doesn't read like a list of them; the mute is there for anything worse. */
