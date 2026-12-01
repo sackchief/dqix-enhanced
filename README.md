@@ -223,11 +223,11 @@ If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
 LAN (Tailscale, ZeroTier or Radmin VPN) and use the host's address there.
 
-**Chat**: while playing together (and in the lobby), a chat box sits at the
-bottom left with everyone's names. Click the line at its bottom to type
-(Enter sends), or press *Quick* for short messages like "Ready!" or "Wait for
-me!". The arrow folds it into a small tab that shows how many messages are
-new. Click a name to mute that player. With a controller: *Wireless > Play
+**Chat**: while playing together (and in the lobby), a chat tab sits at the
+bottom left: open it to see everyone's names and messages. Click the line at
+its bottom to type, and press Enter (or the arrow beside it) to send. The
+arrow at its top folds it back into the tab, which shows how many messages
+are new. Click a name to mute that player. With a controller: *Wireless > Play
 with friends far away > Chat*. Messages aren't saved anywhere, and they're
 never in bug reports or screenshots.
 

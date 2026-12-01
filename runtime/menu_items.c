@@ -137,7 +137,6 @@ const MenuItem g_menu_items[] = {
             IT(MI_SES_KICK, "&Remove a player (host)...", NULL),
             SEP,
             IT(MI_SES_CHAT_TYPE, "&Chat: write a message...", NULL),
-            IT(MI_SES_CHAT_QUICK, "Chat: a &quick message...", NULL),
             IT(MI_SES_CHAT_FOLD, "Chat: &fold away / show", NULL),
             SEP,
             IT(MI_SES_NAME, "Your &name...", NULL),

@@ -1251,13 +1251,16 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         canvas_layout_for(&v, ww, wh, win == g_win2);
         lx = ((float)wx + 0.5f - v.ox) / v.sc; ly = ((float)wy + 0.5f - v.oy) / v.sc;
     } else { canvas_layout(&v, 1, 1); SDL_RenderWindowToLogical(g_ren, wx, wy, &lx, &ly); }
-    if (v.npiece) {                                               /* the battle HUD's panels: back to where they are on the touch screen */
+    int touch_pieces = 0;                                         /* (pieces of the top screen, like Equip's panel, aren't touched) */
+    for (int i = 0; i < v.npiece; i++) touch_pieces += v.piece[i][4] == 1;
+    if (touch_pieces) {                                           /* the battle HUD's panels: back to where they are on the touch screen */
         static int last;                                          /* the panel last touched: a drag off it stays on its edge */
         int hit = -1;
         for (int i = v.npiece - 1; i >= 0 && hit < 0; i--) {
             const float* q = v.piece[i];
-            if (lx >= q[0] && lx < q[0] + q[2] && ly >= q[1] && ly < q[1] + q[3]) hit = i;
+            if (q[4] == 1 && lx >= q[0] && lx < q[0] + q[2] && ly >= q[1] && ly < q[1] + q[3]) hit = i;
         }
+        if (last >= v.npiece || v.piece[last][4] != 1) last = v.npiece;
         if (hit < 0 && !(clamp && last < v.npiece)) return 0;   /* the rest of the commands screen isn't shown */
         if (hit >= 0) last = hit;
         const float* q = v.piece[last];
@@ -1415,8 +1418,20 @@ static void test_pad_hook(void) {
 
 static char g_report_shot_dir[300];                              /* (below: report_window_shot) */
 static char g_report_shot_file[64];
+static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int clamp);
 static void test_hooks(void) {
     test_pad_hook();
+    {   /* tests: DQIX_TEST_TOUCHMAP="frame:x:y;..." where window point x, y touches the DS (stderr) */
+        const char* e = getenv("DQIX_TEST_TOUCHMAP");
+        for (const char* c = e; c && *c; ) {
+            unsigned long long f = strtoull(c, NULL, 10); int x = 0, y = 0; const char* a = strchr(c, ':');
+            if (a && f == g_frame && sscanf(a + 1, "%d:%d", &x, &y) == 2) {
+                int tx = -1, ty = -1, ok = to_touch_in(g_win, x, y, &tx, &ty, 0);
+                fprintf(stderr, "touchmap f%llu (%d,%d) -> %s %d,%d\n", f, x, y, ok ? "touch" : "none", tx, ty);
+            }
+            c = strchr(c, ';'); if (c) c++;
+        }
+    }
     memfind_hook();
     test_actions_hook();
     static long long report_at = -2;
@@ -2669,7 +2684,7 @@ static const char SESSION_HELP[] =
     "- If someone's PC is slow, everyone waits for it while your DSes are talking wirelessly.\n"
     "- The built-in Wi-Fi works as usual (DQVC, the downloads), with the host's files for everyone. Other online servers are off during a session.\n"
     "- Your game saves to your own save as always. Leaving (or closing the game) switches your DS off for the others.\n"
-    "- Chat with the box at the bottom left (click its line to type; Quick for short messages; the arrow folds it away).\n"
+    "- Chat with the box at the bottom left (open its tab; click its line to type, Enter or its arrow sends).\n"
     "- To play with anyone: host with Open to anyone, or Browse open rooms. Your save is backed up first.\n\n"
     "Getting in: the code works on any internet - it connects through a small relay on the internet when the "
     "host's router doesn't let friends in directly (apartment and mobile internet, for example). Where the router "
@@ -2865,7 +2880,6 @@ static void session_action(int id) {
     case MI_SES_BROWSE: browse_rooms(); break;
     case MI_SES_KICK: kick_player(); break;
     case MI_SES_CHAT_TYPE: if (chat_shown()) chat_type(1); else notice("The chat is there while playing together"); break;
-    case MI_SES_CHAT_QUICK: if (chat_shown()) chat_quick(); else notice("The chat is there while playing together"); break;
     case MI_SES_CHAT_FOLD: if (chat_shown()) chat_toggle(); else notice("The chat is there while playing together"); break;
     }
 }
@@ -3521,7 +3535,7 @@ static void do_action(int id) {
             "Unlock all downloadable content now: switches on every downloadable quest and special guest in "
             "your save when the game starts, without visiting Sellma.", g_win);
         break;
-    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_QUICK: case MI_SES_CHAT_FOLD: case MI_SES_BROWSE: case MI_SES_KICK:
+    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_FOLD: case MI_SES_BROWSE: case MI_SES_KICK:
         session_action(id);
         break;
     case MI_SHOT: g_shot_req = 1; break;
