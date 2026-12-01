@@ -153,7 +153,7 @@ no saves, no addresses.</p>`;
 async function badge(env) {
   let n = null;
   try { const d = await (await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/stats")).json(); n = d.last24 ?? d.total; } catch (e) {}
-  return Response.json({ schemaVersion: 1, label: "players (24h)", message: n === null ? "..." : String(n), color: "e8a33d", cacheSeconds: 300 },
+  return Response.json({ schemaVersion: 1, label: "daily players", message: n === null ? "..." : String(n), color: "e8a33d", cacheSeconds: 300 },
                        { headers: { "cache-control": "max-age=300" } });
 }
 
