@@ -92,7 +92,7 @@ static double now_ms(void);
 static void flog(const char* fmt, ...);
 static uint64_t build_id(void);
 /* message types */
-enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_HASH, M_LEAVE, M_PING, M_PONG, M_REFUSE };
+enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_HASH, M_LEAVE, M_PING, M_PONG, M_REFUSE, M_CHAT };
 #define MAGIC "DQIXMP01"
 #define HASH_EVERY 120
 
@@ -792,6 +792,7 @@ static void do_start(void) {
 }
 
 static void host_start(void) {
+    relay_unlist();                                                /* an open room: not listed any more (nobody can join now) */
     g_delay = compute_delay();
     Buf b = { 0 };
     g_utc_off = rtc_utc_offset();
@@ -929,6 +930,105 @@ static void watch(void) {
     flog("network: %s", nets[0] ? nets : "nobody");
 }
 
+/* ---------------------------------------------------------------- chat
+ * Words between the players, beside the game: they travel with the session's
+ * own messages (M_CHAT: [player][length][UTF-8 text]) to the host, which
+ * passes them on to everyone else; the consoles never see them, so they
+ * can't change the game. Kept in memory only (never in files or reports). */
+static ChatLine g_chat[SESSION_CHAT_KEEP]; static int g_chat_n; static unsigned g_chat_seq;
+static char g_chat_out[8][SESSION_CHAT_LEN]; static int g_chat_out_n;   /* typed here: the network thread sends them */
+static double g_chat_last[SESSION_MAX];                                  /* host: each player's last message (the rate) */
+static double g_chat_mine;
+static void chat_clean(char* out, const char* in) {               /* no control characters, at most SESSION_CHAT_LEN - 1 bytes of whole letters */
+    size_t o = 0;
+    for (const unsigned char* p = (const unsigned char*)in; *p && o < SESSION_CHAT_LEN - 1; p++) {
+        unsigned char c = *p;
+        if (c < 0x20 || c == 0x7F) c = ' ';
+        out[o++] = (char)c;
+    }
+    while (o > 0 && ((unsigned char)out[o - 1] & 0xC0) == 0x80) o--;    /* (a letter cut in half: dropped) */
+    if (o > 0 && ((unsigned char)out[o - 1] & 0xC0) == 0xC0) o--;
+    out[o] = 0;
+    while (o > 0 && out[o - 1] == ' ') out[--o] = 0;
+}
+static void chat_add(int from, const char* text) {
+    lock();
+    if (g_chat_n == SESSION_CHAT_KEEP) { memmove(g_chat, g_chat + 1, sizeof g_chat[0] * (SESSION_CHAT_KEEP - 1)); g_chat_n--; }
+    ChatLine* c = &g_chat[g_chat_n++];
+    c->from = from;
+    snprintf(c->name, sizeof c->name, "%s", from >= 0 && from < SESSION_MAX && g_con[from].name[0] ? g_con[from].name : "?");
+    chat_clean(c->text, text);
+    g_chat_seq++;
+    unlock();
+}
+/* the host removes a player (a guest; in the lobby or the game): they're told, and their DS switched off */
+static int g_kick_req = -1;
+static void peer_lost(int i);
+void session_kick(int k) { if (g_host && k > 0 && k < SESSION_MAX) g_kick_req = k; }
+static void kick_now(void) {
+    int k = g_kick_req; g_kick_req = -1;
+    for (int i = 1; i < SESSION_MAX; i++) {
+        if (g_peer[i].s == BADSOCK || g_peer[i].index != k) continue;
+        Buf b = { 0 }; b_str(&b, "The host removed you from the session.", 96); send_msg(&g_peer[i], M_REFUSE, &b); free(b.d);
+        peer_io(&g_peer[i]);                                       /* (said, then closed) */
+        news("%s was removed from the session", g_con[k].name);
+        peer_lost(i);
+        break;
+    }
+}
+int session_chat_send(const char* text) {
+    if (g_hidden || (g_state != 2 && g_state != 3)) return 0;
+    char t[SESSION_CHAT_LEN]; chat_clean(t, text);
+    if (!t[0]) return 0;
+    double now = now_ms();
+    if (now - g_chat_mine < 700) return -1;                          /* (one message at a time) */
+    g_chat_mine = now;
+    lock();
+    if (g_chat_out_n < 8) snprintf(g_chat_out[g_chat_out_n++], SESSION_CHAT_LEN, "%s", t);
+    unlock();
+    chat_add(g_me, t);
+    return 1;
+}
+unsigned session_chat_seq(void) { return g_chat_seq; }
+int session_public(void) { return getenv("DQIX_ROOM_OPEN") || getenv("DQIX_ROOM_PUBLIC"); }
+int session_chat_lines(ChatLine* out, int max) {
+    lock();
+    int n = g_chat_n < max ? g_chat_n : max;
+    memcpy(out, g_chat + (g_chat_n - n), sizeof out[0] * (size_t)n);
+    unlock();
+    return n;
+}
+static void chat_send_to(int except, int from, const char* text) {
+    Buf b = { 0 }; size_t n = strlen(text);
+    b_u8(&b, (uint8_t)from); b_u8(&b, (uint8_t)n); b_put(&b, text, n);
+    for (int i = 0; i < SESSION_MAX; i++)
+        if (i != except && g_peer[i].s != BADSOCK && (g_host ? i > 0 && g_peer[i].hello : i == 0)) send_msg(&g_peer[i], M_CHAT, &b);
+    free(b.d);
+}
+static void chat_flush(void) {                                     /* (network thread) */
+    char out[8][SESSION_CHAT_LEN]; int n;
+    lock(); n = g_chat_out_n; memcpy(out, g_chat_out, sizeof out); g_chat_out_n = 0; unlock();
+    for (int i = 0; i < n; i++) chat_send_to(-1, g_me, out[i]);
+}
+static void got_chat(int from_peer, Rd* r) {
+    int k = r_u8(r), n = r_u8(r);
+    const uint8_t* d = r_get(r, (size_t)n);
+    if (r->bad || !d || k < 0 || k >= SESSION_MAX) return;
+    if (g_host) {                                                  /* from a guest: only in its own name, and not too often */
+        k = g_peer[from_peer].index;
+        if (k <= 0 || k >= SESSION_MAX) return;
+        double now = now_ms();
+        if (now - g_chat_last[k] < 500) return;
+        g_chat_last[k] = now;
+    }
+    char t[SESSION_CHAT_LEN]; size_t m = (size_t)n < sizeof t - 1 ? (size_t)n : sizeof t - 1;
+    memcpy(t, d, m); t[m] = 0;
+    char c[SESSION_CHAT_LEN]; chat_clean(c, t);
+    if (!c[0]) return;
+    chat_add(k, c);
+    if (g_host) chat_send_to(from_peer, k, c);                     /* to everyone else */
+}
+
 /* ---------------------------------------------------------------- the network thread */
 static void host_reachability(void);
 static void handle(int i, int type, Rd* r) {
@@ -967,7 +1067,16 @@ static void handle(int i, int type, Rd* r) {
     case M_LEAVE: { int k = r_u8(r); uint64_t last = r_u64(r); if (g_running) console_left(k, last); break; }
     case M_PING: { Buf b = { 0 }; b_put(&b, r->d, r->n); send_msg(p, M_PONG, &b); free(b.d); break; }
     case M_PONG: { double t = now_ms(); if (p->index > 0 && p->index < SESSION_MAX) { lock(); g_ping[p->index] = (int)(t - p->ping_sent); unlock(); } break; }
-    case M_REFUSE: { char why[96]; r_str(r, why, 96); news("%s", why); lock(); g_state = 5; unlock(); peer_close(p); break; }
+    case M_CHAT: if (g_state == 2 || g_state == 3) got_chat(i, r); break;
+    case M_REFUSE: {
+        char why[96]; r_str(r, why, 96); news("%s", why);
+        if (g_running) {                                           /* removed during the game: the others' DSes switched off, this game goes on alone */
+            for (int j = 0; j < g_n; j++) if (j != g_me) console_left(j, air_input_count(j));
+            lock(); g_state = 4; unlock();
+        } else { lock(); g_state = 5; unlock(); }
+        peer_close(p);
+        break;
+    }
     }
 }
 
@@ -1024,6 +1133,8 @@ static void* net_thread(void* u)
         }
         if (g_host && g_state == 2 && (g_start_req || (g_auto_players && g_n >= g_auto_players))) { g_start_req = 0; host_start(); }
         if (g_running) { send_mine(); check_hashes(); check_children(); watch(); }
+        if (g_chat_out_n) chat_flush();
+        if (g_kick_req >= 0) kick_now();
         for (int i = 0; i < SESSION_MAX; i++) {
             Peer* p = &g_peer[i];
             if (p->s == BADSOCK) continue;
@@ -1126,6 +1237,7 @@ static void host_reachability(void) {
     int relayed = 0;
     if (relay_url()[0] && !getenv("DQIX_NO_RELAY")) {
         relay_new_code(code, sizeof code);
+        if (getenv("DQIX_ROOM_OPEN")) relay_set_listing(g_name, getenv("DQIX_ROOM_NOTE"));   /* open to anyone: listed */
         relayed = relay_host_start(code, g_port, rwhy, sizeof rwhy);
         if (relayed) relay_show_code(code, shown, sizeof shown);
     } else snprintf(rwhy, sizeof rwhy, "this version has no relay");

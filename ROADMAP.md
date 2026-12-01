@@ -5,6 +5,11 @@ bottom with the version they arrived in.
 
 ## Next: v36.x, then v37
 
+- [ ] **More for open rooms**: each room's ping in the list (the delay to
+      its host), "online now" beside the counts, and a quick-match button
+      (into a room near your story progress). Cost: the relay's free plan
+      covers only a few hours of sessions a day, so busy open rooms need
+      Cloudflare's paid plan (or most sessions on direct connections).
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
@@ -165,6 +170,16 @@ the same room.
 
 ## Done
 
+- [x] **v36.3**: chat while playing together (the box at the bottom left:
+      names, click to type, Quick messages, mute, folds into a tab with a
+      new-message count; nothing saved); open rooms (host for anyone with a
+      note, Browse open rooms, the word filter, remove a player, the save
+      backed up first); the lobby's window closes when the session starts.
+- [x] **v36.2**: Equip as a screen of its own in Dynamic Widescreen: its
+      background beside it (`backdrops/equip.png`), the item's panel cut into
+      its parts down the left (name, rarity, description, Used by, numbers);
+      Find people to play with (the Discord, when hosting); the daily player
+      count (the relay's `/count` and `/stats`).
 - [x] **v36.1**: F12 screenshots of the whole window as you see it, at full
       size, as PNGs in a `screenshots` folder named by date and time (were
       the DS's two screens as BMPs, numbered from 0 at every launch); the

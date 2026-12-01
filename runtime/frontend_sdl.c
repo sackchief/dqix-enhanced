@@ -32,6 +32,8 @@
 #include <direct.h>                                         /* _mkdir */
 #endif
 #include "nds.h"
+#include "relay.h"
+#include "chat.h"
 #include "frontend.h"
 #include "gl_render.h"
 #include "discord.h"
@@ -52,6 +54,7 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#include <pthread.h>
 #endif
 
 #define DS_FPS 59.8261
@@ -303,7 +306,9 @@ static float g_bd_alpha, g_bd_alpha2[2], g_bd_white, g_bd_white2[2];            
 static int g_bd_w, g_bd_h;                                        /* its size (0: none) */
 static int g_bd_n = -1, g_bd_cur = -1;                            /* how many images (one per time of day); the one shown (-1: none) */
 static int g_bd_w_of[GL_MAX_BACKDROPS], g_bd_h_of[GL_MAX_BACKDROPS];   /* each image's size */
-static int g_cg_cur = -1;                                         /* character creation's art (chargen.png), its slot when shown (-1: not) */
+static int g_cg_cur = -1;                                         /* a screen of its own's art (chargen.png, equip.png), its slot when shown (-1: not) */
+static int g_cg_chargen;                                          /* the art shown is character creation's */
+static int g_eq_panel, g_eq_slot = -1;                           /* Equip: the item's panel on the top screen (equip_panel_update); equip.png's slot */
 static int g_big_plain, g_big_top;                                /* dynamic widescreen: the big screen 4:3 at the right (and whether it is the top one) */
 static float g_crop[2] = { 0, 192 };                            /* ...to these rows (movie_crop_update) */
 static int g_cgui;                                                /* character creation as its own screen (cgui_update): 0 off, 1 steps 1-7, 2 the name, 3 its question, 4 the hero's flight */
@@ -443,7 +448,27 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
             if (second) { v->cw = 256; v->ch = 192; big[0] = big[1] = big[2] = big[3] = 0; small[0] = small[1] = 0; small[2] = 256; small[3] = 192; }
             else small[0] = small[1] = small[2] = small[3] = 0;
         }
-        if (g_gl && g_cgui && dyn && topbig && (g_cgui == 4 || (g_big_plain && g_cg_cur >= 0)) && !second && !g_peek && !pop) {
+        if (g_gl && dyn && !topbig && g_big_plain && g_eq_slot >= 0 && g_cg_cur == g_eq_slot && !second && !g_peek && !pop && big[0] >= 40) {
+            /* Equip as its own screen (equip.png shown, the item's panel on the top screen: equip_panel_update):
+             * the panel cut into its parts down the left, beside the hero (the user's layout) */
+            small[0] = small[1] = small[2] = small[3] = 0;               /* (no small screen while its art shows: not while the panel fades in or out either) */
+            float f = fminf(1.0f, big[0] / 85.3f);                /* (narrower than 16:9: all of it smaller) */
+            #define EQ_PIECE(sx, sy, sw, sh, dx, dy, k) do { if (v->npiece < GL_MAX_PIECES) {                 v->piece_mode[v->npiece] = 0; float* q_ = v->piece[v->npiece++];                 q_[4] = 0; q_[5] = (sx); q_[6] = (sy); q_[7] = (sw); q_[8] = (sh);                 q_[0] = (dx) * f; q_[1] = (dy) * f; q_[2] = (sw) * (k) * f; q_[3] = (sh) * (k) * f; q_[9] = 0; } } while (0)
+            if (g_eq_panel) {
+                EQ_PIECE(16, 8, 128, 16, 4, 3, 0.86f);            /* the icon and the name */
+                EQ_PIECE(178, 10, 71, 14, 4, 23, 0.86f);          /* Rarity */
+                EQ_PIECE(16, 28, 160, 71, 3, 43, 0.54f);          /* the description */
+                /* Used by and the numbers side by side, together as wide as the description above them
+                 * (3 to 3 + 160 * 0.54): the numbers' names with room for the longest (German "Magische
+                 * Medizin" ends at 95), their values beside them, always the same size */
+                const float uk = 0.55f, ux = 3 + 57 * uk + 2, nk = (3 + 160 * 0.54f - ux) / (84 + 54);
+                EQ_PIECE(184, 34, 57, 144, 3, 85, uk);            /* Used by */
+                EQ_PIECE(16, 103, 84, 74, ux, 85, nk);
+                EQ_PIECE(122, 103, 54, 74, ux + 84 * nk, 85, nk);
+            }
+            #undef EQ_PIECE
+        } else
+        if (g_gl && g_cgui && dyn && topbig && (g_cgui == 4 || (g_big_plain && g_cg_chargen)) && !second && !g_peek && !pop) {
             /* character creation as its own screen (cgui_update): pieces of the touch screen around the hero */
             small[0] = small[1] = small[2] = small[3] = 0;
             #define CG_PIECE(sx, sy, sw, sh, dx, dy, k, see, mode) do { if (v->npiece < GL_MAX_PIECES) {                 v->piece_mode[v->npiece] = (mode); float* q_ = v->piece[v->npiece++];                 q_[4] = 1; q_[5] = (sx); q_[6] = (sy); q_[7] = (sw); q_[8] = (sh);                 q_[0] = (dx); q_[1] = (dy); q_[2] = (sw) * (k); q_[3] = (sh) * (k); q_[9] = (see); } } while (0)
@@ -615,6 +640,48 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
+/* ---------------------------------------------------------------- the daily player count
+ * (Help > Count me...; README "The player count"): once a day the relay counts this game.
+ * Sent: the version, the system, the game's region, and the day and number the relay gave
+ * last time (it makes a new number each day); the relay keeps each day's totals only. */
+static int g_count_me = 1;
+static char g_count_day[16], g_count_id[40];
+static volatile int g_count_done;                /* the visit's answer came: saved by the main thread */
+static const char* count_system(void) {
+#ifdef _WIN32
+    return "windows";
+#elif defined(__APPLE__)
+    return "mac";
+#else
+    const char* e = getenv("SteamDeck");                        /* (set by Steam on the Deck) */
+    if (e && atoi(e)) return "steamdeck";
+    FILE* f = fopen("/sys/devices/virtual/dmi/id/board_vendor", "r");
+    char v[32] = ""; if (f) { if (!fgets(v, sizeof v, f)) v[0] = 0; fclose(f); }
+    return !strncmp(v, "Valve", 5) ? "steamdeck" : "linux";
+#endif
+}
+#ifdef _WIN32
+static DWORD WINAPI count_thread(LPVOID a) {
+#else
+static void* count_thread(void* a) {
+#endif
+    (void)a;
+    char day[16], id[40];
+    snprintf(day, sizeof day, "%s", g_count_day); snprintf(id, sizeof id, "%s", g_count_id);
+    if (relay_count(count_system(), g_rom && rom_is_eur() ? "eur" : "usa", day, sizeof day, id, sizeof id)) {
+        snprintf(g_count_day, sizeof g_count_day, "%s", day); snprintf(g_count_id, sizeof g_count_id, "%s", id);
+        g_count_done = 1;
+    }
+    return 0;
+}
+static void player_count_start(void) {
+    if (!g_count_me || g_headless || getenv("DQIX_MENU_TEST") || getenv("DQIX_INPUT_FILE") || getenv("DQIX_NO_COUNT")) return;   /* (not tests or replays) */
+#ifdef _WIN32
+    HANDLE h = CreateThread(NULL, 0, count_thread, NULL, 0, NULL); if (h) CloseHandle(h);
+#else
+    pthread_t t; if (pthread_create(&t, NULL, count_thread, NULL) == 0) pthread_detach(t);
+#endif
+}
 static int g_confirm_quit = 1;                   /* Esc / closing the window asks first */
 static char g_update_skip[32];                   /* ...but not this one (the player said so) */
 static int g_net_want = 1;                     /* the menu's "connect" check: on for a new install (settings.ini keeps each player's choice) */
@@ -671,6 +738,9 @@ static void settings_load(void) {
         }
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
+        if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
+        if (!strcmp(key, "player_count_day")) { snprintf(g_count_day, sizeof g_count_day, "%s", val); continue; }
+        if (!strcmp(key, "player_count_number")) { snprintf(g_count_id, sizeof g_count_id, "%s", val); continue; }
         if (!strcmp(key, "confirm_quit")) { g_confirm_quit = atoi(val) != 0; continue; }
         if (!strcmp(key, "fast_forward")) { g_ff_hold = !strcmp(val, "hold"); continue; }
         if (!strcmp(key, "update_skip")) { snprintf(g_update_skip, sizeof g_update_skip, "%s", val); continue; }
@@ -859,6 +929,9 @@ static void settings_save(void) {
     fprintf(f, "player_name = %s\n", g_player_name);
     fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
     fprintf(f, "update_check = %d\n", g_update_auto);
+    fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
+    fprintf(f, "player_count = %d\n", g_count_me);
+    fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
     fprintf(f, "# Esc or closing the window asks before quitting (0: quits at once)\n");
     fprintf(f, "confirm_quit = %d\n", g_confirm_quit);
     fprintf(f, "# Tab (fast forward): toggle (press once on, once off) or hold\n");
@@ -1141,6 +1214,7 @@ void frontend_init(int argc, char** argv) {
             ingame_menu_set_shells(keep, N_SHELLS);
             ingame_menu_set_values(menu_value_get, menu_value_adjust); }
         if (g_update_auto && !session_requested() && update_project_dir()) update_check_async();
+        player_count_start();
         update_actual();
         menu_sync();
         layout_window();
@@ -1310,7 +1384,9 @@ static uint64_t g_test_click_until; static int g_test_cx, g_test_cy;   /* (tests
 /* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;frame:click:x:y;...": menu actions, window resizes and mouse clicks at given frames */
 static void test_actions_hook(void) {
     static const char* e = (const char*)-1; if (e == (const char*)-1) e = getenv("DQIX_TEST_ACTIONS");
-    if (!e) return;
+    static uint64_t done = ~0ull;                                 /* (once per frame: an action that waits inside, like a question, draws frames itself) */
+    if (!e || done == g_frame) return;
+    done = g_frame;
     for (const char* c = e; c && *c; ) {
         unsigned long long f = strtoull(c, NULL, 10); const char* a = strchr(c, ':');
         if (a && f == g_frame) {
@@ -1325,9 +1401,33 @@ static void test_actions_hook(void) {
     }
 }
 
+/* tests: DQIX_TEST_PAD="ms:button:hold_ms;..." a virtual controller (SDL's), its buttons pressed
+ * then (SDL_CONTROLLER_BUTTON_*: 0 A, 1 B, 11 up, 12 down, 13 left, 14 right) */
+static void test_pad_hook(void) {
+    static const char* e = (const char*)-1; static SDL_Joystick* vj; static int ups[32]; static Uint32 up_at[32];
+    if (e == (const char*)-1) {
+        e = getenv("DQIX_TEST_PAD");
+        if (e) {
+            int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+            if (idx >= 0) { vj = SDL_JoystickOpen(idx); if (!g_pad && SDL_IsGameController(idx)) g_pad = SDL_GameControllerOpen(idx); }
+        }
+    }
+    if (!e || !vj) return;
+    Uint32 now = SDL_GetTicks();
+    for (int i = 0; i < 32; i++) if (ups[i] && now >= up_at[i]) { SDL_JoystickSetVirtualButton(vj, i, 0); ups[i] = 0; }
+    static const char* p; if (!p) p = e;
+    while (p && *p) {
+        unsigned at = (unsigned)atoi(p); if (now < at) break;
+        int b = 0, hold = 100; const char* c = strchr(p, ':'); if (c) sscanf(c + 1, "%d:%d", &b, &hold);
+        if (b >= 0 && b < 32) { SDL_JoystickSetVirtualButton(vj, b, 1); ups[b] = 1; up_at[b] = now + (Uint32)hold; }
+        p = strchr(p, ';'); if (p) p++;
+    }
+}
+
 static char g_report_shot_dir[300];                              /* (below: report_window_shot) */
 static char g_report_shot_file[64];
 static void test_hooks(void) {
+    test_pad_hook();
     memfind_hook();
     test_actions_hook();
     static long long report_at = -2;
@@ -1529,12 +1629,13 @@ static void wide_update(int a_on_top) {
  * beside each goes with it, frame by frame. Another picture (character creation): none.
  * DQIX_NO_BACKDROP (tests): never. */
 #define BD_MAX GL_MAX_BACKDROPS
+#define BD_MENU 5                                                 /* the main menu's slots; then the screens of their own (PLAIN_ARTS) */
 static uint8_t g_bd_sig[BD_MAX][2][96][3];                        /* their colours by the left and right edge, every 4th DS row */
 static void menu_backdrop_load(void) {
     g_bd_n = 0;
     if (getenv("DQIX_NO_BACKDROP")) return;
-    static const char* const NAMES[BD_MAX - 1] = { "menu.png", "menu-2.png", "menu-3.png", "menu-4.png", "menu-5.png" };   /* (the last slot: character creation's) */
-    for (int f = 0; f < BD_MAX - 1; f++) {
+    static const char* const NAMES[BD_MENU] = { "menu.png", "menu-2.png", "menu-3.png", "menu-4.png", "menu-5.png" };   /* (the last slots: PLAIN_ARTS) */
+    for (int f = 0; f < BD_MENU; f++) {
         char path[64]; snprintf(path, sizeof path, "backdrops/%s", NAMES[f]);
         int w, h, n;
         uint8_t* px = stbi_load(path, &w, &h, &n, 4);
@@ -1667,7 +1768,11 @@ static void menu_backdrop_update(int a_on_top, int on, int lenient) {
                 if (gg[h] > 0.1 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
                 else if (!(gg[h] <= 0.1 && mm[h] < 0.35f)) ok = 0;
             }
-            if (!strong || (!lenient && strong < 2)) ok = 0;      /* (one screen alone: only from the title or the menu) */
+            /* with a save, the touch screen's Adventure Log and menu windows cover much of its edges: one
+             * screen fitting almost exactly, the other roughly, is the main menu too */
+            int exact = (gg[0] > 0.1 && gg[0] < 1.6 && mm[0] < 0.05f && mm[1] < 0.5f) || (gg[1] > 0.1 && gg[1] < 1.6 && mm[1] < 0.05f && mm[0] < 0.5f);
+            if (exact) { ok = 1; if (!strong) strong = 1; }
+            if (!strong || (!lenient && strong < 2 && !exact)) ok = 0;   /* (one screen alone: only from the title or the menu) */
             if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; for (int h = 0; h < 2; h++) { gain[h] = gg[h]; off[h] = oo[h]; med[h] = mm[h]; } }
         }
     }
@@ -1685,42 +1790,63 @@ static void menu_backdrop_update(int a_on_top, int on, int lenient) {
  * dynamic widescreen): backdrops/chargen.png, its height the screen's, the screen at its right
  * end, fills the window to the left of it (the small screen stays over it). Shown while the
  * screen's left edge fits it, as bright as that edge, frame by frame (as the main menu's). */
-static uint8_t g_cg_sig[96][3];                                   /* its colours by the screen's left edge, every 2nd DS row */
-static int g_cg_slot = -2;                                        /* its slot (-1: none; -2: not loaded yet) */
+#define N_PLAIN 2                                                 /* (BD_MENU + N_PLAIN <= BD_MAX) */
+static const char* const PLAIN_ARTS[N_PLAIN] = { "chargen.png", "equip.png" };   /* character creation; Equip (its list and its items) */
+static uint8_t g_cg_sig[N_PLAIN][96][3];                          /* their colours by the screen's left edge, every 2nd DS row */
+static int g_cg_slot = -2;                                        /* -2: not loaded yet; then: loaded (each slot BD_MENU + i, if g_cg_have[i]) */
+static int g_cg_have[N_PLAIN];
 static void chargen_load(void) {
     g_cg_slot = -1;
     if (getenv("DQIX_NO_BACKDROP")) return;
-    int w, h, n;
-    uint8_t* px = stbi_load("backdrops/chargen.png", &w, &h, &n, 4);
-    if (!px) return;
-    float k = (float)h / 192.0f; int x = (int)((float)w - 256 * k) - 3;
-    if (x < 4) { stbi_image_free(px); return; }
-    for (int i = 0; i < 96; i++) {
-        int y = (int)((i * 2 + 1) * k);
-        for (int c = 0; c < 3; c++) {
-            int t = 0;
-            for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
-                int yy = y + dy < 0 ? 0 : y + dy >= h ? h - 1 : y + dy;
-                t += px[((size_t)yy * w + x + dx) * 4 + c];
+    for (int a = 0; a < N_PLAIN; a++) {
+        char path[64]; snprintf(path, sizeof path, "backdrops/%s", PLAIN_ARTS[a]);
+        int w, h, n;
+        uint8_t* px = stbi_load(path, &w, &h, &n, 4);
+        if (!px) continue;
+        float k = (float)h / 192.0f; int x = (int)((float)w - 256 * k) - 3;
+        if (x < 4) { stbi_image_free(px); continue; }
+        for (int i = 0; i < 96; i++) {
+            int y = (int)((i * 2 + 1) * k);
+            for (int c = 0; c < 3; c++) {
+                int t = 0;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+                    int yy = y + dy < 0 ? 0 : y + dy >= h ? h - 1 : y + dy;
+                    t += px[((size_t)yy * w + x + dx) * 4 + c];
+                }
+                g_cg_sig[a][i][c] = (uint8_t)(t / 9);
             }
-            g_cg_sig[i][c] = (uint8_t)(t / 9);
         }
+        int slot = BD_MENU + a;
+        gl_set_backdrop(slot, px, w, h);
+        g_bd_w_of[slot] = w; g_bd_h_of[slot] = h;
+        g_cg_have[a] = 1; g_cg_slot = 0;
+        stbi_image_free(px);
     }
-    g_cg_slot = BD_MAX - 1;
-    gl_set_backdrop(g_cg_slot, px, w, h);
-    g_bd_w_of[g_cg_slot] = w; g_bd_h_of[g_cg_slot] = h;
-    stbi_image_free(px);
+}
+/* Equip: is the item's panel on the other screen (the parchment between its name and its
+ * description, by its hue, so also while it fades in and out) */
+static void equip_panel_update(int eng) {
+    g_eq_panel = 0;
+    g_eq_slot = BD_MENU + 1;
+    if (g_cg_cur != g_eq_slot) return;
+    const uint32_t* px = g_engine_out[eng];
+    int tan = 0;
+    for (int y = 26; y < 28; y++) for (int x = 20; x < 170; x++) {
+        uint32_t c = px[y * 256 + x]; int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        tan += r >= 20 && r >= g && r * 2 > b * 3 + 12 && g * 5 > b * 6;   /* the parchment's hue, at any brightness (it fades in and out) */
+    }
+    g_eq_panel = tan >= 200;
 }
 static void chargen_update(int a_on_top) {
     int on = g_gl && g_wide && g_wide_dyn && !g_wide_pop && !g_classic && !g_side_by_side && !(g_two && !g_single) && g_big_plain && !g_menu_on && !g_title_on;
-    if (!on) { g_cg_cur = -1; return; }
+    if (!on) { g_cg_cur = -1; g_cg_chargen = 0; return; }
     if (g_cg_slot == -2) chargen_load();
     if (g_cg_slot < 0) return;
     int eng = g_big_top == !!a_on_top ? 0 : 1;                    /* the big screen's engine */
     extern uint8_t g_comp_info[256 * 192 * 4];
     const uint32_t* scr = g_engine_out[eng];
     /* the screen as shown = gain * the art + off, from its left edge's 2D pixels (as menu_backdrop_fit) */
-    double sv = 0, sc = 0, svv = 0, svc = 0, n = 0; int cv[96][3], use[96];
+    int cv[96][3], use[96];
     uint16_t mb; memcpy(&mb, &g_io[(eng ? 0x1000 : 0) + 0x6C], 2);
     for (int i = 0; i < 96; i++) {
         int y = i * 2 + 1;
@@ -1728,33 +1854,45 @@ static void chargen_update(int a_on_top) {
         uint32_t c = shown_px(scr[y * 256], eng == 0 && (g_comp_info[(y * 256) * 4] & 3), mb);
         for (int ch = 0; ch < 3; ch++) {
             cv[i][ch] = (int)((c >> (16 - 8 * ch)) & 255);
+        }
+    }
+    double gain = 0, off = 0; float med = 9, best_score = 9; int best = -1;
+    for (int a = 0; a < N_PLAIN; a++) {                           /* each art: the fit; the one that fits best */
+        if (!g_cg_have[a]) continue;
+        double sv = 0, sc = 0, svv = 0, svc = 0, n = 0;
+        for (int i = 0; i < 96; i++) for (int ch = 0; ch < 3; ch++) {
             if (!use[i]) continue;
-            double v = g_cg_sig[i][ch], cc = cv[i][ch];
+            double v = g_cg_sig[a][i][ch], cc = cv[i][ch];
             sv += v; sc += cc; svv += v * v; svc += v * cc; n++;
         }
-    }
-    double fg[2], fo[2]; float fm[2], den = (float)(n * svv - sv * sv);   /* (scale; scale + offset only when clearly better: as menu_backdrop_fit) */
-    fg[0] = svv > 0 ? svc / svv : 0; fo[0] = 0;
-    fg[1] = n > 8 && den > 1e-6f ? (n * svc - sv * sc) / den : fg[0]; fo[1] = n > 8 ? (sc - fg[1] * sv) / n : 0;
-    if (fo[1] < 0) { fg[1] = fg[0]; fo[1] = 0; }
-    for (int f = 0; f < 2; f++) {
-        float rel[96]; int nr = 0;
-        for (int i = 0; i < 96; i++) {
-            if (!use[i]) continue;
-            double d = 0, bb = 6;
-            for (int ch = 0; ch < 3; ch++) { double a = fg[f] * g_cg_sig[i][ch] + fo[f]; d += fabs(cv[i][ch] - a); bb += a; }
-            float r = (float)(d / bb); int j = nr++ - 1;
-            while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
+        double fg[2], fo[2]; float fm[2], den = (float)(n * svv - sv * sv);   /* (scale; scale + offset only when clearly better: as menu_backdrop_fit) */
+        fg[0] = svv > 0 ? svc / svv : 0; fo[0] = 0;
+        fg[1] = n > 8 && den > 1e-6f ? (n * svc - sv * sc) / den : fg[0]; fo[1] = n > 8 ? (sc - fg[1] * sv) / n : 0;
+        if (fo[1] < 0) { fg[1] = fg[0]; fo[1] = 0; }
+        for (int f = 0; f < 2; f++) {
+            float rel[96]; int nr = 0;
+            for (int i = 0; i < 96; i++) {
+                if (!use[i]) continue;
+                double d = 0, bb = 6;
+                for (int ch = 0; ch < 3; ch++) { double q = fg[f] * g_cg_sig[a][i][ch] + fo[f]; d += fabs(cv[i][ch] - q); bb += q; }
+                float r = (float)(d / bb); int j = nr++ - 1;
+                while (j >= 0 && rel[j] > r) { rel[j + 1] = rel[j]; j--; } rel[j + 1] = r;
+            }
+            fm[f] = nr ? rel[nr / 2] : 9;
         }
-        fm[f] = nr ? rel[nr / 2] : 9;
+        int wf = fo[1] > 10 && fm[1] < 0.6f * fm[0];
+        int cur = g_cg_cur == BD_MENU + a;                        /* (the one shown keeps its place unless another fits clearly better) */
+        float score = fm[wf] * (cur ? 0.8f : 1.0f);
+        if (best < 0 || score < best_score) { best = a; best_score = score; gain = fg[wf]; off = fo[wf]; med = fm[wf]; }
     }
-    int wf = fo[1] > 10 && fm[1] < 0.6f * fm[0];
-    double gain = fg[wf], off = fo[wf]; float med = fm[wf];
+    if (best < 0) { g_cg_cur = -1; g_cg_chargen = 0; return; }
     int faint = screen_blank(scr, eng == 0, mb);                  /* (as the main menu's) */
-    if (g_cg_cur >= 0) { if (!faint && (med > 0.3f || gain > 1.6)) g_cg_cur = -1; }
-    else if (gain > 0.1 && gain < 1.6 && med < 0.15f) g_cg_cur = g_cg_slot;   /* (from early in a fade in) */
+    if (g_cg_cur >= 0) { if (!faint && (med > 0.3f || gain > 1.6)) g_cg_cur = -1; else if (!faint) g_cg_cur = BD_MENU + best; }   /* (faint: any art fits; the one shown stays) */
+    else if (gain > 0.1 && gain < 1.6 && med < 0.15f) g_cg_cur = BD_MENU + best;   /* (from early in a fade in) */
+    g_cg_chargen = g_cg_cur == BD_MENU;
     {   static int lg = -1, was = -2; if (lg < 0) lg = getenv("DQIX_MAPLOG") != NULL;   /* tests */
-        if (lg && g_cg_cur != was) { was = g_cg_cur; fprintf(stderr, "chargen art f%llu %d (off by %.2f, brightness %.2f)\n", (unsigned long long)g_frame, g_cg_cur, med, gain); } }
+        if (lg && g_cg_cur != was) { was = g_cg_cur; fprintf(stderr, "screen art f%llu %d (off by %.2f, brightness %.2f)\n", (unsigned long long)g_frame, g_cg_cur, med, gain); } }
+    equip_panel_update(eng ? 0 : 1);
     g_bd_alpha2[0] = g_bd_alpha2[1] = g_bd_alpha = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, gain));
     g_bd_white2[0] = g_bd_white2[1] = g_bd_white = g_cg_cur < 0 ? 0 : (float)fmax(0.0, fmin(1.0, off / 255.0));
 }
@@ -1805,7 +1943,7 @@ static void cgui_update(int a_on_top) {
     int ui = strip > 900 && title > 900;                          /* (about 1100 and 1200) */
     uint16_t mb; memcpy(&mb, &g_io[(be ? 0x1000 : 0) + 0x6C], 2);
     if (was == 4 && (n2d == 0 || ui || ((mb >> 14) && (mb & 31)))) { g_cgui = 4; return; }   /* the flight: until the next scene's 2D (through the fade) */
-    if (g_cg_cur < 0 || !g_big_plain) { asked = bare = 0; return; }
+    if (!g_cg_chargen || !g_big_plain) { asked = bare = 0; return; }
     int q = 0;                                                    /* the question's box (BG1) along the bottom */
     for (int y = 120; y < 188; y += 2) for (int x = 6; x < 250; x += 4) q += L[y * 256 + x] == 1;
     if (q > 34 * 61 * 7 / 10) { g_cgui = 3; asked = 1; bare = 0; }
@@ -2126,6 +2264,12 @@ static void present_gl(void) {
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
     }
+    {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
+        int r[4]; const uint8_t* c = chat_draw(w, h, r);
+        if (c) { int lw, lh; chat_layer_size(&lw, &lh); gl_set_chat(c, lw, lh); }
+        for (int i = 0; i < 4; i++) v.chat[i] = (float)r[i];
+        if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.chat[2] = 0;   /* a bug report's window.png: never the chat */
+    }
     gl_present(&v);
     window_shot_hook(w, h, 0);
     if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
@@ -2175,10 +2319,12 @@ static void notice(const char* fmt, ...) {
     g_notice_until = SDL_GetPerformanceCounter() + g_perf_freq * 2;
     if (g_win) update_title(g_last_fps);
 }
+static int g_lobby_dlg;                                         /* the lobby's in-game window is the one open (lobby_ingame) */
 static void update_title(double fps) {
     if (fps > 0) g_last_fps = fps;
     { UpdateInfo u; if (update_poll(&u)) update_offer(&u); }
     session_window_close();                                     /* the lobby is over */
+    if (g_lobby_dlg && session_running()) { g_lobby_dlg = 0; if (ingame_dialog_is_on()) ingame_dialog_cancel(); (void)ingame_dialog_result(NULL); }   /* (its in-game window too) */
     char title[400], ses[300] = "";
     if (session_running()) {
         SessionInfo si; session_info(&si);
@@ -2214,6 +2360,7 @@ static void menu_sync(void) {
     int wide = g_wide && g_gl && !g_side_by_side;
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
+    menu_check(MI_COUNT_ME, g_count_me);
     menu_check(MI_TURBO, g_turbo);
     menu_check(MI_DLC, g_opt.dlc);
     menu_check(MI_NET, g_net_want);
@@ -2516,7 +2663,9 @@ static const char SESSION_HELP[] =
     "- Buttons react a little later than usual (the input delay, a few frames, depending on the distance).\n"
     "- If someone's PC is slow, everyone waits for it while your DSes are talking wirelessly.\n"
     "- The built-in Wi-Fi works as usual (DQVC, the downloads), with the host's files for everyone. Other online servers are off during a session.\n"
-    "- Your game saves to your own save as always. Leaving (or closing the game) switches your DS off for the others.\n\n"
+    "- Your game saves to your own save as always. Leaving (or closing the game) switches your DS off for the others.\n"
+    "- Chat with the box at the bottom left (click its line to type; Quick for short messages; the arrow folds it away).\n"
+    "- To play with anyone: host with Open to anyone, or Browse open rooms. Your save is backed up first.\n\n"
     "Getting in: the code works on any internet - it connects through a small relay on the internet when the "
     "host's router doesn't let friends in directly (apartment and mobile internet, for example). Where the router "
     "does, the host's game also shows an address that connects directly, with a little less delay. "
@@ -2525,6 +2674,13 @@ static const char SESSION_HELP[] =
 /* start this program again, in a session or not (the save is written first) */
 static void restart_with(const char* session) {
     backup_flush();
+    if (!session) {                                              /* playing alone again: no open room */
+#ifdef _WIN32
+        SetEnvironmentVariableA("DQIX_ROOM_OPEN", NULL); SetEnvironmentVariableA("DQIX_ROOM_NOTE", NULL); SetEnvironmentVariableA("DQIX_ROOM_PUBLIC", NULL);
+#else
+        unsetenv("DQIX_ROOM_OPEN"); unsetenv("DQIX_ROOM_NOTE"); unsetenv("DQIX_ROOM_PUBLIC");
+#endif
+    }
     settings_save();
     char pos[48] = "";                                           /* the new window where this one is */
     if (g_win && !g_fullscreen) { int x, y; SDL_GetWindowPosition(g_win, &x, &y); snprintf(pos, sizeof pos, "%d,%d", x, y); }
@@ -2552,6 +2708,9 @@ static void restart_with(const char* session) {
 }
 
 static int choose(const char* title, const char* text, const char* const* buttons, int n, int def, int cancel);
+static void open_discord(void);
+static int chat_event(const SDL_Event* e);
+#define FIND_PLAYERS "No one to play with yet? The players' Discord is the place to find people."
 static int ask_yes(const char* title, const char* text, const char* yes) {
     const char* b[2] = { yes, "Cancel" };
     return choose(title, text, b, 2, 0, 1) == 0;
@@ -2567,13 +2726,108 @@ static int ask_name(void) {
     return g_player_name[0] != 0;
 }
 
+static void env_set(const char* k, const char* v) {           /* (for the session the game restarts into) */
+#ifdef _WIN32
+    SetEnvironmentVariableA(k, v); _putenv_s(k, v ? v : "");
+#else
+    if (v) setenv(k, v, 1); else unsetenv(k);
+#endif
+}
+/* before playing with strangers: the save as it is now, kept in backups/ */
+static void room_backup(void) {
+#ifdef _WIN32
+    _mkdir("backups");
+#else
+    mkdir("backups", 0755);
+#endif
+    time_t now = time(NULL); struct tm* t = localtime(&now);
+    char path[96]; snprintf(path, sizeof path, "backups/before-open-room-%04d-%02d-%02d-%02d%02d.sav", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min);
+    backup_flush();
+    uint32_t sz; const uint8_t* img = backup_image(&sz);
+    FILE* f = fopen(path, "wb"); if (f) { fwrite(img, 1, sz, f); fclose(f); }
+}
+/* the open rooms (the relay's list): 1 = joining one (the game restarts) */
+static void browse_rooms(void) {
+    if (!g_player_name[0] && !ask_name()) return;
+    notice("Looking for open rooms..."); present();
+    char why[200] = ""; char* t = relay_rooms(why, sizeof why);
+    if (!t) { char m[300]; snprintf(m, sizeof m, "The list of open rooms couldn't be loaded: %s.", why); info_box(SDL_MESSAGEBOX_INFORMATION, "Open rooms", m, g_win); return; }
+    enum { MAXR = 50 };
+    static char code[MAXR][12], item[MAXR][100], right[MAXR][48];
+    const char* items[MAXR]; const char* rights[MAXR];
+    int n = 0, other = 0, total = 0, players = 0;
+    for (char* line = t, *next; line && *line; line = next) {
+        next = strchr(line, '\n'); if (next) *next++ = 0;
+        if (!strncmp(line, "rooms ", 6)) { sscanf(line, "rooms %d players %d", &total, &players); continue; }
+        char* f[6] = { 0 }; int k = 0; char* p = line;
+        while (k < 6) { f[k++] = p; char* tab = strchr(p, '\t'); if (!tab) break; *tab = 0; p = tab + 1; }
+        if (k < 6) continue;
+        if (strcmp(f[4], DQIX_VERSION)) { other++; continue; }          /* (everyone in a session needs the same version) */
+        if (atoi(f[3]) >= SESSION_MAX || n >= MAXR) continue;            /* (full) */
+        snprintf(code[n], sizeof code[n], "%s", f[0]);
+        snprintf(item[n], sizeof item[n], "%s%s%s", f[1], f[2][0] ? ": " : "", f[2]);
+        int min = atoi(f[5]);
+        snprintf(right[n], sizeof right[n], "%d/%d players, %s", atoi(f[3]), SESSION_MAX, min < 1 ? "just opened" : min == 1 ? "1 minute" : "");
+        if (min > 1) snprintf(right[n] + strlen(right[n]), sizeof right[n] - strlen(right[n]), "%d minutes", min);
+        items[n] = item[n]; rights[n] = right[n]; n++;
+    }
+    free(t);
+    if (!n) {
+        char m[500]; snprintf(m, sizeof m, "No open rooms to join right now%s.\n\nHost one yourself (Host, then Open to anyone) and others can find you here.\n\n" FIND_PLAYERS,
+                              other ? " (some are on another version: everyone needs the same one)" : "");
+        const char* b[2] = { "Join the Discord", "Back" };
+        if (choose("Open rooms", m, b, 2, 1, 1) == 0) open_discord();
+        return;
+    }
+    char title[80]; snprintf(title, sizeof title, "Open rooms: %d, with %d player%s", n, players, players == 1 ? "" : "s");
+    int r = list_run(title, items, rights, n, 0, "A / Enter: join     B / Esc: back");
+    if (r == -3) {                                                 /* (no in-game list here: the first few as buttons) */
+        const char* b[7]; int m = n < 6 ? n : 6;
+        for (int i = 0; i < m; i++) b[i] = items[i];
+        b[m] = "Back"; r = choose(title, "Choose a room to join:", b, m + 1, 0, m); if (r == m) r = -1;
+    }
+    if (r < 0 || r >= n) return;
+    char q[400]; snprintf(q, sizeof q, "Join %s?\n\nAn open room is played with people you may not know: the chat hides rude words, and you can mute anyone "
+                         "in the chat (click their name). Your save is backed up first (in the backups folder), and the game restarts for the session.", items[r]);
+    if (!ask_yes("Join an open room", q, "Join")) return;
+    room_backup();
+    env_set("DQIX_ROOM_OPEN", NULL); env_set("DQIX_ROOM_NOTE", NULL); env_set("DQIX_ROOM_PUBLIC", "1");
+    char shown[24]; relay_show_code(code[r], shown, sizeof shown);
+    char ses[64]; snprintf(ses, sizeof ses, "join:%s", shown);
+    restart_with(ses);
+}
+static void kick_player(void) {
+    SessionInfo si; session_info(&si);
+    if (!si.host || si.n < 2) { notice("Only the host can remove a player, while someone else is in the session"); return; }
+    const char* b[SESSION_MAX + 1]; int who[SESSION_MAX], m = 0;
+    for (int k = 1; k < si.n && k < SESSION_MAX; k++) if (!si.gone[k]) { b[m] = si.names[k]; who[m++] = k; }
+    if (!m) return;
+    b[m] = "Cancel";
+    int r = choose("Remove a player", "Who should leave the session? They're told the host removed them, and their DS is switched off for everyone.", b, m + 1, m, m);
+    if (r >= 0 && r < m) session_kick(who[r]);
+}
+
 static void session_action(int id) {
     static const char RESTART[] = "\n\nThe game restarts for this: save your adventure first (in the game) if you haven't.";
     switch (id) {
     case MI_SES_HOST: {
         if (!g_player_name[0] && !ask_name()) return;
-        char text[400]; snprintf(text, sizeof text, "Host a session: your friends join you (up to 3 of them).%s", RESTART);
-        if (!ask_yes("Host a session", text, "Host")) return;
+        char text[900]; snprintf(text, sizeof text, "Host a session: up to 3 others join you.\n\n"
+            "For friends: they join with the code your game shows.\n"
+            "Open to anyone: your room is also listed for every DQIX Enhanced player (Browse open rooms), with a short note. "
+            "In an open room the chat hides rude words, and you can remove a player.%s\n\n" FIND_PLAYERS, RESTART);
+        const char* b[4] = { "Host for friends", "Open to anyone", "Join the Discord", "Cancel" }; int r;
+        while ((r = choose("Host a session", text, b, 4, 0, 3)) == 2) open_discord();
+        if (r != 0 && r != 1) return;
+        if (r == 1) {
+            char* note = ask_text_any("Open room", "A short note for the room list, so others know what you'd like to do (\"story, chapter 5\", "
+                                      "\"grotto farming\", \"new players welcome\"). Or leave it empty:", "", 60);
+            if (!note) return;
+            note[strcspn(note, "\r\n")] = 0;
+            room_backup();
+            env_set("DQIX_ROOM_OPEN", "1"); env_set("DQIX_ROOM_NOTE", note); env_set("DQIX_ROOM_PUBLIC", NULL);
+            free(note);
+        } else { env_set("DQIX_ROOM_OPEN", NULL); env_set("DQIX_ROOM_NOTE", NULL); env_set("DQIX_ROOM_PUBLIC", NULL); }
         char ses[64]; snprintf(ses, sizeof ses, "host:%d", g_session_port);
         restart_with(ses);
         break;
@@ -2582,13 +2836,15 @@ static void session_action(int id) {
         if (!g_player_name[0] && !ask_name()) return;
         char* t = g_win ? ask_text_any("Join a friend",
             "The code your friend's game shows (like DQ-7KF2-QM4P), or their address (like 203.0.113.7:27900). "
-            "The game restarts and connects: save your adventure first if you haven't.", "", 120) : NULL;
+            "The game restarts and connects: save your adventure first if you haven't.\n\n"
+            "No code yet? Find people to play with in the players' Discord (Wireless > Play with friends far away).", "", 120) : NULL;
         if (!t) return;
         char* a = t; while (*a == ' ') a++;
         a[strcspn(a, " \r\n")] = 0;
         if (!a[0]) { free(t); return; }
         char ses[200]; snprintf(ses, sizeof ses, "join:%s", a);
         free(t);
+        env_set("DQIX_ROOM_OPEN", NULL); env_set("DQIX_ROOM_NOTE", NULL); env_set("DQIX_ROOM_PUBLIC", NULL);
         restart_with(ses);
         break;
     }
@@ -2600,6 +2856,12 @@ static void session_action(int id) {
     case MI_SES_START: session_start_now(); break;
     case MI_SES_NAME: ask_name(); break;
     case MI_SES_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Playing with friends far away", SESSION_HELP, g_win); break;
+    case MI_SES_FIND: open_discord(); break;
+    case MI_SES_BROWSE: browse_rooms(); break;
+    case MI_SES_KICK: kick_player(); break;
+    case MI_SES_CHAT_TYPE: if (chat_shown()) chat_type(1); else notice("The chat is there while playing together"); break;
+    case MI_SES_CHAT_QUICK: if (chat_shown()) chat_quick(); else notice("The chat is there while playing together"); break;
+    case MI_SES_CHAT_FOLD: if (chat_shown()) chat_toggle(); else notice("The chat is there while playing together"); break;
     }
 }
 
@@ -3021,6 +3283,7 @@ static void lobby_draw(void) {
  * here, and Start / Copy / Cancel as the menu's buttons. */
 static void lobby_ingame(void) {
     SessionInfo si; session_info(&si);
+    g_lobby_dlg = 1;
     static int kind = -1;                                       /* the buttons shown: 0 host, 1 host can start, 2 joining, 3 failed */
     int want = si.state == 5 ? 3 : !si.host ? 2 : (si.state == 2 && si.n >= 2) ? 1 : 0;
     char text[2400]; size_t o = 0;
@@ -3035,21 +3298,23 @@ static void lobby_ingame(void) {
     if (si.state >= 2 && si.n) ADD("\n");
     if (si.message[0]) ADD("\n%s", si.message);
     else if (si.host) ADD("\n%s", si.n >= 2 ? "When everyone is here, choose Start the game." : "Waiting for friends to join (up to 3)...");
+    if (si.host && si.n < 2 && si.state != 5) ADD("\n\n%s", FIND_PLAYERS);
     else if (si.state == 2) ADD("\nYou're in. The game starts when the host chooses Start.");
 #undef ADD
     if (!ingame_dialog_is_on() || want != kind) {
-        static const char* B0[2] = { "Copy the code", "Cancel" }, *B1[3] = { "Start the game", "Copy the code", "Cancel" }, *B2[1] = { "Cancel" }, *B3[1] = { "Back" };
+        static const char* B0[3] = { "Copy the code", "Join the Discord", "Cancel" }, *B1[3] = { "Start the game", "Copy the code", "Cancel" }, *B2[1] = { "Cancel" }, *B3[1] = { "Back" };
         int r = ingame_dialog_is_on() ? -1 : ingame_dialog_result(NULL);
         if (kind >= 0 && r >= 0) {                              /* a button was chosen */
             const char* b = kind == 0 ? B0[r] : kind == 1 ? B1[r] : kind == 2 ? B2[r] : B3[r];
             if (!strcmp(b, "Start the game")) { if (want == 1) session_start_now(); }
             else if (!strcmp(b, "Copy the code")) { if (si.ready) { SDL_SetClipboardText(si.address); notice("Copied: %s", si.address); } }
+            else if (!strcmp(b, "Join the Discord")) open_discord();
             else if (si.state == 5) restart_with(NULL);
             else if (ask_yes("Cancel", "Stop and play alone? The game restarts.", "Stop")) restart_with(NULL);
         }
         if (ingame_dialog_is_on()) ingame_dialog_cancel();
         kind = want;
-        if (kind == 0) ingame_dialog_begin("Playing with friends far away", text, B0, 2, 0, 1, NULL, 0);
+        if (kind == 0) ingame_dialog_begin("Playing with friends far away", text, B0, 3, 0, 2, NULL, 0);
         else if (kind == 1) ingame_dialog_begin("Playing with friends far away", text, B1, 3, 0, 2, NULL, 0);
         else if (kind == 2) ingame_dialog_begin("Playing with friends far away", text, B2, 1, 0, 0, NULL, 0);
         else ingame_dialog_begin("Playing with friends far away", text, B3, 1, 0, 0, NULL, 0);
@@ -3099,6 +3364,7 @@ static void lobby_hook(void) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
         if (e.type == SDL_QUIT) exit(0);
+        if (chat_event(&e)) continue;                           /* (players can talk in the lobby) */
         if (g_gl && g_win && ingame_menu_is_open()) {            /* the lobby inside the game: its buttons */
             int act = 0;
             if (e.type == SDL_KEYDOWN) ingame_menu_key(e.key.keysym.scancode, &act);
@@ -3127,6 +3393,7 @@ static void lobby_hook(void) {
         if (want > 0 && si.host && si.state == 2 && si.n >= want) { session_start_now(); want = 0; }
     }
     { int act = 0; ingame_menu_pad(g_pad, &act, SDL_GetTicks()); }
+    chat_frame();
     lobby_window();
     lobby_draw();
     SDL_Delay(30);
@@ -3249,7 +3516,7 @@ static void do_action(int id) {
             "Unlock all downloadable content now: switches on every downloadable quest and special guest in "
             "your save when the game starts, without visiting Sellma.", g_win);
         break;
-    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP:
+    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_QUICK: case MI_SES_CHAT_FOLD: case MI_SES_BROWSE: case MI_SES_KICK:
         session_action(id);
         break;
     case MI_SHOT: g_shot_req = 1; break;
@@ -3549,6 +3816,12 @@ static void do_action(int id) {
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_COUNT_ME:
+        g_count_me = !g_count_me;
+        if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */
+        settings_save();
+        notice("%s", g_count_me ? "You're counted in the daily player count (anonymous)" : "Not counted in the player count any more");
+        break;
     case MI_JOIN_DISCORD: open_discord(); break;              /* the players' Discord server: questions, help, news */
     case MI_ABOUT:
         info_box(SDL_MESSAGEBOX_INFORMATION, "About",
@@ -3702,6 +3975,25 @@ static int controls_ingame(void) {
     }
 }
 
+/* the chat box first: clicks on it, and every key while typing in it */
+static int chat_event(const SDL_Event* e) {
+    if (!g_gl || !g_win || !chat_shown()) return 0;
+    Uint32 me = SDL_GetWindowID(g_win);
+    if (chat_typing()) {
+        if (e->type == SDL_KEYDOWN && e->key.windowID == me) { chat_key(e->key.keysym.scancode, (e->key.keysym.mod & KMOD_CTRL) != 0); return 1; }
+        if (e->type == SDL_KEYUP && e->key.windowID == me) return 1;
+        if (e->type == SDL_TEXTINPUT) { chat_text(e->text.text); return 1; }
+    }
+    if ((e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) && e->button.windowID == me) {
+        int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
+        int x = ww > 0 ? e->button.x * dw / ww : e->button.x, y = wh > 0 ? e->button.y * dh / wh : e->button.y;
+        if (e->type == SDL_MOUSEBUTTONUP) return chat_contains(x, y);
+        if (e->button.button == SDL_BUTTON_LEFT) return chat_mouse_down(x, y);
+        return chat_contains(x, y);
+    }
+    return 0;
+}
+
 static void handle_events(void) {
     SDL_Event e;
     if (g_switched_to_dyn && g_frame > 60 && g_win) {             /* v35.1, once: why the screen looks different */
@@ -3715,6 +4007,7 @@ static void handle_events(void) {
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
+        if (chat_event(&e)) continue;
         if (ingame_menu_is_open() && g_win && g_cap_action < 0) {   /* the in-game menu takes the keys and the mouse */
             int act = 0, used = 0;
             if (e.type == SDL_KEYDOWN && e.key.windowID == SDL_GetWindowID(g_win)) {
@@ -3816,6 +4109,7 @@ static void handle_events(void) {
 }
 
 void frontend_frame(void) {
+    if (g_count_done) { g_count_done = 0; settings_save(); }      /* (the player count: the day and number the relay gave) */
     if (g_hidden) { sound_discard(); return; }
     uint64_t t_start = SDL_GetPerformanceCounter();
     if (!g_perf_end) g_perf_end = t_start;
@@ -3840,7 +4134,8 @@ void frontend_frame(void) {
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
-        g_fe_keys = key_bits(ks) | pad_bits();
+        chat_frame();
+        g_fe_keys = (chat_typing() ? 0 : key_bits(ks)) | pad_bits();   /* (typing in the chat: the keys are the chat's) */
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
         g_fast = (g_ff_hold && (controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad))) || always_fast || g_turbo;
         {   /* the controller's own shortcuts (stick clicks, triggers...): when pressed */
@@ -3879,6 +4174,12 @@ void frontend_frame(void) {
         int tx, ty;
         static int dragging;                                  /* the press began on the touch screen */
         int held = (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+        {   /* a press that began on the chat box isn't the stylus */
+            static int on_chat; int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
+            if (held && !dragging && SDL_GetMouseFocus() == g_win) on_chat = ww > 0 && wh > 0 && chat_contains(mx * dw / ww, my * dh / wh);
+            if (!held) on_chat = 0;
+            if (on_chat) held = 0;
+        }
         g_fe_touch = held && to_touch_in(SDL_GetMouseFocus(), mx, my, &tx, &ty, dragging);
         dragging = g_fe_touch;
         if (g_fe_touch) { g_fe_tx = tx; g_fe_ty = ty; }
