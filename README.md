@@ -222,6 +222,21 @@ If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
 LAN (Tailscale, ZeroTier or Radmin VPN) and use the host's address there.
 
+**Chat**: while playing together (and in the lobby), a chat box sits at the
+bottom left with everyone's names. Click the line at its bottom to type
+(Enter sends), or press *Quick* for short messages like "Ready!" or "Wait for
+me!". The arrow folds it into a small tab that shows how many messages are
+new. Click a name to mute that player. With a controller: *Wireless > Play
+with friends far away > Chat*. Messages aren't saved anywhere, and they're
+never in bug reports or screenshots.
+
+**Open rooms**: to play with anyone, choose *Open to anyone* when hosting and
+write a short note ("grotto farming", "story, chapter 5"). Your room is then
+listed in *Wireless > Play with friends far away > Browse open rooms* until
+the session starts, and anyone on the same version can join it. In open
+rooms the chat hides rude words, the host can remove a player (*Remove a
+player*), and your save is copied to the `backups` folder before you play.
+
 No one to play with yet? The players' Discord is the place to find people:
 *Wireless > Play with friends far away > Find people to play with*, or the
 *Join the Discord* button while you host.

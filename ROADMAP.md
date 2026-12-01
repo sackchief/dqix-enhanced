@@ -5,19 +5,11 @@ bottom with the version they arrived in.
 
 ## Next: v36.x, then v37
 
-- [ ] **Chat while playing together** (v37): an MMO-style chat box at the
-      side with who's in the session; an on-screen arrow collapses it (an
-      unread count shows while it's collapsed); click the box to type (the
-      PC keyboard, or an on-screen one with a controller); quick messages
-      ("Ready!", "Wait for me", "Thanks!"); mute; nothing stored, and never
-      in bug reports or replays. Through the relay and direct connections.
-- [ ] **Public rooms** (v37, after chat): "online now" and "in co-op right
-      now"; a host can open a room to anyone, with a short note; a room list
-      with each room's ping; the host can kick, everyone can mute; a word
-      filter on by default; the save backed up before playing with
-      strangers. Cost: the relay's free plan covers only a few hours of
-      sessions a day, so this needs Cloudflare's paid plan (or most sessions
-      on direct connections).
+- [ ] **More for open rooms**: each room's ping in the list (the delay to
+      its host), "online now" beside the counts, and a quick-match button
+      (into a room near your story progress). Cost: the relay's free plan
+      covers only a few hours of sessions a day, so busy open rooms need
+      Cloudflare's paid plan (or most sessions on direct connections).
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
@@ -176,6 +168,11 @@ the same room.
 
 ## Done
 
+- [x] **v36.3**: chat while playing together (the box at the bottom left:
+      names, click to type, Quick messages, mute, folds into a tab with a
+      new-message count; nothing saved); open rooms (host for anyone with a
+      note, Browse open rooms, the word filter, remove a player, the save
+      backed up first); the lobby's window closes when the session starts.
 - [x] **v36.2**: Equip as a screen of its own in Dynamic Widescreen: its
       background beside it (`backdrops/equip.png`), the item's panel cut into
       its parts down the left (name, rarity, description, Used by, numbers);
