@@ -161,10 +161,18 @@ export class Stats {
   constructor(ctx, env) {
     this.ctx = ctx; this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
-    this.sql.exec("DROP TABLE IF EXISTS seen");     // (until v36.4: today's numbers; now the last 24 hours')
     // the numbers seen in the last 24 hours: when last seen, when the number was made, the day it was counted in
     this.sql.exec("CREATE TABLE IF NOT EXISTS recent (id TEXT PRIMARY KEY, t INTEGER, made INTEGER, day TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS daily (day TEXT, kind TEXT, key TEXT, n INTEGER, PRIMARY KEY (day, kind, key))");
+    // (until v36.4 the count was the day's: its numbers, today's if the day hasn't changed, carry on into the last 24 hours')
+    if (this.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'seen'").toArray().length) {
+      const cur = this.sql.exec("SELECT v FROM meta WHERE k = 'day'").toArray()[0];
+      if (cur && cur.v === this.today()) {
+        const now = Date.now();
+        this.sql.exec("INSERT OR IGNORE INTO recent (id, t, made, day) SELECT id, ?, ?, ? FROM seen", now, now, cur.v);
+      }
+      this.sql.exec("DROP TABLE seen");
+    }
   }
   today() {                                         // the day, Eastern time (daylight saving included)
     return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now()));
@@ -187,8 +195,9 @@ export class Stats {
     const now = Date.now();
     const day = this.roll(now);
     if (new URL(req.url).pathname === "/stats") {
-      const last24 = this.sql.exec("SELECT COUNT(*) AS n FROM recent").toArray()[0].n;
       const total = (this.sql.exec("SELECT n FROM daily WHERE day = ? AND kind = 'all'", day).toArray()[0] || { n: 0 }).n;
+      // (everyone counted today played in the last 24 hours: never fewer than today's total)
+      const last24 = Math.max(total, this.sql.exec("SELECT COUNT(*) AS n FROM recent").toArray()[0].n);
       const today = this.sql.exec("SELECT kind, key, n FROM daily WHERE day = ? AND kind != 'all'", day).toArray();
       const days = this.sql.exec("SELECT day, n FROM daily WHERE kind = 'all' ORDER BY day DESC LIMIT 60").toArray();
       return Response.json({ day, last24, total, today, days });
