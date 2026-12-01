@@ -129,6 +129,10 @@ together; every part can still be changed on its own)
   every stat at 999, first strikes, critical hits, full combos, tension,
   coup de grâce, lasting buffs, monsters that can't flee, metal battles,
   max gold and mini medals, 99 of every item (by Duwang2).
+- **Save slots** (Game > Save file): up to ten adventures side by side, each
+  its own save file. Pick one and the game starts again with it; start a new
+  adventure in an empty slot, copy one, or import a save from an emulator
+  into a slot of its own.
 - Coming: a free camera (see the roadmap).
 
 **Multiplayer, from anywhere**

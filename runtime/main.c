@@ -1,5 +1,6 @@
 /* DQIX PC runtime entry point: load the ROM, set up the machine the way the
  * DS firmware leaves it, and run the recompiled game on both CPUs. */
+#include "saveslots.h"
 #include <stdlib.h>
 #include <string.h>
 #include "nds.h"
@@ -83,7 +84,8 @@ int dqix_main(int argc, char** argv) {
     load_rom(argv[1]);
     if (argc > 3) g_frame_limit = strtoull(argv[3], NULL, 0);
     if (argc > 4) g_log_level = atoi(argv[4]);
-    backup_init(argc > 5 ? argv[5] : "dqix.sav");
+    slots_init(argc > 5 ? argv[5] : "dqix.sav");   /* (Game > Save file > Save slots: which file is in use) */
+    backup_init(slots_boot_path());
     atexit(report);
     frontend_init(argc, argv);
     rtc_base();                              /* fix the clock start now (reports replay from it) */

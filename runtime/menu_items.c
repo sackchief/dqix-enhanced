@@ -29,6 +29,8 @@ const MenuItem g_menu_items[] = {
         END,
         SEP,
         SUB("Save &file"),
+            IT(MI_SAVE_SLOTS, "Save &slots (up to 10 adventures)...", NULL),
+            SEP,
             IT(MI_SAVE_EXPORT, "&Export your save (a copy)...", NULL),
             IT(MI_SAVE_IMPORT, "&Import a save (from another copy or an emulator)...", NULL),
         END,

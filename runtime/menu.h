@@ -22,7 +22,7 @@ enum {
     MI_WIDE_DYN = 240, MI_SINGLE, MI_RESET, MI_VOLUME, MI_MUTE, MI_CONTROLS_EDIT,
     MI_CORNER0 = 250,                                                   /* + 0..3: top left, top right, bottom right, bottom left */
     MI_OUTLINE0 = 260,                                                  /* + 0..2: thin, medium, like the DS */
-    MI_SCENE_BARS = 263, MI_SAVE_EXPORT, MI_SAVE_IMPORT,
+    MI_SCENE_BARS = 263, MI_SAVE_EXPORT, MI_SAVE_IMPORT, MI_SAVE_SLOTS,
     MI_SOFT_SHADOWS = 270, MI_SMOOTH_SHADE, MI_HD_TEXT,
     MI_DISCORD = 340, MI_JOIN_DISCORD, MI_COUNT_ME, MI_SES_KICK, MI_SES_BROWSE,
     MI_MUSPACK = 350, MI_MUSRELOAD, MI_MUSFOLDER, MI_MUSNAMES, MI_MUSEXPORT,
