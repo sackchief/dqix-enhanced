@@ -452,9 +452,13 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
                 EQ_PIECE(16, 8, 128, 16, 4, 3, 0.86f);            /* the icon and the name */
                 EQ_PIECE(178, 10, 71, 14, 4, 23, 0.86f);          /* Rarity */
                 EQ_PIECE(16, 28, 160, 71, 3, 43, 0.54f);          /* the description */
-                EQ_PIECE(184, 34, 57, 144, 3, 85, 0.71f);         /* Used by */
-                EQ_PIECE(16, 103, 84, 74, 45.5f, 85, 0.45f);      /* the numbers: their names (room for the longest), */
-                EQ_PIECE(122, 103, 54, 74, 45.5f + 84 * 0.45f, 85, 0.45f);   /* their values beside them: always the same size */
+                /* Used by and the numbers side by side, together as wide as the description above them
+                 * (3 to 3 + 160 * 0.54): the numbers' names with room for the longest (German "Magische
+                 * Medizin" ends at 95), their values beside them, always the same size */
+                const float uk = 0.55f, ux = 3 + 57 * uk + 2, nk = (3 + 160 * 0.54f - ux) / (84 + 54);
+                EQ_PIECE(184, 34, 57, 144, 3, 85, uk);            /* Used by */
+                EQ_PIECE(16, 103, 84, 74, ux, 85, nk);
+                EQ_PIECE(122, 103, 54, 74, ux + 84 * nk, 85, nk);
             }
             #undef EQ_PIECE
         } else
