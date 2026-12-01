@@ -1,6 +1,22 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36.3-nightly3**
+
+- **The main menu's artwork with a saved adventure** (Dynamic Widescreen):
+  with an adventure log, the touch screen shows the Adventure Log window,
+  which hid the picture's match at the screen's edges, so the menu stayed
+  side by side without its artwork. Now the menu is recognised by the top
+  screen alone when it fits exactly.
+
+**New in v36.3-nightly2**
+
+- **Lists and typing work with a controller again**: choosing a save to
+  import (or export), the room list, the on-screen keyboard (a note for an
+  open room, a chat message): the D-pad, the stick and the buttons did
+  nothing there (only the keyboard and the mouse worked). DS A (the right
+  face button) chooses, DS B goes back.
+
 **New in v36.3-nightly1** (since stable v36.2): chat and open rooms, for
 testing before v36.3.
 
