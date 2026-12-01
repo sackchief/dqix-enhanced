@@ -1,6 +1,7 @@
 # DQIX Enhanced
 
 [![Join the Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FCczgRv36NK%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&suffix=%20members&logo=discord&logoColor=white&color=5865F2&style=for-the-badge)](https://discord.gg/CczgRv36NK)
+[![Players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fdqix-relay.dqix-relay-7k2.workers.dev%2Fbadge&style=for-the-badge)](https://dqix-relay.dqix-relay-7k2.workers.dev/stats)
 
 **Dragon Quest IX: Sentinels of the Starry Skies, as a native PC game.**
 
@@ -237,7 +238,8 @@ being played, so we know roughly how many people play. It sends only:
   the day's numbers when the next day starts (Eastern time).
 
 No names, no saves, nothing about you or your PC is sent or kept: only each
-day's totals, which anyone can see on the relay's `/stats` page. To turn it
+day's totals: today's is the *players today* badge at the top, and the
+rest is on the relay's `/stats` page (click the badge). To turn it
 off: *Help > Count me in the daily player count* (or `player_count = 0` in
 `settings.ini`).
 

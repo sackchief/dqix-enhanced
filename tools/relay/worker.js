@@ -71,6 +71,7 @@ export default {
     if (url.pathname === "/") return new Response("DQIX Enhanced relay\n");
     if (url.pathname === "/count") return count(req, url, env);
     if (url.pathname === "/stats") return stats(env);
+    if (url.pathname === "/badge") return badge(env);
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
@@ -141,6 +142,14 @@ p.note{color:#9a9da8;font-size:14px}</style>
 <p class=note>Each game is counted once a day (Help &gt; Count me in the daily player count turns it off).
 Only these totals are kept: no names, no saves, no addresses.</p>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=60" } });
+}
+
+// /badge: today's players for the README's badge (shields.io's "endpoint" badge reads this)
+async function badge(env) {
+  let n = null;
+  try { n = (await (await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/stats")).json()).total; } catch (e) {}
+  return Response.json({ schemaVersion: 1, label: "players today", message: n === null ? "..." : String(n), color: "e8a33d", cacheSeconds: 300 },
+                       { headers: { "cache-control": "max-age=300" } });
 }
 
 export class Stats {
