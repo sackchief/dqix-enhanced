@@ -1,6 +1,22 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36.3-nightly4**
+
+- **The main menu's artwork, evenly bright with a save**: the artwork
+  beside the touch screen was darker than beside the top screen.
+- **Equip's layout only on Equip**: Battle Records' pages (the Quest List,
+  Accolades, the Item List, the Wardrobe...) and "The story so far..."
+  share its parchment, and got cut into Equip's pieces. Thanks to the
+  players on the Discord for the screenshots.
+- **Paste in Join a friend** (#61): Ctrl+V (or Shift+Insert) pastes the
+  host's code into the game's own text boxes, and the on-screen keyboard
+  has a Paste key.
+- **Cheats: experience from battles x2, x3, x4 or x8** (#70): Cheats >
+  Party > Experience from battles. The battle's message still shows the
+  usual amount; your characters get the extra.
+- **The chat starts folded** into its tab: open it when you want it.
+
 **New in v36.3-nightly3**
 
 - **The main menu's artwork with a saved adventure** (Dynamic Widescreen):

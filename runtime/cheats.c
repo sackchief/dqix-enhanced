@@ -88,8 +88,9 @@ static void stat_set(uint32_t p, int s, int v) {
 #define GEM_ID 185                            /* ...gem slime */
 static struct {
     int inf_hp, inf_mp, max_stats, first, info;
-    int coup, tension, perm_buffs, crit, combo, pkj, no_flee;
+    int coup, tension, perm_buffs, crit, combo, pkj, no_flee, xp;
 } S;
+static const int XP_MULT[5] = { 1, 2, 3, 4, 8 };
 static char g_path[512] = "cheats.ini";
 static int g_blocked;
 
@@ -102,6 +103,7 @@ static void save(void) {
     fprintf(f, "# DQIX cheats (the Cheats menu): 1 on, 0 off\n");
     fprintf(f, "infinite_hp=%d\ninfinite_mp=%d\nmax_stats=%d\n", S.inf_hp, S.inf_mp, S.max_stats);
     fprintf(f, "# 0 as usual, 1 the party first, 2 the enemies first\nfirst_strike=%d\n", S.first);
+    fprintf(f, "# experience from battles: 0 as usual, 1 x2, 2 x3, 3 x4, 4 x8\nexperience=%d\n", S.xp);
     fprintf(f, "battle_info=%d\nalways_coup_de_grace=%d\nalways_max_tension=%d\npermanent_buffs=%d\n", S.info, S.coup, S.tension, S.perm_buffs);
     fprintf(f, "always_critical=%d\nalways_max_combo=%d\nenemies_cant_flee=%d\n", S.crit, S.combo, S.no_flee);
     fprintf(f, "# 242 platinum king jewels, 185 gem slimes, 0 as usual\nreplace_monsters_with=%d\n", S.pkj);
@@ -120,6 +122,7 @@ void cheats_load(const char* path) {
         else if (!strcmp(key, "infinite_mp")) S.inf_mp = v != 0;
         else if (!strcmp(key, "max_stats")) S.max_stats = v != 0;
         else if (!strcmp(key, "first_strike")) S.first = v >= 0 && v <= 2 ? v : 0;
+        else if (!strcmp(key, "experience")) S.xp = v >= 0 && v <= 4 ? v : 0;
         else if (!strcmp(key, "battle_info")) S.info = v != 0;
         else if (!strcmp(key, "always_coup_de_grace")) S.coup = v != 0;
         else if (!strcmp(key, "always_max_tension")) S.tension = v != 0;
@@ -175,6 +178,7 @@ int cheats_checked(int id) {
     case MI_CH_INF_MP: return S.inf_mp;
     case MI_CH_MAXSTATS: return S.max_stats;
     case MI_CH_FS0: case MI_CH_FS0 + 1: case MI_CH_FS0 + 2: return S.first == id - MI_CH_FS0;
+    case MI_CH_XP0: case MI_CH_XP0 + 1: case MI_CH_XP0 + 2: case MI_CH_XP0 + 3: case MI_CH_XP0 + 4: return S.xp == id - MI_CH_XP0;
     case MI_CH_INFO: return S.info;
     case MI_CH_COUP: return S.coup;
     case MI_CH_TENSION: return S.tension;
@@ -204,6 +208,13 @@ int cheats_action(int id, const char** msg) {
     case MI_CH_BANK: w32(0x020F6D44, 9999999); *msg = "Gold in the bank: 9,999,999"; return 1;
     case MI_CH_MEDALS: w32(0x020F6D50, 999); *msg = "Mini medals: 999"; return 1;
     case MI_CH_ITEMS99: *msg = items99(); return 1;
+    case MI_CH_XP0: case MI_CH_XP0 + 1: case MI_CH_XP0 + 2: case MI_CH_XP0 + 3: case MI_CH_XP0 + 4: {
+        static char m[80];
+        S.xp = id - MI_CH_XP0;
+        if (S.xp) snprintf(m, sizeof m, "Experience from battles x%d", XP_MULT[S.xp]); else snprintf(m, sizeof m, "Experience as usual");
+        *msg = m;
+        break;
+    }
     case MI_CH_FS0: case MI_CH_FS0 + 1: case MI_CH_FS0 + 2:
         S.first = id - MI_CH_FS0;
         *msg = S.first == 1 ? "The party always strikes first" : S.first == 2 ? "The enemies always strike first" : "First strikes as usual";
@@ -288,6 +299,36 @@ static const char* battle_info(void) {
     }
     return k ? t : NULL;
 }
+/* Experience x2..x8 (#70): each member keeps a row of experience, one number per vocation (char +
+ * 0x134..0x167; the vocation played is the one that grows). During a battle (the battle overlay
+ * loaded: the experience comes at its end), what a number gains is multiplied; outside battles
+ * nothing is touched (loading a save, quests). Up to 9,999,999. */
+#define XP_ROW 0x134u
+#define XP_N 13
+static void xp_mult(void) {
+    static uint32_t who[4], seen[4][XP_N]; static int have;
+    if (!S.xp || !in_battle()) { have = 0; return; }
+    uint32_t p[4]; int n = party(p);
+    for (int i = 0; i < n; i++) {
+        uint32_t c = char_of(p[i]);
+        if (!c || !valid(c + XP_ROW) || !valid(c + XP_ROW + 4 * XP_N - 1)) continue;
+        if (!have || who[i] != c) {                            /* (the battle's first look, or another member here) */
+            who[i] = c; for (int k = 0; k < XP_N; k++) seen[i][k] = r32(c + XP_ROW + 4 * k);
+            continue;
+        }
+        for (int k = 0; k < XP_N; k++) {
+            uint32_t a = c + XP_ROW + 4 * k, v = r32(a);
+            if (v > seen[i][k] && v - seen[i][k] < 5000000u) {
+                uint64_t more = (uint64_t)(v - seen[i][k]) * (uint64_t)(XP_MULT[S.xp] - 1), nv = v + more;
+                if (nv > 9999999u) nv = v > 9999999u ? v : 9999999u;
+                w32(a, (uint32_t)nv); v = (uint32_t)nv;
+            }
+            seen[i][k] = v;
+        }
+    }
+    have = 1;
+}
+
 const char* cheats_frame(void) {
     if (!on()) return NULL;
     if (!valid(r32(GAMESTATE + 8)) && !valid(r32(GAMESTATE + 12))) return NULL;   /* no game objects yet */
@@ -297,6 +338,7 @@ const char* cheats_frame(void) {
     }
     battle_cheats();
     perm_buffs();
+    xp_mult();
     return S.info ? battle_info() : NULL;
 }
 
