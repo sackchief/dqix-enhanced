@@ -1756,7 +1756,11 @@ static void menu_backdrop_update(int a_on_top, int on, int lenient) {
                 if (gg[h] > 0.1 && gg[h] < 1.6 && mm[h] < 0.15f) strong++;
                 else if (!(gg[h] <= 0.1 && mm[h] < 0.35f)) ok = 0;
             }
-            if (!strong || (!lenient && strong < 2)) ok = 0;      /* (one screen alone: only from the title or the menu) */
+            /* with a save, the touch screen's Adventure Log and menu windows cover much of its edges: one
+             * screen fitting almost exactly, the other roughly, is the main menu too */
+            int exact = (gg[0] > 0.1 && gg[0] < 1.6 && mm[0] < 0.05f && mm[1] < 0.5f) || (gg[1] > 0.1 && gg[1] < 1.6 && mm[1] < 0.05f && mm[0] < 0.5f);
+            if (exact) { ok = 1; if (!strong) strong = 1; }
+            if (!strong || (!lenient && strong < 2 && !exact)) ok = 0;   /* (one screen alone: only from the title or the menu) */
             if (ok && mm[0] + mm[1] < best) { best = mm[0] + mm[1]; g_bd_cur = b; for (int h = 0; h < 2; h++) { gain[h] = gg[h]; off[h] = oo[h]; med[h] = mm[h]; } }
         }
     }
