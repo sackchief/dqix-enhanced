@@ -221,6 +221,26 @@ If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
 LAN (Tailscale, ZeroTier or Radmin VPN) and use the host's address there.
 
+No one to play with yet? The players' Discord is the place to find people:
+*Wireless > Play with friends far away > Find people to play with*, or the
+*Join the Discord* button while you host.
+
+## The player count
+
+Once a day, when the game starts, it tells DQIX Enhanced's relay that it's
+being played, so we know roughly how many people play. It sends only:
+
+- the version (like v36.2), the system (Windows, Linux, Steam Deck or Mac)
+  and the game's region (USA or Europe);
+- the day and a random number the relay gave it the last time, so each game
+  is counted once a day. The relay makes a new number every day, and deletes
+  the day's numbers when the next day starts (Eastern time).
+
+No names, no saves, nothing about you or your PC is sent or kept: only each
+day's totals, which anyone can see on the relay's `/stats` page. To turn it
+off: *Help > Count me in the daily player count* (or `player_count = 0` in
+`settings.ini`).
+
 ## Updating
 
 The game checks for a new stable version when it starts and asks before

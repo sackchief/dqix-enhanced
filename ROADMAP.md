@@ -5,6 +5,19 @@ bottom with the version they arrived in.
 
 ## Next: v36.x, then v37
 
+- [ ] **Chat while playing together** (v37): an MMO-style chat box at the
+      side with who's in the session; an on-screen arrow collapses it (an
+      unread count shows while it's collapsed); click the box to type (the
+      PC keyboard, or an on-screen one with a controller); quick messages
+      ("Ready!", "Wait for me", "Thanks!"); mute; nothing stored, and never
+      in bug reports or replays. Through the relay and direct connections.
+- [ ] **Public rooms** (v37, after chat): "online now" and "in co-op right
+      now"; a host can open a room to anyone, with a short note; a room list
+      with each room's ping; the host can kick, everyone can mute; a word
+      filter on by default; the save backed up before playing with
+      strangers. Cost: the relay's free plan covers only a few hours of
+      sessions a day, so this needs Cloudflare's paid plan (or most sessions
+      on direct connections).
 - [ ] **A first-launch choice**: "Like the DS" or "Enhanced (sharper 3D,
       Basic Widescreen)", asked once on a new install, so new players find
       what the project can do. Existing players keep their settings.
@@ -165,7 +178,9 @@ the same room.
 
 - [x] **v36.2**: Equip as a screen of its own in Dynamic Widescreen: its
       background beside it (`backdrops/equip.png`), the item's panel cut into
-      its parts down the left (name, rarity, description, Used by, numbers).
+      its parts down the left (name, rarity, description, Used by, numbers);
+      Find people to play with (the Discord, when hosting); the daily player
+      count (the relay's `/count` and `/stats`).
 - [x] **v36.1**: F12 screenshots of the whole window as you see it, at full
       size, as PNGs in a `screenshots` folder named by date and time (were
       the DS's two screens as BMPs, numbered from 0 at every launch); the

@@ -31,3 +31,8 @@ int relay_broken(void);
 
 /* where to write what happens (session/front.log) */
 void relay_set_log(void (*fn)(const char* line));
+
+/* the daily player count (the relay's /count): day and id in and out (what the
+ * relay gave last time; empty at first). 1 = counted. Blocks: call it from a
+ * thread of its own. */
+int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in);

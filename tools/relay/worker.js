@@ -1,7 +1,8 @@
 // DQIX Enhanced relay: lets friends play together when neither can open a
 // port (apartment and mobile internet, locked routers). Both games connect
 // OUT to this (a WebSocket), which every network allows; a short code ties
-// them together, and this passes the bytes between them. Nothing is stored.
+// them together, and this passes the bytes between them. Nothing about the
+// sessions is stored (only the daily player count's totals: count, below).
 //
 //   wss://<this>/room/<CODE>?role=host&app=dqix-enhanced&proto=2&ver=v34.2   the host (one per code)
 //   wss://<this>/room/<CODE>?role=join&app=dqix-enhanced&proto=2&ver=v34.2   a friend (up to 254 per code)
@@ -68,6 +69,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response("DQIX Enhanced relay\n");
+    if (url.pathname === "/count") return count(req, url, env);
+    if (url.pathname === "/stats") return stats(env);
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
@@ -86,6 +89,105 @@ export default {
     }
   },
 };
+
+// ---------------------------------------------------------------- the daily player count
+// Once a day each game visits /count (a WebSocket, as the sessions: runtime/relay.c,
+// relay_count) with its version, its system (windows, linux, steamdeck, mac), the
+// game's region (usa, eur), and the day and number this gave it last time. A new
+// day (Eastern time) or no number: this makes a new one and counts it; the same
+// number the same day: counted already. It answers "<day> <number>". Each day's
+// numbers are deleted when the next day starts: only the totals are kept (Stats).
+// Nothing else is received or kept: no names, no saves, no addresses.
+async function count(req, url, env) {
+  if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
+  if (url.searchParams.get("app") !== APP) return refuseHere(WHO, 4002, "not this app");
+  const q = (k) => url.searchParams.get(k) || "";
+  let answer = "";
+  try {
+    const r = await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/count", {
+      method: "POST", body: JSON.stringify({ ver: q("ver"), sys: q("sys"), region: q("region"), day: q("day"), id: q("id") }) });
+    if (r.ok) answer = await r.text();
+  } catch (e) { /* the allowance is used up: not counted today */ }
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  if (answer) server.send(answer);
+  server.close(1000, "counted");
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+// /stats: the totals, for anyone (there is nothing else to show)
+async function stats(env) {
+  let d;
+  try { d = await (await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/stats")).json(); }
+  catch (e) { return new Response("The stats can't be read right now.\n", { status: 503 }); }
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const part = (kind) => {
+    const rows = d.today.filter((r) => r.kind === kind).sort((a, b) => b.n - a.n);
+    return rows.length ? rows.map((r) => `<tr><td>${esc(r.key)}</td><td>${r.n}</td></tr>`).join("") : "<tr><td colspan=2>none yet</td></tr>";
+  };
+  const days = d.days.map((r) => `<tr><td>${esc(r.day)}</td><td>${r.n}</td></tr>`).join("") || "<tr><td colspan=2>none yet</td></tr>";
+  const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>DQIX Enhanced players</title>
+<style>body{font:16px system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;background:#14161c;color:#e8e6e1}
+h1{font-size:22px}h2{font-size:17px;margin-top:28px}.big{font-size:44px;font-weight:700;color:#f2c14e}
+table{border-collapse:collapse;width:100%}td{padding:5px 8px;border-bottom:1px solid #2c3040}td:last-child{text-align:right}
+p.note{color:#9a9da8;font-size:14px}</style>
+<h1>DQIX Enhanced: players</h1>
+<p>Today (${esc(d.day)}, Eastern time)</p><div class=big>${d.total}</div>
+<h2>By version</h2><table>${part("ver")}</table>
+<h2>By system</h2><table>${part("sys")}</table>
+<h2>By the game's region</h2><table>${part("region")}</table>
+<h2>Each day</h2><table>${days}</table>
+<p class=note>Each game is counted once a day (Help &gt; Count me in the daily player count turns it off).
+Only these totals are kept: no names, no saves, no addresses.</p>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=60" } });
+}
+
+export class Stats {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)");   // today's numbers only
+    this.sql.exec("CREATE TABLE IF NOT EXISTS daily (day TEXT, kind TEXT, key TEXT, n INTEGER, PRIMARY KEY (day, kind, key))");
+  }
+  today() {                                         // the day, Eastern time (daylight saving included)
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+  roll() {                                          // a new day: yesterday's numbers are deleted (its totals stay)
+    const day = this.today();
+    const cur = this.sql.exec("SELECT v FROM meta WHERE k = 'day'").toArray()[0];
+    if (!cur || cur.v !== day) {
+      this.sql.exec("DELETE FROM seen");
+      this.sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('day', ?)", day);
+      this.sql.exec("DELETE FROM daily WHERE day < ?", new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10));
+    }
+    return day;
+  }
+  add(day, kind, key) {
+    this.sql.exec("INSERT INTO daily (day, kind, key, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1", day, kind, key);
+  }
+  async fetch(req) {
+    const day = this.roll();
+    if (new URL(req.url).pathname === "/stats") {
+      const total = (this.sql.exec("SELECT n FROM daily WHERE day = ? AND kind = 'all'", day).toArray()[0] || { n: 0 }).n;
+      const today = this.sql.exec("SELECT kind, key, n FROM daily WHERE day = ? AND kind != 'all'", day).toArray();
+      const days = this.sql.exec("SELECT day, n FROM daily WHERE kind = 'all' ORDER BY day DESC LIMIT 60").toArray();
+      return Response.json({ day, total, today, days });
+    }
+    let b = {};
+    try { b = await req.json(); } catch (e) {}
+    const pick = (v, ok) => (typeof v === "string" && ok(v) ? v : "other");
+    const ver = pick(b.ver, (v) => /^v[0-9][0-9a-z.\-]{0,24}$/.test(v));
+    const sys = pick(b.sys, (v) => ["windows", "linux", "steamdeck", "mac"].includes(v));
+    const region = pick(b.region, (v) => ["usa", "eur"].includes(v));
+    let id = typeof b.id === "string" && /^[0-9a-f]{32}$/.test(b.id) && b.day === day ? b.id : "";
+    if (id && this.sql.exec("SELECT id FROM seen WHERE id = ?", id).toArray().length) return new Response(`${day} ${id}`);   // counted today already
+    if (!id) id = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    this.sql.exec("INSERT OR IGNORE INTO seen (id) VALUES (?)", id);
+    this.add(day, "all", ""); this.add(day, "ver", ver); this.add(day, "sys", sys); this.add(day, "region", region);
+    return new Response(`${day} ${id}`);
+  }
+}
 
 function refuseHere(text, code, reason) {           // a message, then closed: outside any room
   const [client, server] = Object.values(new WebSocketPair());

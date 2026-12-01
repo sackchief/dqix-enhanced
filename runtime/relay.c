@@ -563,3 +563,32 @@ int relay_join_start(const char* code, int* port, char* why, size_t wn) {
     spawn(pump_thread, NULL);
     return 1;
 }
+
+/* ---------------------------------------------------------------- the daily player count */
+/* One short visit to the relay (tools/relay/worker.js, /count): it counts this
+ * game once a day. Sent: this version, the system, the game's region, and the
+ * day and number the relay gave last time (nothing else; no names, no saves).
+ * The relay keeps only each day's totals: a new day, a new number (it makes
+ * it), and the day before's numbers are deleted. */
+int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in) {
+    const char* base = relay_url();
+    if (!base || !base[0]) return 0;
+    size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
+    char safe_day[16] = "", safe_id[40] = "";
+    for (size_t i = 0, j = 0; day[i] && j < sizeof safe_day - 1; i++) if ((day[i] >= '0' && day[i] <= '9') || day[i] == '-') safe_day[j++] = day[i];
+    for (size_t i = 0, j = 0; id[i] && j < sizeof safe_id - 1; i++) if ((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f')) safe_id[j++] = id[i];
+    char url[800]; snprintf(url, sizeof url, "%.*s/count?app=dqix-enhanced&ver=%s&sys=%s&region=%s&day=%s&id=%s",
+                            (int)bl, base, DQIX_VERSION, sys, region, safe_day, safe_id);
+    char why[200];
+    Ws* w = ws_open(url, why, sizeof why);
+    if (!w) return 0;
+    uint8_t* m; size_t n; int ok = 0;
+    if (ws_recv(w, &m, &n)) {                                   /* "<day> <number>" */
+        char t[80]; snprintf(t, sizeof t, "%.*s", (int)(n < 79 ? n : 79), (const char*)m);
+        char d[16], k[40];
+        if (sscanf(t, "%15s %39s", d, k) == 2) { snprintf(day, dn, "%s", d); snprintf(id, in, "%s", k); ok = 1; }
+        free(m);
+    }
+    ws_close(w); ws_destroy(w);
+    return ok;
+}

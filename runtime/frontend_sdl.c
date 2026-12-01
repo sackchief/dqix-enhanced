@@ -32,6 +32,7 @@
 #include <direct.h>                                         /* _mkdir */
 #endif
 #include "nds.h"
+#include "relay.h"
 #include "frontend.h"
 #include "gl_render.h"
 #include "discord.h"
@@ -51,6 +52,7 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#include <pthread.h>
 #endif
 
 #define DS_FPS 59.8261
@@ -634,6 +636,48 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
+/* ---------------------------------------------------------------- the daily player count
+ * (Help > Count me...; README "The player count"): once a day the relay counts this game.
+ * Sent: the version, the system, the game's region, and the day and number the relay gave
+ * last time (it makes a new number each day); the relay keeps each day's totals only. */
+static int g_count_me = 1;
+static char g_count_day[16], g_count_id[40];
+static volatile int g_count_done;                /* the visit's answer came: saved by the main thread */
+static const char* count_system(void) {
+#ifdef _WIN32
+    return "windows";
+#elif defined(__APPLE__)
+    return "mac";
+#else
+    const char* e = getenv("SteamDeck");                        /* (set by Steam on the Deck) */
+    if (e && atoi(e)) return "steamdeck";
+    FILE* f = fopen("/sys/devices/virtual/dmi/id/board_vendor", "r");
+    char v[32] = ""; if (f) { if (!fgets(v, sizeof v, f)) v[0] = 0; fclose(f); }
+    return !strncmp(v, "Valve", 5) ? "steamdeck" : "linux";
+#endif
+}
+#ifdef _WIN32
+static DWORD WINAPI count_thread(LPVOID a) {
+#else
+static void* count_thread(void* a) {
+#endif
+    (void)a;
+    char day[16], id[40];
+    snprintf(day, sizeof day, "%s", g_count_day); snprintf(id, sizeof id, "%s", g_count_id);
+    if (relay_count(count_system(), g_rom && rom_is_eur() ? "eur" : "usa", day, sizeof day, id, sizeof id)) {
+        snprintf(g_count_day, sizeof g_count_day, "%s", day); snprintf(g_count_id, sizeof g_count_id, "%s", id);
+        g_count_done = 1;
+    }
+    return 0;
+}
+static void player_count_start(void) {
+    if (!g_count_me || g_headless || getenv("DQIX_MENU_TEST") || getenv("DQIX_INPUT_FILE") || getenv("DQIX_NO_COUNT")) return;   /* (not tests or replays) */
+#ifdef _WIN32
+    HANDLE h = CreateThread(NULL, 0, count_thread, NULL, 0, NULL); if (h) CloseHandle(h);
+#else
+    pthread_t t; if (pthread_create(&t, NULL, count_thread, NULL) == 0) pthread_detach(t);
+#endif
+}
 static int g_confirm_quit = 1;                   /* Esc / closing the window asks first */
 static char g_update_skip[32];                   /* ...but not this one (the player said so) */
 static int g_net_want = 1;                     /* the menu's "connect" check: on for a new install (settings.ini keeps each player's choice) */
@@ -690,6 +734,9 @@ static void settings_load(void) {
         }
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
+        if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
+        if (!strcmp(key, "player_count_day")) { snprintf(g_count_day, sizeof g_count_day, "%s", val); continue; }
+        if (!strcmp(key, "player_count_number")) { snprintf(g_count_id, sizeof g_count_id, "%s", val); continue; }
         if (!strcmp(key, "confirm_quit")) { g_confirm_quit = atoi(val) != 0; continue; }
         if (!strcmp(key, "fast_forward")) { g_ff_hold = !strcmp(val, "hold"); continue; }
         if (!strcmp(key, "update_skip")) { snprintf(g_update_skip, sizeof g_update_skip, "%s", val); continue; }
@@ -869,6 +916,9 @@ static void settings_save(void) {
     fprintf(f, "player_name = %s\n", g_player_name);
     fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
     fprintf(f, "update_check = %d\n", g_update_auto);
+    fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
+    fprintf(f, "player_count = %d\n", g_count_me);
+    fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
     fprintf(f, "# Esc or closing the window asks before quitting (0: quits at once)\n");
     fprintf(f, "confirm_quit = %d\n", g_confirm_quit);
     fprintf(f, "# Tab (fast forward): toggle (press once on, once off) or hold\n");
@@ -1151,6 +1201,7 @@ void frontend_init(int argc, char** argv) {
             ingame_menu_set_shells(keep, N_SHELLS);
             ingame_menu_set_values(menu_value_get, menu_value_adjust); }
         if (g_update_auto && !session_requested() && update_project_dir()) update_check_async();
+        player_count_start();
         update_actual();
         menu_sync();
         layout_window();
@@ -2258,6 +2309,7 @@ static void menu_sync(void) {
     int wide = g_wide && g_gl && !g_side_by_side;
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
+    menu_check(MI_COUNT_ME, g_count_me);
     menu_check(MI_TURBO, g_turbo);
     menu_check(MI_DLC, g_opt.dlc);
     menu_check(MI_NET, g_net_want);
@@ -2594,6 +2646,8 @@ static void restart_with(const char* session) {
 }
 
 static int choose(const char* title, const char* text, const char* const* buttons, int n, int def, int cancel);
+static void open_discord(void);
+#define FIND_PLAYERS "No one to play with yet? The players' Discord is the place to find people."
 static int ask_yes(const char* title, const char* text, const char* yes) {
     const char* b[2] = { yes, "Cancel" };
     return choose(title, text, b, 2, 0, 1) == 0;
@@ -2614,8 +2668,10 @@ static void session_action(int id) {
     switch (id) {
     case MI_SES_HOST: {
         if (!g_player_name[0] && !ask_name()) return;
-        char text[400]; snprintf(text, sizeof text, "Host a session: your friends join you (up to 3 of them).%s", RESTART);
-        if (!ask_yes("Host a session", text, "Host")) return;
+        char text[600]; snprintf(text, sizeof text, "Host a session: your friends join you (up to 3 of them).%s\n\n" FIND_PLAYERS, RESTART);
+        const char* b[3] = { "Host", "Join the Discord", "Cancel" }; int r;
+        while ((r = choose("Host a session", text, b, 3, 0, 2)) == 1) open_discord();
+        if (r != 0) return;
         char ses[64]; snprintf(ses, sizeof ses, "host:%d", g_session_port);
         restart_with(ses);
         break;
@@ -2624,7 +2680,8 @@ static void session_action(int id) {
         if (!g_player_name[0] && !ask_name()) return;
         char* t = g_win ? ask_text_any("Join a friend",
             "The code your friend's game shows (like DQ-7KF2-QM4P), or their address (like 203.0.113.7:27900). "
-            "The game restarts and connects: save your adventure first if you haven't.", "", 120) : NULL;
+            "The game restarts and connects: save your adventure first if you haven't.\n\n"
+            "No code yet? Find people to play with in the players' Discord (Wireless > Play with friends far away).", "", 120) : NULL;
         if (!t) return;
         char* a = t; while (*a == ' ') a++;
         a[strcspn(a, " \r\n")] = 0;
@@ -2642,6 +2699,7 @@ static void session_action(int id) {
     case MI_SES_START: session_start_now(); break;
     case MI_SES_NAME: ask_name(); break;
     case MI_SES_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Playing with friends far away", SESSION_HELP, g_win); break;
+    case MI_SES_FIND: open_discord(); break;
     }
 }
 
@@ -3077,21 +3135,23 @@ static void lobby_ingame(void) {
     if (si.state >= 2 && si.n) ADD("\n");
     if (si.message[0]) ADD("\n%s", si.message);
     else if (si.host) ADD("\n%s", si.n >= 2 ? "When everyone is here, choose Start the game." : "Waiting for friends to join (up to 3)...");
+    if (si.host && si.n < 2 && si.state != 5) ADD("\n\n%s", FIND_PLAYERS);
     else if (si.state == 2) ADD("\nYou're in. The game starts when the host chooses Start.");
 #undef ADD
     if (!ingame_dialog_is_on() || want != kind) {
-        static const char* B0[2] = { "Copy the code", "Cancel" }, *B1[3] = { "Start the game", "Copy the code", "Cancel" }, *B2[1] = { "Cancel" }, *B3[1] = { "Back" };
+        static const char* B0[3] = { "Copy the code", "Join the Discord", "Cancel" }, *B1[3] = { "Start the game", "Copy the code", "Cancel" }, *B2[1] = { "Cancel" }, *B3[1] = { "Back" };
         int r = ingame_dialog_is_on() ? -1 : ingame_dialog_result(NULL);
         if (kind >= 0 && r >= 0) {                              /* a button was chosen */
             const char* b = kind == 0 ? B0[r] : kind == 1 ? B1[r] : kind == 2 ? B2[r] : B3[r];
             if (!strcmp(b, "Start the game")) { if (want == 1) session_start_now(); }
             else if (!strcmp(b, "Copy the code")) { if (si.ready) { SDL_SetClipboardText(si.address); notice("Copied: %s", si.address); } }
+            else if (!strcmp(b, "Join the Discord")) open_discord();
             else if (si.state == 5) restart_with(NULL);
             else if (ask_yes("Cancel", "Stop and play alone? The game restarts.", "Stop")) restart_with(NULL);
         }
         if (ingame_dialog_is_on()) ingame_dialog_cancel();
         kind = want;
-        if (kind == 0) ingame_dialog_begin("Playing with friends far away", text, B0, 2, 0, 1, NULL, 0);
+        if (kind == 0) ingame_dialog_begin("Playing with friends far away", text, B0, 3, 0, 2, NULL, 0);
         else if (kind == 1) ingame_dialog_begin("Playing with friends far away", text, B1, 3, 0, 2, NULL, 0);
         else if (kind == 2) ingame_dialog_begin("Playing with friends far away", text, B2, 1, 0, 0, NULL, 0);
         else ingame_dialog_begin("Playing with friends far away", text, B3, 1, 0, 0, NULL, 0);
@@ -3291,7 +3351,7 @@ static void do_action(int id) {
             "Unlock all downloadable content now: switches on every downloadable quest and special guest in "
             "your save when the game starts, without visiting Sellma.", g_win);
         break;
-    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP:
+    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND:
         session_action(id);
         break;
     case MI_SHOT: g_shot_req = 1; break;
@@ -3574,6 +3634,12 @@ static void do_action(int id) {
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_COUNT_ME:
+        g_count_me = !g_count_me;
+        if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */
+        settings_save();
+        notice("%s", g_count_me ? "You're counted in the daily player count (anonymous)" : "Not counted in the player count any more");
+        break;
     case MI_JOIN_DISCORD: open_discord(); break;              /* the players' Discord server: questions, help, news */
     case MI_ABOUT:
         info_box(SDL_MESSAGEBOX_INFORMATION, "About",
@@ -3835,6 +3901,7 @@ static void handle_events(void) {
 }
 
 void frontend_frame(void) {
+    if (g_count_done) { g_count_done = 0; settings_save(); }      /* (the player count: the day and number the relay gave) */
     if (g_hidden) { sound_discard(); return; }
     uint64_t t_start = SDL_GetPerformanceCounter();
     if (!g_perf_end) g_perf_end = t_start;
