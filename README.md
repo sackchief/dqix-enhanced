@@ -49,6 +49,16 @@ the DS's screen.
 </tr>
 <tr><td colspan="2">Exploring: the field fills the screen, the map stays in the top left, and the game's own windows move right, clear of it.</td></tr>
 <tr>
+<td><img src="docs/images/ds-5.jpg" alt="Equip on the DS screens"></td>
+<td><img src="docs/images/enhanced-5.jpg" alt="Equip in Dynamic Widescreen"></td>
+</tr>
+<tr><td colspan="2">Equip: the background fills the window, and the item's details are laid out down the left beside your hero.</td></tr>
+<tr>
+<td><img src="docs/images/ds-6.jpg" alt="The main menu on the DS screens"></td>
+<td><img src="docs/images/enhanced-6.jpg" alt="The main menu in Dynamic Widescreen"></td>
+</tr>
+<tr><td colspan="2">The main menu: both screens stacked in the middle, framed by custom artwork of the sky and the tower.</td></tr>
+<tr>
 <td><img src="docs/images/ds-3.jpg" alt="Choosing commands on the DS screens"></td>
 <td><img src="docs/images/enhanced-3.jpg" alt="Choosing commands in Dynamic Widescreen"></td>
 </tr>
