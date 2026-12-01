@@ -2,7 +2,7 @@
 
 [![Join the Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FCczgRv36NK%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&suffix=%20members&logo=discord&logoColor=white&color=5865F2&style=for-the-badge)](https://discord.gg/CczgRv36NK)
 
-[![Players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fdqix-relay.dqix-relay-7k2.workers.dev%2Fbadge&style=for-the-badge)](https://dqix-relay.dqix-relay-7k2.workers.dev/stats)
+[![Players in the last 24 hours](https://img.shields.io/endpoint?url=https%3A%2F%2Fdqix-relay.dqix-relay-7k2.workers.dev%2Fbadge&style=for-the-badge)](https://dqix-relay.dqix-relay-7k2.workers.dev/stats)
 
 **Dragon Quest IX: Sentinels of the Starry Skies, as a native PC game.**
 
@@ -258,19 +258,19 @@ No one to play with yet? The players' Discord is the place to find people:
 
 ## The player count
 
-Once a day, when the game starts, it tells DQIX Enhanced's relay that it's
-being played, so we know roughly how many people play. It sends only:
+When the game starts, it tells DQIX Enhanced's relay that it's being played,
+so we know roughly how many people play. It sends only:
 
 - the version (like v36.2), the system (Windows, Linux, Steam Deck or Mac)
   and the game's region (USA or Europe);
-- the day and a random number the relay gave it the last time, so each game
-  is counted once a day. The relay makes a new number every day, and deletes
-  the day's numbers when the next day starts (Eastern time).
+- a random number the relay gave it the last time, so each game is counted
+  once. The relay replaces a game's number with a new one once it's a day
+  old, and deletes a number nobody has used for 24 hours.
 
-No names, no saves, nothing about you or your PC is sent or kept: only each
-day's totals: today's is the *players today* badge at the top, and the
-rest is on the relay's `/stats` page (click the badge). To turn it
-off: *Help > Count me in the daily player count* (or `player_count = 0` in
+No names, no saves, nothing about you or your PC is sent or kept. The badge
+at the top is how many games were played in the last 24 hours; the relay's
+`/stats` page (click the badge) also has each day's totals. To turn it off:
+*Help > Count me in the daily player count* (or `player_count = 0` in
 `settings.ini`).
 
 ## Updating
