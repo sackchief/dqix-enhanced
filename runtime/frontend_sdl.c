@@ -1400,6 +1400,7 @@ static void test_pad_hook(void) {
             if (idx >= 0) { vj = SDL_JoystickOpen(idx); if (!g_pad && SDL_IsGameController(idx)) g_pad = SDL_GameControllerOpen(idx); }
         }
     }
+    { static int clip; const char* c = getenv("DQIX_TEST_CLIP"); if (c && !clip && g_win) { clip = 1; SDL_SetClipboardText(c); } }
     if (!e || !vj) return;
     Uint32 now = SDL_GetTicks();
     for (int i = 0; i < 32; i++) if (ups[i] && now >= up_at[i]) { SDL_JoystickSetVirtualButton(vj, i, 0); ups[i] = 0; }

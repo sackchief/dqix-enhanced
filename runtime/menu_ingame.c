@@ -222,6 +222,19 @@ void ingame_text_input(const char* utf8) {                      /* typed on a ke
     if ((int)(l + a) > g_txt.max) return;
     memcpy(g_txt.buf + l, utf8, a + 1); g_dirty = 1;
 }
+static void txt_paste(void) {                                   /* the clipboard (one line; what fits) */
+    char* c = SDL_GetClipboardText();
+    if (!c) return;
+    char t[1200]; size_t o = 0;
+    for (const char* p = c; *p && o < sizeof t - 1; p++) t[o++] = (*p == '\n' || *p == '\r' || *p == '\t') ? ' ' : *p;
+    t[o] = 0; SDL_free(c);
+    while (o > 0 && t[o - 1] == ' ') t[--o] = 0;                    /* (a copied code often ends with a line break) */
+    char* s = t; while (*s == ' ') s++;
+    size_t room = (size_t)g_txt.max - strlen(g_txt.buf), n = strlen(s);
+    if (n > room) { n = room; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--; }
+    s[n] = 0;
+    ingame_text_input(s);
+}
 static void txt_del(void) {                                     /* the last letter (a whole UTF-8 one) */
     size_t l = strlen(g_txt.buf);
     while (l > 0) { l--; if (((unsigned char)g_txt.buf[l] & 0xC0) != 0x80) break; }
@@ -232,12 +245,13 @@ static void txt_press(void) {                                   /* the chosen ke
     else if (g_txt.kx == 0) g_txt.shift = !g_txt.shift;
     else if (g_txt.kx == 1) ingame_text_input(" ");
     else if (g_txt.kx == 2) txt_del();
+    else if (g_txt.kx == 3) txt_paste();
     else { g_txt.result = 1; g_txt.on = 0; }
     g_dirty = 1;
 }
 static void txt_move(int dx, int dy) {
-    if (dy) { g_txt.ky = (g_txt.ky + dy + 5) % 5; if (g_txt.ky == 4 && g_txt.kx > 3) g_txt.kx = 3; }
-    if (dx) { int w = g_txt.ky == 4 ? 4 : 10; g_txt.kx = (g_txt.kx + dx + w) % w; }
+    if (dy) { g_txt.ky = (g_txt.ky + dy + 5) % 5; if (g_txt.ky == 4 && g_txt.kx > 4) g_txt.kx = 4; }
+    if (dx) { int w = g_txt.ky == 4 ? 5 : 10; g_txt.kx = (g_txt.kx + dx + w) % w; }
     g_dirty = 1;
 }
 
@@ -246,6 +260,8 @@ static int on_value(void) { return g_open && g_nrows && g_rows[g_sel[g_depth]].v
 int ingame_menu_key(SDL_Scancode k, int* action) {
     if (!g_dlg.on && g_txt.on) {                                     /* typing: the keyboard types (SDL_TEXTINPUT), these edit */
         if (k == SDL_SCANCODE_BACKSPACE) txt_del();
+        else if (k == SDL_SCANCODE_V && (SDL_GetModState() & KMOD_CTRL)) txt_paste();
+        else if (k == SDL_SCANCODE_INSERT && (SDL_GetModState() & KMOD_SHIFT)) txt_paste();
         else if (k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER) { g_txt.result = 1; g_txt.on = 0; g_dirty = 1; }
         else if (k == SDL_SCANCODE_ESCAPE) { g_txt.result = 0; g_txt.on = 0; g_dirty = 1; }
         return 1;
@@ -513,22 +529,22 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
         int kw = (pw - 2 * pad - 9 * kgap) / 10;
         memset(g_txt.key_rect, 0, sizeof g_txt.key_rect);
         for (int ky = 0; ky < 5; ky++, y += kh + kgap) {
-            int cols = ky == 4 ? 4 : 10;
+            int cols = ky == 4 ? 5 : 10;
             for (int kx = 0; kx < cols; kx++) {
-                int bw = ky == 4 ? (pw - 2 * pad - 3 * kgap) / 4 : kw, bx = x0 + pad + kx * (bw + kgap);
+                int bw = ky == 4 ? (pw - 2 * pad - 4 * kgap) / 5 : kw, bx = x0 + pad + kx * (bw + kgap);
                 int on = g_txt.kx == kx && g_txt.ky == ky;
                 fill(bx, y, bw, kh, on ? SEL : 0x1C2850, 255);
                 frame(bx, y, bw, kh, 1, on ? WHITE : 0x3A4670);
                 char lab[16];
                 if (ky < 4) { lab[0] = OSK[g_txt.shift][ky][kx]; lab[1] = 0; }
-                else snprintf(lab, sizeof lab, "%s", kx == 0 ? (g_txt.shift ? "abc" : "ABC") : kx == 1 ? "Space" : kx == 2 ? "Delete" : "Done");
+                else snprintf(lab, sizeof lab, "%s", kx == 0 ? (g_txt.shift ? "abc" : "ABC") : kx == 1 ? "Space" : kx == 2 ? "Delete" : kx == 3 ? "Paste" : "Done");
                 int lw = text_width(px, lab);
-                text_draw(g_rgb, g_w, g_h, bx + (bw - lw) / 2, y + (kh - (int)px) / 2, px, ky == 4 && kx == 3 ? GOLD : WHITE, lab);
+                text_draw(g_rgb, g_w, g_h, bx + (bw - lw) / 2, y + (kh - (int)px) / 2, px, ky == 4 && kx == 4 ? GOLD : WHITE, lab);
                 g_txt.key_rect[ky][kx][0] = bx; g_txt.key_rect[ky][kx][1] = y; g_txt.key_rect[ky][kx][2] = bw; g_txt.key_rect[ky][kx][3] = kh;
             }
         }
         text_fit(x0 + pad, y + (int)(px * 0.2f), pw - 2 * pad, px * 0.75f, GREY,
-                 "Type, or: A a letter, B delete, X space, Y capitals, Start done.   Enter: done   Esc: cancel");
+                 "Type, or: A a letter, B delete, X space, Y capitals, Start done.   Ctrl+V: paste   Enter: done   Esc: cancel");
         for (int j = y0; j < y0 + ph && j < h; j++) for (int i = x0; i < x0 + pw && i < w; i++) if (j >= 0 && i >= 0) g_alpha[j * w + i] = 245;
         goto out;
     }
