@@ -1389,9 +1389,33 @@ static void test_actions_hook(void) {
     }
 }
 
+/* tests: DQIX_TEST_PAD="ms:button:hold_ms;..." a virtual controller (SDL's), its buttons pressed
+ * then (SDL_CONTROLLER_BUTTON_*: 0 A, 1 B, 11 up, 12 down, 13 left, 14 right) */
+static void test_pad_hook(void) {
+    static const char* e = (const char*)-1; static SDL_Joystick* vj; static int ups[32]; static Uint32 up_at[32];
+    if (e == (const char*)-1) {
+        e = getenv("DQIX_TEST_PAD");
+        if (e) {
+            int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0);
+            if (idx >= 0) { vj = SDL_JoystickOpen(idx); if (!g_pad && SDL_IsGameController(idx)) g_pad = SDL_GameControllerOpen(idx); }
+        }
+    }
+    if (!e || !vj) return;
+    Uint32 now = SDL_GetTicks();
+    for (int i = 0; i < 32; i++) if (ups[i] && now >= up_at[i]) { SDL_JoystickSetVirtualButton(vj, i, 0); ups[i] = 0; }
+    static const char* p; if (!p) p = e;
+    while (p && *p) {
+        unsigned at = (unsigned)atoi(p); if (now < at) break;
+        int b = 0, hold = 100; const char* c = strchr(p, ':'); if (c) sscanf(c + 1, "%d:%d", &b, &hold);
+        if (b >= 0 && b < 32) { SDL_JoystickSetVirtualButton(vj, b, 1); ups[b] = 1; up_at[b] = now + (Uint32)hold; }
+        p = strchr(p, ';'); if (p) p++;
+    }
+}
+
 static char g_report_shot_dir[300];                              /* (below: report_window_shot) */
 static char g_report_shot_file[64];
 static void test_hooks(void) {
+    test_pad_hook();
     memfind_hook();
     test_actions_hook();
     static long long report_at = -2;
