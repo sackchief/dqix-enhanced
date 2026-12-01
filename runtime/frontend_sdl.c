@@ -33,6 +33,7 @@
 #endif
 #include "nds.h"
 #include "relay.h"
+#include "chat.h"
 #include "frontend.h"
 #include "gl_render.h"
 #include "discord.h"
@@ -2221,6 +2222,12 @@ static void present_gl(void) {
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
     }
+    {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
+        int r[4]; const uint8_t* c = chat_draw(w, h, r);
+        if (c) { int lw, lh; chat_layer_size(&lw, &lh); gl_set_chat(c, lw, lh); }
+        for (int i = 0; i < 4; i++) v.chat[i] = (float)r[i];
+        if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.chat[2] = 0;   /* a bug report's window.png: never the chat */
+    }
     gl_present(&v);
     window_shot_hook(w, h, 0);
     if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
@@ -2270,10 +2277,12 @@ static void notice(const char* fmt, ...) {
     g_notice_until = SDL_GetPerformanceCounter() + g_perf_freq * 2;
     if (g_win) update_title(g_last_fps);
 }
+static int g_lobby_dlg;                                         /* the lobby's in-game window is the one open (lobby_ingame) */
 static void update_title(double fps) {
     if (fps > 0) g_last_fps = fps;
     { UpdateInfo u; if (update_poll(&u)) update_offer(&u); }
     session_window_close();                                     /* the lobby is over */
+    if (g_lobby_dlg && session_running()) { g_lobby_dlg = 0; if (ingame_dialog_is_on()) ingame_dialog_cancel(); (void)ingame_dialog_result(NULL); }   /* (its in-game window too) */
     char title[400], ses[300] = "";
     if (session_running()) {
         SessionInfo si; session_info(&si);
@@ -2647,6 +2656,7 @@ static void restart_with(const char* session) {
 
 static int choose(const char* title, const char* text, const char* const* buttons, int n, int def, int cancel);
 static void open_discord(void);
+static int chat_event(const SDL_Event* e);
 #define FIND_PLAYERS "No one to play with yet? The players' Discord is the place to find people."
 static int ask_yes(const char* title, const char* text, const char* yes) {
     const char* b[2] = { yes, "Cancel" };
@@ -2700,6 +2710,9 @@ static void session_action(int id) {
     case MI_SES_NAME: ask_name(); break;
     case MI_SES_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Playing with friends far away", SESSION_HELP, g_win); break;
     case MI_SES_FIND: open_discord(); break;
+    case MI_SES_CHAT_TYPE: if (chat_shown()) chat_type(1); else notice("The chat is there while playing together"); break;
+    case MI_SES_CHAT_QUICK: if (chat_shown()) chat_quick(); else notice("The chat is there while playing together"); break;
+    case MI_SES_CHAT_FOLD: if (chat_shown()) chat_toggle(); else notice("The chat is there while playing together"); break;
     }
 }
 
@@ -3121,6 +3134,7 @@ static void lobby_draw(void) {
  * here, and Start / Copy / Cancel as the menu's buttons. */
 static void lobby_ingame(void) {
     SessionInfo si; session_info(&si);
+    g_lobby_dlg = 1;
     static int kind = -1;                                       /* the buttons shown: 0 host, 1 host can start, 2 joining, 3 failed */
     int want = si.state == 5 ? 3 : !si.host ? 2 : (si.state == 2 && si.n >= 2) ? 1 : 0;
     char text[2400]; size_t o = 0;
@@ -3201,6 +3215,7 @@ static void lobby_hook(void) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
         if (e.type == SDL_QUIT) exit(0);
+        if (chat_event(&e)) continue;                           /* (players can talk in the lobby) */
         if (g_gl && g_win && ingame_menu_is_open()) {            /* the lobby inside the game: its buttons */
             int act = 0;
             if (e.type == SDL_KEYDOWN) ingame_menu_key(e.key.keysym.scancode, &act);
@@ -3229,6 +3244,7 @@ static void lobby_hook(void) {
         if (want > 0 && si.host && si.state == 2 && si.n >= want) { session_start_now(); want = 0; }
     }
     { int act = 0; ingame_menu_pad(g_pad, &act, SDL_GetTicks()); }
+    chat_frame();
     lobby_window();
     lobby_draw();
     SDL_Delay(30);
@@ -3351,7 +3367,7 @@ static void do_action(int id) {
             "Unlock all downloadable content now: switches on every downloadable quest and special guest in "
             "your save when the game starts, without visiting Sellma.", g_win);
         break;
-    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND:
+    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_QUICK: case MI_SES_CHAT_FOLD:
         session_action(id);
         break;
     case MI_SHOT: g_shot_req = 1; break;
@@ -3793,6 +3809,25 @@ static int controls_ingame(void) {
     }
 }
 
+/* the chat box first: clicks on it, and every key while typing in it */
+static int chat_event(const SDL_Event* e) {
+    if (!g_gl || !g_win || !chat_shown()) return 0;
+    Uint32 me = SDL_GetWindowID(g_win);
+    if (chat_typing()) {
+        if (e->type == SDL_KEYDOWN && e->key.windowID == me) { chat_key(e->key.keysym.scancode, (e->key.keysym.mod & KMOD_CTRL) != 0); return 1; }
+        if (e->type == SDL_KEYUP && e->key.windowID == me) return 1;
+        if (e->type == SDL_TEXTINPUT) { chat_text(e->text.text); return 1; }
+    }
+    if ((e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) && e->button.windowID == me) {
+        int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
+        int x = ww > 0 ? e->button.x * dw / ww : e->button.x, y = wh > 0 ? e->button.y * dh / wh : e->button.y;
+        if (e->type == SDL_MOUSEBUTTONUP) return chat_contains(x, y);
+        if (e->button.button == SDL_BUTTON_LEFT) return chat_mouse_down(x, y);
+        return chat_contains(x, y);
+    }
+    return 0;
+}
+
 static void handle_events(void) {
     SDL_Event e;
     if (g_switched_to_dyn && g_frame > 60 && g_win) {             /* v35.1, once: why the screen looks different */
@@ -3806,6 +3841,7 @@ static void handle_events(void) {
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
+        if (chat_event(&e)) continue;
         if (ingame_menu_is_open() && g_win && g_cap_action < 0) {   /* the in-game menu takes the keys and the mouse */
             int act = 0, used = 0;
             if (e.type == SDL_KEYDOWN && e.key.windowID == SDL_GetWindowID(g_win)) {
@@ -3924,7 +3960,8 @@ void frontend_frame(void) {
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
-        g_fe_keys = key_bits(ks) | pad_bits();
+        chat_frame();
+        g_fe_keys = (chat_typing() ? 0 : key_bits(ks)) | pad_bits();   /* (typing in the chat: the keys are the chat's) */
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
         g_fast = (g_ff_hold && (controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad))) || always_fast || g_turbo;
         {   /* the controller's own shortcuts (stick clicks, triggers...): when pressed */
@@ -3960,6 +3997,12 @@ void frontend_frame(void) {
         int tx, ty;
         static int dragging;                                  /* the press began on the touch screen */
         int held = (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
+        {   /* a press that began on the chat box isn't the stylus */
+            static int on_chat; int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
+            if (held && !dragging && SDL_GetMouseFocus() == g_win) on_chat = ww > 0 && wh > 0 && chat_contains(mx * dw / ww, my * dh / wh);
+            if (!held) on_chat = 0;
+            if (on_chat) held = 0;
+        }
         g_fe_touch = held && to_touch_in(SDL_GetMouseFocus(), mx, my, &tx, &ty, dragging);
         dragging = g_fe_touch;
         if (g_fe_touch) { g_fe_tx = tx; g_fe_ty = ty; }

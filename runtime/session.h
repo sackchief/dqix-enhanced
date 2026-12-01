@@ -64,3 +64,13 @@ void session_cancel(void);
 void session_set_name(const char* name);
 /* the lobby screen etc.: called repeatedly while the lobby waits */
 extern void (*session_lobby_hook)(void);
+
+/* Chat between the players (lobby and game; never the consoles' business):
+ * send returns 1 sent, 0 not now (no session, empty), -1 too soon after the
+ * last. The lines kept (the newest last): seq changes whenever one arrives. */
+#define SESSION_CHAT_LEN 121              /* bytes of UTF-8, with the 0 */
+#define SESSION_CHAT_KEEP 64
+typedef struct { int from; char name[32]; char text[SESSION_CHAT_LEN]; } ChatLine;
+int session_chat_send(const char* text);
+unsigned session_chat_seq(void);
+int session_chat_lines(ChatLine* out, int max);

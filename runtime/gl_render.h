@@ -54,11 +54,13 @@ typedef struct {
     int piece_mode[24];                               /* ...0 all of it; 1 its sprites only; 2 no parchment at its edges; 3 none (gl_set_piece_mask) */
     int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
     int overlay;                                      /* draw the in-game menu's layer on top (gl_set_overlay) */
+    float chat[4];                                    /* the chat box's layer (gl_set_chat) at x, y, w, h in window pixels; w 0: none */
 } GlPresent;
 #define GL_MAX_PIECES 24
 /* The in-game menu's layer: RGBA, rows top-down, the window's size; drawn over
  * the picture when GlPresent.overlay is set. rgba NULL: none. */
 void gl_set_overlay(const uint8_t* rgba, int w, int h);
+void gl_set_chat(const uint8_t* rgba, int w, int h);   /* the chat box (RGBA, rows top-down), drawn at GlPresent.chat */
 /* dynamic widescreen: the 3D screen's 2D windows moved right by px DS pixels (0: not); battle: only the battle messages */
 void gl_set_ui_shift(int px, int battle);
 int gl_ui_unshift(int* x, int y);
