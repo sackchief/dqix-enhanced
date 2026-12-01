@@ -31,3 +31,15 @@ int relay_broken(void);
 
 /* where to write what happens (session/front.log) */
 void relay_set_log(void (*fn)(const char* line));
+
+/* the daily player count (the relay's /count): day and id in and out (what the
+ * relay gave last time; empty at first). 1 = counted. Blocks: call it from a
+ * thread of its own. */
+int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in);
+
+/* Open rooms: before relay_host_start, list this one for everyone (the host's
+ * name and a short note); relay_unlist when the session starts. relay_rooms:
+ * the list (malloc'd text, see tools/relay/worker.js /rooms) or NULL (why). */
+void relay_set_listing(const char* name, const char* note);
+void relay_unlist(void);
+char* relay_rooms(char* why, size_t wn);

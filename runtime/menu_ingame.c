@@ -290,7 +290,7 @@ int ingame_menu_key(SDL_Scancode k, int* action) {
 
 /* the controller, every frame while open: the D-pad and the left stick repeat while held */
 void ingame_menu_pad(SDL_GameController* p, int* action, uint32_t now_ms) {
-    if (!(g_open || g_dlg.on) || !p) return;
+    if (!(g_open || g_dlg.on || g_txt.on || g_lst.on) || !p) return;   /* (lists and typing too: the file chooser, the on-screen keyboard) */
     static int was_a = 1, was_b = 1, was_menu = 1, held_dir, held_x; static uint32_t next, next_x;
     int a = g_ctl_pad[CA_A] >= 0 && controls_pad_down(p, g_ctl_pad[CA_A]);
     int b = g_ctl_pad[CA_B] >= 0 && controls_pad_down(p, g_ctl_pad[CA_B]);

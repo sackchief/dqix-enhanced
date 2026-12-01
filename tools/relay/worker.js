@@ -1,7 +1,8 @@
 // DQIX Enhanced relay: lets friends play together when neither can open a
 // port (apartment and mobile internet, locked routers). Both games connect
 // OUT to this (a WebSocket), which every network allows; a short code ties
-// them together, and this passes the bytes between them. Nothing is stored.
+// them together, and this passes the bytes between them. Nothing about the
+// sessions is stored (only the daily player count's totals: count, below).
 //
 //   wss://<this>/room/<CODE>?role=host&app=dqix-enhanced&proto=2&ver=v34.2   the host (one per code)
 //   wss://<this>/room/<CODE>?role=join&app=dqix-enhanced&proto=2&ver=v34.2   a friend (up to 254 per code)
@@ -14,6 +15,7 @@
 //             its data: [1] = this relay takes type 6 (v34)
 //   4 error   then the relay closes: the text says why
 //   5 keep    keeps the connection open (ignored)
+//   7 unlist  host only: an open room isn't listed any more (the session started)
 //   6 multi   host only: several friends' bytes in one message:
 //             [id, length low, length high, bytes]... (Cloudflare counts each
 //             message the relay gets, so one for all friends lasts longer)
@@ -68,6 +70,10 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/") return new Response("DQIX Enhanced relay\n");
+    if (url.pathname === "/count") return count(req, url, env);
+    if (url.pathname === "/stats") return stats(env);
+    if (url.pathname === "/badge") return badge(env);
+    if (url.pathname === "/rooms") return rooms(req, url, env);
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
@@ -87,6 +93,113 @@ export default {
   },
 };
 
+// ---------------------------------------------------------------- the daily player count
+// Once a day each game visits /count (a WebSocket, as the sessions: runtime/relay.c,
+// relay_count) with its version, its system (windows, linux, steamdeck, mac), the
+// game's region (usa, eur), and the day and number this gave it last time. A new
+// day (Eastern time) or no number: this makes a new one and counts it; the same
+// number the same day: counted already. It answers "<day> <number>". Each day's
+// numbers are deleted when the next day starts: only the totals are kept (Stats).
+// Nothing else is received or kept: no names, no saves, no addresses.
+async function count(req, url, env) {
+  if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
+  if (url.searchParams.get("app") !== APP) return refuseHere(WHO, 4002, "not this app");
+  const q = (k) => url.searchParams.get(k) || "";
+  let answer = "";
+  try {
+    const r = await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/count", {
+      method: "POST", body: JSON.stringify({ ver: q("ver"), sys: q("sys"), region: q("region"), day: q("day"), id: q("id") }) });
+    if (r.ok) answer = await r.text();
+  } catch (e) { /* the allowance is used up: not counted today */ }
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  if (answer) server.send(answer);
+  server.close(1000, "counted");
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+// /stats: the totals, for anyone (there is nothing else to show)
+async function stats(env) {
+  let d;
+  try { d = await (await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/stats")).json(); }
+  catch (e) { return new Response("The stats can't be read right now.\n", { status: 503 }); }
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const part = (kind) => {
+    const rows = d.today.filter((r) => r.kind === kind).sort((a, b) => b.n - a.n);
+    return rows.length ? rows.map((r) => `<tr><td>${esc(r.key)}</td><td>${r.n}</td></tr>`).join("") : "<tr><td colspan=2>none yet</td></tr>";
+  };
+  const days = d.days.map((r) => `<tr><td>${esc(r.day)}</td><td>${r.n}</td></tr>`).join("") || "<tr><td colspan=2>none yet</td></tr>";
+  const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>DQIX Enhanced players</title>
+<style>body{font:16px system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;background:#14161c;color:#e8e6e1}
+h1{font-size:22px}h2{font-size:17px;margin-top:28px}.big{font-size:44px;font-weight:700;color:#f2c14e}
+table{border-collapse:collapse;width:100%}td{padding:5px 8px;border-bottom:1px solid #2c3040}td:last-child{text-align:right}
+p.note{color:#9a9da8;font-size:14px}</style>
+<h1>DQIX Enhanced: players</h1>
+<p>Today (${esc(d.day)}, Eastern time)</p><div class=big>${d.total}</div>
+<h2>By version</h2><table>${part("ver")}</table>
+<h2>By system</h2><table>${part("sys")}</table>
+<h2>By the game's region</h2><table>${part("region")}</table>
+<h2>Each day</h2><table>${days}</table>
+<p class=note>Each game is counted once a day (Help &gt; Count me in the daily player count turns it off).
+Only these totals are kept: no names, no saves, no addresses.</p>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=60" } });
+}
+
+// /badge: today's players for the README's badge (shields.io's "endpoint" badge reads this)
+async function badge(env) {
+  let n = null;
+  try { n = (await (await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/stats")).json()).total; } catch (e) {}
+  return Response.json({ schemaVersion: 1, label: "players today", message: n === null ? "..." : String(n), color: "e8a33d", cacheSeconds: 300 },
+                       { headers: { "cache-control": "max-age=300" } });
+}
+
+export class Stats {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)");   // today's numbers only
+    this.sql.exec("CREATE TABLE IF NOT EXISTS daily (day TEXT, kind TEXT, key TEXT, n INTEGER, PRIMARY KEY (day, kind, key))");
+  }
+  today() {                                         // the day, Eastern time (daylight saving included)
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  }
+  roll() {                                          // a new day: yesterday's numbers are deleted (its totals stay)
+    const day = this.today();
+    const cur = this.sql.exec("SELECT v FROM meta WHERE k = 'day'").toArray()[0];
+    if (!cur || cur.v !== day) {
+      this.sql.exec("DELETE FROM seen");
+      this.sql.exec("INSERT OR REPLACE INTO meta (k, v) VALUES ('day', ?)", day);
+      this.sql.exec("DELETE FROM daily WHERE day < ?", new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10));
+    }
+    return day;
+  }
+  add(day, kind, key) {
+    this.sql.exec("INSERT INTO daily (day, kind, key, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, kind, key) DO UPDATE SET n = n + 1", day, kind, key);
+  }
+  async fetch(req) {
+    const day = this.roll();
+    if (new URL(req.url).pathname === "/stats") {
+      const total = (this.sql.exec("SELECT n FROM daily WHERE day = ? AND kind = 'all'", day).toArray()[0] || { n: 0 }).n;
+      const today = this.sql.exec("SELECT kind, key, n FROM daily WHERE day = ? AND kind != 'all'", day).toArray();
+      const days = this.sql.exec("SELECT day, n FROM daily WHERE kind = 'all' ORDER BY day DESC LIMIT 60").toArray();
+      return Response.json({ day, total, today, days });
+    }
+    let b = {};
+    try { b = await req.json(); } catch (e) {}
+    const pick = (v, ok) => (typeof v === "string" && ok(v) ? v : "other");
+    const ver = pick(b.ver, (v) => /^v[0-9][0-9a-z.\-]{0,24}$/.test(v));
+    const sys = pick(b.sys, (v) => ["windows", "linux", "steamdeck", "mac"].includes(v));
+    const region = pick(b.region, (v) => ["usa", "eur"].includes(v));
+    let id = typeof b.id === "string" && /^[0-9a-f]{32}$/.test(b.id) && b.day === day ? b.id : "";
+    if (id && this.sql.exec("SELECT id FROM seen WHERE id = ?", id).toArray().length) return new Response(`${day} ${id}`);   // counted today already
+    if (!id) id = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    this.sql.exec("INSERT OR IGNORE INTO seen (id) VALUES (?)", id);
+    this.add(day, "all", ""); this.add(day, "ver", ver); this.add(day, "sys", sys); this.add(day, "region", region);
+    return new Response(`${day} ${id}`);
+  }
+}
+
 function refuseHere(text, code, reason) {           // a message, then closed: outside any room
   const [client, server] = Object.values(new WebSocketPair());
   server.accept();
@@ -104,8 +217,69 @@ function msg(type, id, data) {
 const say = (text) => msg(4, 0, new TextEncoder().encode(text));
 function safe(f) { try { f(); } catch (e) { /* the other side is gone already */ } }
 
+// ---------------------------------------------------------------- open rooms
+// A host who chooses "Open to anyone" adds &open=1&name=..&note=.. to its room's
+// address: the room is listed (Lobby) until the session starts (the host sends
+// type 7), the host leaves, or two hours pass. /rooms (a WebSocket, as /count)
+// answers the list: a first line "rooms <n> players <n>", then one line per
+// room: code, the host's name, the note, players, the version, minutes open
+// (tab between them). Only what the host chose to show.
+async function rooms(req, url, env) {
+  if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
+  if (url.searchParams.get("app") !== APP) return refuseHere(WHO, 4002, "not this app");
+  let text = "rooms 0 players 0";
+  try {
+    const r = await env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch("https://relay/list");
+    if (r.ok) text = await r.text();
+  } catch (e) { text = "busy"; }
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.send(text);
+  server.close(1000, "listed");
+  return new Response(null, { status: 101, webSocket: client });
+}
+const clean = (t, n) => String(t || "").replace(/[\t\r\n\x00-\x1f]/g, " ").slice(0, n);
+
+export class Lobby {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, name TEXT, note TEXT, players INTEGER, ver TEXT, since INTEGER, seen INTEGER)");
+  }
+  async fetch(req) {
+    const u = new URL(req.url), now = Date.now();
+    this.sql.exec("DELETE FROM rooms WHERE seen < ? OR since < ?", now - 30 * 60000, now - 2 * 3600000);   // forgotten ones
+    if (u.pathname === "/put") {
+      const b = await req.json();
+      if (!/^[A-HJ-NP-Z2-9]{8}$/.test(b.code || "")) return new Response("bad", { status: 400 });
+      this.sql.exec(`INSERT INTO rooms (code, name, note, players, ver, since, seen) VALUES (?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT (code) DO UPDATE SET players = excluded.players, seen = excluded.seen`,
+                    b.code, clean(b.name, 24), clean(b.note, 60), Math.max(1, Math.min(4, b.players | 0)), clean(b.ver, 24), now, now);
+      return new Response("ok");
+    }
+    if (u.pathname === "/del") { this.sql.exec("DELETE FROM rooms WHERE code = ?", (await req.json()).code || ""); return new Response("ok"); }
+    const list = this.sql.exec("SELECT code, name, note, players, ver, since FROM rooms ORDER BY since DESC LIMIT 50").toArray();
+    const players = list.reduce((t, r) => t + r.players, 0);
+    return new Response([`rooms ${list.length} players ${players}`,
+      ...list.map((r) => [r.code, r.name, r.note, r.players, r.ver, Math.floor((now - r.since) / 60000)].join("\t"))].join("\n"));
+  }
+}
+
 export class Room {
-  constructor(ctx, env) { this.ctx = ctx; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+
+  // an open room: its line in the Lobby (players: the host and the friends connected)
+  async listing(gone) {
+    const st = await this.ctx.storage.get("open");
+    if (!st) return;
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    try {
+      if (gone) { await lobby.fetch("https://relay/del", { method: "POST", body: JSON.stringify({ code: st.code }) }); await this.ctx.storage.delete("open"); }
+      else {
+        const players = 1 + this.ctx.getWebSockets().filter((w) => { const a = w.deserializeAttachment(); return a && a.role === "join"; }).length;
+        await lobby.fetch("https://relay/put", { method: "POST", body: JSON.stringify({ ...st, players }) });
+      }
+    } catch (e) { /* the list can wait */ }
+  }
 
   host() { return this.ctx.getWebSockets("host")[0]; }
 
@@ -140,6 +314,11 @@ export class Room {
       this.ctx.acceptWebSocket(server, ["host"]);
       server.serializeAttachment({ role: "host", t: Date.now() });
       server.send(msg(3, 0, new Uint8Array([1])));
+      const q = new URL(req.url).searchParams, code = (new URL(req.url).pathname.match(CODE) || [])[1];
+      if (q.get("open") === "1" && code) {                       // open to anyone: listed
+        await this.ctx.storage.put("open", { code, name: clean(q.get("name"), 24), note: clean(q.get("note"), 60), ver: clean(q.get("ver"), 24) });
+        await this.listing(false);
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
     const host = this.host();
@@ -154,6 +333,7 @@ export class Room {
     server.serializeAttachment({ role: "join", id });
     server.send(msg(3, id, new Uint8Array([1])));
     safe(() => host.send(msg(0, id)));
+    await this.listing(false);                                    // (an open room: one more player)
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -177,6 +357,7 @@ export class Room {
       }
       return;
     }
+    if (a.role === "host" && b[0] === 7) { this.ctx.waitUntil(this.listing(true)); return; }   // the session started: not listed any more
     if (a.role === "host") {
       const to = this.ctx.getWebSockets("j" + b[1])[0];
       if (!to) { if (b[0] === 1) safe(() => ws.send(msg(2, b[1]))); return; }
@@ -192,6 +373,8 @@ export class Room {
 
   gone(ws) {
     const a = ws.deserializeAttachment() || {};
+    if (a.role === "host") this.ctx.waitUntil(this.listing(true));
+    else if (a.role === "join") this.ctx.waitUntil(this.listing(false));
     if (a.role === "host") {
       for (const w of this.ctx.getWebSockets()) {
         if (w === ws) continue;

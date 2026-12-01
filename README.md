@@ -2,6 +2,8 @@
 
 [![Join the Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FCczgRv36NK%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&suffix=%20members&logo=discord&logoColor=white&color=5865F2&style=for-the-badge)](https://discord.gg/CczgRv36NK)
 
+[![Players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fdqix-relay.dqix-relay-7k2.workers.dev%2Fbadge&style=for-the-badge)](https://dqix-relay.dqix-relay-7k2.workers.dev/stats)
+
 **Dragon Quest IX: Sentinels of the Starry Skies, as a native PC game.**
 
 This project turns your own copy of Dragon Quest IX (the USA or European DS
@@ -220,6 +222,42 @@ serves DQIX Enhanced's newest version: older versions are asked to update.
 If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
 LAN (Tailscale, ZeroTier or Radmin VPN) and use the host's address there.
+
+**Chat**: while playing together (and in the lobby), a chat box sits at the
+bottom left with everyone's names. Click the line at its bottom to type
+(Enter sends), or press *Quick* for short messages like "Ready!" or "Wait for
+me!". The arrow folds it into a small tab that shows how many messages are
+new. Click a name to mute that player. With a controller: *Wireless > Play
+with friends far away > Chat*. Messages aren't saved anywhere, and they're
+never in bug reports or screenshots.
+
+**Open rooms**: to play with anyone, choose *Open to anyone* when hosting and
+write a short note ("grotto farming", "story, chapter 5"). Your room is then
+listed in *Wireless > Play with friends far away > Browse open rooms* until
+the session starts, and anyone on the same version can join it. In open
+rooms the chat hides rude words, the host can remove a player (*Remove a
+player*), and your save is copied to the `backups` folder before you play.
+
+No one to play with yet? The players' Discord is the place to find people:
+*Wireless > Play with friends far away > Find people to play with*, or the
+*Join the Discord* button while you host.
+
+## The player count
+
+Once a day, when the game starts, it tells DQIX Enhanced's relay that it's
+being played, so we know roughly how many people play. It sends only:
+
+- the version (like v36.2), the system (Windows, Linux, Steam Deck or Mac)
+  and the game's region (USA or Europe);
+- the day and a random number the relay gave it the last time, so each game
+  is counted once a day. The relay makes a new number every day, and deletes
+  the day's numbers when the next day starts (Eastern time).
+
+No names, no saves, nothing about you or your PC is sent or kept: only each
+day's totals: today's is the *players today* badge at the top, and the
+rest is on the relay's `/stats` page (click the badge). To turn it
+off: *Help > Count me in the daily player count* (or `player_count = 0` in
+`settings.ini`).
 
 ## Updating
 
