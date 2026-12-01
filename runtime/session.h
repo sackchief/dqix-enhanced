@@ -74,3 +74,5 @@ typedef struct { int from; char name[32]; char text[SESSION_CHAT_LEN]; } ChatLin
 int session_chat_send(const char* text);
 unsigned session_chat_seq(void);
 int session_chat_lines(ChatLine* out, int max);
+void session_kick(int player);             /* host: remove a guest (told why; their DS switched off for everyone) */
+int session_public(void);                 /* an open room (hosted or joined from the list): chat's word filter on */

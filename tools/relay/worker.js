@@ -15,6 +15,7 @@
 //             its data: [1] = this relay takes type 6 (v34)
 //   4 error   then the relay closes: the text says why
 //   5 keep    keeps the connection open (ignored)
+//   7 unlist  host only: an open room isn't listed any more (the session started)
 //   6 multi   host only: several friends' bytes in one message:
 //             [id, length low, length high, bytes]... (Cloudflare counts each
 //             message the relay gets, so one for all friends lasts longer)
@@ -72,6 +73,7 @@ export default {
     if (url.pathname === "/count") return count(req, url, env);
     if (url.pathname === "/stats") return stats(env);
     if (url.pathname === "/badge") return badge(env);
+    if (url.pathname === "/rooms") return rooms(req, url, env);
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
@@ -215,8 +217,69 @@ function msg(type, id, data) {
 const say = (text) => msg(4, 0, new TextEncoder().encode(text));
 function safe(f) { try { f(); } catch (e) { /* the other side is gone already */ } }
 
+// ---------------------------------------------------------------- open rooms
+// A host who chooses "Open to anyone" adds &open=1&name=..&note=.. to its room's
+// address: the room is listed (Lobby) until the session starts (the host sends
+// type 7), the host leaves, or two hours pass. /rooms (a WebSocket, as /count)
+// answers the list: a first line "rooms <n> players <n>", then one line per
+// room: code, the host's name, the note, players, the version, minutes open
+// (tab between them). Only what the host chose to show.
+async function rooms(req, url, env) {
+  if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
+  if (url.searchParams.get("app") !== APP) return refuseHere(WHO, 4002, "not this app");
+  let text = "rooms 0 players 0";
+  try {
+    const r = await env.LOBBY.get(env.LOBBY.idFromName("lobby")).fetch("https://relay/list");
+    if (r.ok) text = await r.text();
+  } catch (e) { text = "busy"; }
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  server.send(text);
+  server.close(1000, "listed");
+  return new Response(null, { status: 101, webSocket: client });
+}
+const clean = (t, n) => String(t || "").replace(/[\t\r\n\x00-\x1f]/g, " ").slice(0, n);
+
+export class Lobby {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS rooms (code TEXT PRIMARY KEY, name TEXT, note TEXT, players INTEGER, ver TEXT, since INTEGER, seen INTEGER)");
+  }
+  async fetch(req) {
+    const u = new URL(req.url), now = Date.now();
+    this.sql.exec("DELETE FROM rooms WHERE seen < ? OR since < ?", now - 30 * 60000, now - 2 * 3600000);   // forgotten ones
+    if (u.pathname === "/put") {
+      const b = await req.json();
+      if (!/^[A-HJ-NP-Z2-9]{8}$/.test(b.code || "")) return new Response("bad", { status: 400 });
+      this.sql.exec(`INSERT INTO rooms (code, name, note, players, ver, since, seen) VALUES (?, ?, ?, ?, ?, ?, ?)
+                     ON CONFLICT (code) DO UPDATE SET players = excluded.players, seen = excluded.seen`,
+                    b.code, clean(b.name, 24), clean(b.note, 60), Math.max(1, Math.min(4, b.players | 0)), clean(b.ver, 24), now, now);
+      return new Response("ok");
+    }
+    if (u.pathname === "/del") { this.sql.exec("DELETE FROM rooms WHERE code = ?", (await req.json()).code || ""); return new Response("ok"); }
+    const list = this.sql.exec("SELECT code, name, note, players, ver, since FROM rooms ORDER BY since DESC LIMIT 50").toArray();
+    const players = list.reduce((t, r) => t + r.players, 0);
+    return new Response([`rooms ${list.length} players ${players}`,
+      ...list.map((r) => [r.code, r.name, r.note, r.players, r.ver, Math.floor((now - r.since) / 60000)].join("\t"))].join("\n"));
+  }
+}
+
 export class Room {
-  constructor(ctx, env) { this.ctx = ctx; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+
+  // an open room: its line in the Lobby (players: the host and the friends connected)
+  async listing(gone) {
+    const st = await this.ctx.storage.get("open");
+    if (!st) return;
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName("lobby"));
+    try {
+      if (gone) { await lobby.fetch("https://relay/del", { method: "POST", body: JSON.stringify({ code: st.code }) }); await this.ctx.storage.delete("open"); }
+      else {
+        const players = 1 + this.ctx.getWebSockets().filter((w) => { const a = w.deserializeAttachment(); return a && a.role === "join"; }).length;
+        await lobby.fetch("https://relay/put", { method: "POST", body: JSON.stringify({ ...st, players }) });
+      }
+    } catch (e) { /* the list can wait */ }
+  }
 
   host() { return this.ctx.getWebSockets("host")[0]; }
 
@@ -251,6 +314,11 @@ export class Room {
       this.ctx.acceptWebSocket(server, ["host"]);
       server.serializeAttachment({ role: "host", t: Date.now() });
       server.send(msg(3, 0, new Uint8Array([1])));
+      const q = new URL(req.url).searchParams, code = (new URL(req.url).pathname.match(CODE) || [])[1];
+      if (q.get("open") === "1" && code) {                       // open to anyone: listed
+        await this.ctx.storage.put("open", { code, name: clean(q.get("name"), 24), note: clean(q.get("note"), 60), ver: clean(q.get("ver"), 24) });
+        await this.listing(false);
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
     const host = this.host();
@@ -265,6 +333,7 @@ export class Room {
     server.serializeAttachment({ role: "join", id });
     server.send(msg(3, id, new Uint8Array([1])));
     safe(() => host.send(msg(0, id)));
+    await this.listing(false);                                    // (an open room: one more player)
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -288,6 +357,7 @@ export class Room {
       }
       return;
     }
+    if (a.role === "host" && b[0] === 7) { this.ctx.waitUntil(this.listing(true)); return; }   // the session started: not listed any more
     if (a.role === "host") {
       const to = this.ctx.getWebSockets("j" + b[1])[0];
       if (!to) { if (b[0] === 1) safe(() => ws.send(msg(2, b[1]))); return; }
@@ -303,6 +373,8 @@ export class Room {
 
   gone(ws) {
     const a = ws.deserializeAttachment() || {};
+    if (a.role === "host") this.ctx.waitUntil(this.listing(true));
+    else if (a.role === "join") this.ctx.waitUntil(this.listing(false));
     if (a.role === "host") {
       for (const w of this.ctx.getWebSockets()) {
         if (w === ws) continue;

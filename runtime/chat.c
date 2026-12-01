@@ -36,6 +36,26 @@ static struct {
     char note[80]; int note_frames;   /* "Too fast" etc., inside the box */
 } C = { .collapsed = 0, .dirty = 1 };
 
+/* Open rooms (strangers): words starting with these shown as ***. Kept backwards here, so
+ * the source doesn't read like a list of them; the mute is there for anything worse. */
+static const char* const FILTER_REV[] = { "kcuf", "tihs", "hctib", "tnuc", "elohssa", "dratsab", "erohw", "tuls", "ssup",
+                                          "reggin", "aggin", "toggaf", "draterr", "drater", "epar" };
+static void filter_words(char* t) {
+    char w[24];
+    for (char* p = t; *p; ) {
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z'))) { p++; continue; }
+        char* st = p; int prev_letter = st > t && ((st[-1] >= 'a' && st[-1] <= 'z') || (st[-1] >= 'A' && st[-1] <= 'Z'));
+        while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z')) p++;
+        if (prev_letter) continue;
+        for (size_t k = 0; k < sizeof FILTER_REV / sizeof FILTER_REV[0]; k++) {
+            size_t n = strlen(FILTER_REV[k]); if (n >= sizeof w || (size_t)(p - st) < n) continue;
+            for (size_t i = 0; i < n; i++) w[i] = FILTER_REV[k][n - 1 - i]; w[n] = 0;
+            size_t i = 0; while (i < n && (st[i] | 0x20) == w[i]) i++;
+            if (i == n) { for (char* q = st; q < p; q++) *q = '*'; break; }
+        }
+    }
+}
+
 static uint32_t* g_rgb; static uint8_t* g_a; static uint8_t* g_out; static int g_cap;
 static int LW, LH;
 
@@ -184,6 +204,7 @@ void chat_frame(void) {
             if (!strcmp(w, "!fold")) chat_toggle();
             else if (!strncmp(w, "!type ", 6)) { start_typing(); snprintf(C.text, sizeof C.text, "%s", w + 6); C.dirty = 1; }
             else if (!strcmp(w, "!enter")) chat_key(SDL_SCANCODE_RETURN, 0);
+            else if (!strncmp(w, "!kick", 5)) session_kick(atoi(w + 5));
             else if (!strncmp(w, "!mute", 5)) { int k = atoi(w + 5); if (k >= 0 && k < SESSION_MAX) C.muted[k] = !C.muted[k]; C.dirty = 1; }
             else if (w[0]) say(w);
             p = end ? end + 1 : NULL;
@@ -250,7 +271,7 @@ const uint8_t* chat_draw(int ww, int wh, int* rect) {
         set_rect(C.r_arrow, ox, oy, pad * 2 + s, head);
         text_draw(g_rgb, LW, LH, pad * 2 + s, (head - (int)px) / 2 - (int)(px * 0.1f), px, WHITE, "Chat");
         text_fit(pad * 3 + s + text_width(px, "Chat"), (head - (int)(px * 0.8f)) / 2, pw - (pad * 4 + s + text_width(px, "Chat")), px * 0.78f, GREY,
-                 C.state == 2 ? "in the lobby" : "playing together", 0);
+                 session_public() ? (C.state == 2 ? "open room, in the lobby" : "open room") : C.state == 2 ? "in the lobby" : "playing together", 0);
         /* who's here (click a name: mute) */
         int y = head + pad / 3, x = pad;
         for (int k = 0; k < SESSION_MAX; k++) C.r_names[k][2] = 0;
@@ -267,6 +288,7 @@ const uint8_t* chat_draw(int ww, int wh, int* rect) {
         /* the lines, the newest at the bottom */
         int top = head + who + pad / 3, bottom = top + rows * lh;
         ChatLine l[SESSION_CHAT_KEEP]; int n = session_chat_lines(l, SESSION_CHAT_KEEP);
+        if (session_public()) for (int i = 0; i < n; i++) filter_words(l[i].text);   /* an open room: the word filter */
         int yb = bottom;
         float tp = px * 0.9f;
         if (C.note_frames > 0) { yb -= lh; text_fit(pad, yb, pw - 2 * pad, tp, GREY, C.note, 0); }

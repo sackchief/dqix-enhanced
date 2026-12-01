@@ -1372,7 +1372,9 @@ static uint64_t g_test_click_until; static int g_test_cx, g_test_cy;   /* (tests
 /* tests: DQIX_TEST_ACTIONS="frame:menu id;frame:resize:w:h;frame:click:x:y;...": menu actions, window resizes and mouse clicks at given frames */
 static void test_actions_hook(void) {
     static const char* e = (const char*)-1; if (e == (const char*)-1) e = getenv("DQIX_TEST_ACTIONS");
-    if (!e) return;
+    static uint64_t done = ~0ull;                                 /* (once per frame: an action that waits inside, like a question, draws frames itself) */
+    if (!e || done == g_frame) return;
+    done = g_frame;
     for (const char* c = e; c && *c; ) {
         unsigned long long f = strtoull(c, NULL, 10); const char* a = strchr(c, ':');
         if (a && f == g_frame) {
@@ -2628,6 +2630,13 @@ static const char SESSION_HELP[] =
 /* start this program again, in a session or not (the save is written first) */
 static void restart_with(const char* session) {
     backup_flush();
+    if (!session) {                                              /* playing alone again: no open room */
+#ifdef _WIN32
+        SetEnvironmentVariableA("DQIX_ROOM_OPEN", NULL); SetEnvironmentVariableA("DQIX_ROOM_NOTE", NULL); SetEnvironmentVariableA("DQIX_ROOM_PUBLIC", NULL);
+#else
+        unsetenv("DQIX_ROOM_OPEN"); unsetenv("DQIX_ROOM_NOTE"); unsetenv("DQIX_ROOM_PUBLIC");
+#endif
+    }
     settings_save();
     char pos[48] = "";                                           /* the new window where this one is */
     if (g_win && !g_fullscreen) { int x, y; SDL_GetWindowPosition(g_win, &x, &y); snprintf(pos, sizeof pos, "%d,%d", x, y); }
@@ -2673,15 +2682,108 @@ static int ask_name(void) {
     return g_player_name[0] != 0;
 }
 
+static void env_set(const char* k, const char* v) {           /* (for the session the game restarts into) */
+#ifdef _WIN32
+    SetEnvironmentVariableA(k, v); _putenv_s(k, v ? v : "");
+#else
+    if (v) setenv(k, v, 1); else unsetenv(k);
+#endif
+}
+/* before playing with strangers: the save as it is now, kept in backups/ */
+static void room_backup(void) {
+#ifdef _WIN32
+    _mkdir("backups");
+#else
+    mkdir("backups", 0755);
+#endif
+    time_t now = time(NULL); struct tm* t = localtime(&now);
+    char path[96]; snprintf(path, sizeof path, "backups/before-open-room-%04d-%02d-%02d-%02d%02d.sav", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min);
+    backup_flush();
+    uint32_t sz; const uint8_t* img = backup_image(&sz);
+    FILE* f = fopen(path, "wb"); if (f) { fwrite(img, 1, sz, f); fclose(f); }
+}
+/* the open rooms (the relay's list): 1 = joining one (the game restarts) */
+static void browse_rooms(void) {
+    if (!g_player_name[0] && !ask_name()) return;
+    notice("Looking for open rooms..."); present();
+    char why[200] = ""; char* t = relay_rooms(why, sizeof why);
+    if (!t) { char m[300]; snprintf(m, sizeof m, "The list of open rooms couldn't be loaded: %s.", why); info_box(SDL_MESSAGEBOX_INFORMATION, "Open rooms", m, g_win); return; }
+    enum { MAXR = 50 };
+    static char code[MAXR][12], item[MAXR][100], right[MAXR][48];
+    const char* items[MAXR]; const char* rights[MAXR];
+    int n = 0, other = 0, total = 0, players = 0;
+    for (char* line = t, *next; line && *line; line = next) {
+        next = strchr(line, '\n'); if (next) *next++ = 0;
+        if (!strncmp(line, "rooms ", 6)) { sscanf(line, "rooms %d players %d", &total, &players); continue; }
+        char* f[6] = { 0 }; int k = 0; char* p = line;
+        while (k < 6) { f[k++] = p; char* tab = strchr(p, '\t'); if (!tab) break; *tab = 0; p = tab + 1; }
+        if (k < 6) continue;
+        if (strcmp(f[4], DQIX_VERSION)) { other++; continue; }          /* (everyone in a session needs the same version) */
+        if (atoi(f[3]) >= SESSION_MAX || n >= MAXR) continue;            /* (full) */
+        snprintf(code[n], sizeof code[n], "%s", f[0]);
+        snprintf(item[n], sizeof item[n], "%s%s%s", f[1], f[2][0] ? ": " : "", f[2]);
+        int min = atoi(f[5]);
+        snprintf(right[n], sizeof right[n], "%d/%d players, %s", atoi(f[3]), SESSION_MAX, min < 1 ? "just opened" : min == 1 ? "1 minute" : "");
+        if (min > 1) snprintf(right[n] + strlen(right[n]), sizeof right[n] - strlen(right[n]), "%d minutes", min);
+        items[n] = item[n]; rights[n] = right[n]; n++;
+    }
+    free(t);
+    if (!n) {
+        char m[500]; snprintf(m, sizeof m, "No open rooms to join right now%s.\n\nHost one yourself (Host, then Open to anyone) and others can find you here.\n\n" FIND_PLAYERS,
+                              other ? " (some are on another version: everyone needs the same one)" : "");
+        const char* b[2] = { "Join the Discord", "Back" };
+        if (choose("Open rooms", m, b, 2, 1, 1) == 0) open_discord();
+        return;
+    }
+    char title[80]; snprintf(title, sizeof title, "Open rooms: %d, with %d player%s", n, players, players == 1 ? "" : "s");
+    int r = list_run(title, items, rights, n, 0, "A / Enter: join     B / Esc: back");
+    if (r == -3) {                                                 /* (no in-game list here: the first few as buttons) */
+        const char* b[7]; int m = n < 6 ? n : 6;
+        for (int i = 0; i < m; i++) b[i] = items[i];
+        b[m] = "Back"; r = choose(title, "Choose a room to join:", b, m + 1, 0, m); if (r == m) r = -1;
+    }
+    if (r < 0 || r >= n) return;
+    char q[400]; snprintf(q, sizeof q, "Join %s?\n\nAn open room is played with people you may not know: the chat hides rude words, and you can mute anyone "
+                         "in the chat (click their name). Your save is backed up first (in the backups folder), and the game restarts for the session.", items[r]);
+    if (!ask_yes("Join an open room", q, "Join")) return;
+    room_backup();
+    env_set("DQIX_ROOM_OPEN", NULL); env_set("DQIX_ROOM_NOTE", NULL); env_set("DQIX_ROOM_PUBLIC", "1");
+    char shown[24]; relay_show_code(code[r], shown, sizeof shown);
+    char ses[64]; snprintf(ses, sizeof ses, "join:%s", shown);
+    restart_with(ses);
+}
+static void kick_player(void) {
+    SessionInfo si; session_info(&si);
+    if (!si.host || si.n < 2) { notice("Only the host can remove a player, while someone else is in the session"); return; }
+    const char* b[SESSION_MAX + 1]; int who[SESSION_MAX], m = 0;
+    for (int k = 1; k < si.n && k < SESSION_MAX; k++) if (!si.gone[k]) { b[m] = si.names[k]; who[m++] = k; }
+    if (!m) return;
+    b[m] = "Cancel";
+    int r = choose("Remove a player", "Who should leave the session? They're told the host removed them, and their DS is switched off for everyone.", b, m + 1, m, m);
+    if (r >= 0 && r < m) session_kick(who[r]);
+}
+
 static void session_action(int id) {
     static const char RESTART[] = "\n\nThe game restarts for this: save your adventure first (in the game) if you haven't.";
     switch (id) {
     case MI_SES_HOST: {
         if (!g_player_name[0] && !ask_name()) return;
-        char text[600]; snprintf(text, sizeof text, "Host a session: your friends join you (up to 3 of them).%s\n\n" FIND_PLAYERS, RESTART);
-        const char* b[3] = { "Host", "Join the Discord", "Cancel" }; int r;
-        while ((r = choose("Host a session", text, b, 3, 0, 2)) == 1) open_discord();
-        if (r != 0) return;
+        char text[900]; snprintf(text, sizeof text, "Host a session: up to 3 others join you.\n\n"
+            "For friends: they join with the code your game shows.\n"
+            "Open to anyone: your room is also listed for every DQIX Enhanced player (Browse open rooms), with a short note. "
+            "In an open room the chat hides rude words, and you can remove a player.%s\n\n" FIND_PLAYERS, RESTART);
+        const char* b[4] = { "Host for friends", "Open to anyone", "Join the Discord", "Cancel" }; int r;
+        while ((r = choose("Host a session", text, b, 4, 0, 3)) == 2) open_discord();
+        if (r != 0 && r != 1) return;
+        if (r == 1) {
+            char* note = ask_text_any("Open room", "A short note for the room list, so others know what you'd like to do (\"story, chapter 5\", "
+                                      "\"grotto farming\", \"new players welcome\"). Or leave it empty:", "", 60);
+            if (!note) return;
+            note[strcspn(note, "\r\n")] = 0;
+            room_backup();
+            env_set("DQIX_ROOM_OPEN", "1"); env_set("DQIX_ROOM_NOTE", note); env_set("DQIX_ROOM_PUBLIC", NULL);
+            free(note);
+        } else { env_set("DQIX_ROOM_OPEN", NULL); env_set("DQIX_ROOM_NOTE", NULL); env_set("DQIX_ROOM_PUBLIC", NULL); }
         char ses[64]; snprintf(ses, sizeof ses, "host:%d", g_session_port);
         restart_with(ses);
         break;
@@ -2698,6 +2800,7 @@ static void session_action(int id) {
         if (!a[0]) { free(t); return; }
         char ses[200]; snprintf(ses, sizeof ses, "join:%s", a);
         free(t);
+        env_set("DQIX_ROOM_OPEN", NULL); env_set("DQIX_ROOM_NOTE", NULL); env_set("DQIX_ROOM_PUBLIC", NULL);
         restart_with(ses);
         break;
     }
@@ -2710,6 +2813,8 @@ static void session_action(int id) {
     case MI_SES_NAME: ask_name(); break;
     case MI_SES_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Playing with friends far away", SESSION_HELP, g_win); break;
     case MI_SES_FIND: open_discord(); break;
+    case MI_SES_BROWSE: browse_rooms(); break;
+    case MI_SES_KICK: kick_player(); break;
     case MI_SES_CHAT_TYPE: if (chat_shown()) chat_type(1); else notice("The chat is there while playing together"); break;
     case MI_SES_CHAT_QUICK: if (chat_shown()) chat_quick(); else notice("The chat is there while playing together"); break;
     case MI_SES_CHAT_FOLD: if (chat_shown()) chat_toggle(); else notice("The chat is there while playing together"); break;
@@ -3367,7 +3472,7 @@ static void do_action(int id) {
             "Unlock all downloadable content now: switches on every downloadable quest and special guest in "
             "your save when the game starts, without visiting Sellma.", g_win);
         break;
-    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_QUICK: case MI_SES_CHAT_FOLD:
+    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_QUICK: case MI_SES_CHAT_FOLD: case MI_SES_BROWSE: case MI_SES_KICK:
         session_action(id);
         break;
     case MI_SHOT: g_shot_req = 1; break;
