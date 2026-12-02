@@ -218,6 +218,9 @@ def main():
 
     for name in ("hle.txt", "tags.txt", "patches.txt", "interpret.txt", "wrap.txt"):
         map_list(os.path.join(root, name), os.path.join(out, name), mp.main)
+    # the functions live code mods patch (tools/cheats/livepatch.py writes them, USA addresses)
+    if os.path.isfile(os.path.join(root, "build", "cheats-wrap.txt")):
+        map_list(os.path.join(root, "build", "cheats-wrap.txt"), os.path.join(out, "cheats-wrap.txt"), mp.main)
     print("eur")
 
 

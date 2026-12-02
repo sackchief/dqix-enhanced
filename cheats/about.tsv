@@ -1,0 +1,215 @@
+# The hover box of the Cheats window: what a cheat (or a choice, by its title) does, in full. Read by tools/catalog.py.
+# <name as the window shows it><TAB><text>. Say what the grey line under the cheat doesn't: no keys, no "who needs it".
+Debug Code	Switches on a debug function the developers left in the game. The original author of the code gives no detail about what it shows; back up your save first.
+Faster text	Dialogue and message boxes print their letters much faster, so you don't wait for each line to finish. Nothing else changes.
+Infinite Quick Save	The quick save can be used again and again: it is not used up and does not have to be loaded and deleted first.
+Regain Wings in Angel Falls	Gives the party the wings back in the opening of the game (Angel Falls). Press L+R+START+Up, walk into or out of a house, then press L+R+START+Down and enter or leave a house again. Needs three or fewer characters in the party.
+Bank always 9,999,999	Keeps the gold in the bank at the maximum (9,999,999) the whole time. Spending from it refills it.
+Gold always 9,999,999	Keeps the gold you carry at the maximum (9,999,999) the whole time. Whatever you spend comes back at once.
+Mini medals always 999	Sets the mini medals you carry to 999 and keeps them there, enough for every prize.
+Inn Max Level/Upgrades	Your own inn (the Quester's Rest) jumps to its highest level with every upgrade built. It does not add guests by itself.
+Fix Guest Book Freeze	Repairs the guest book when it hangs the game because of a damaged entry. Use it once, then look at the guest book again.
+Walk through walls	You walk through walls and obstacles on the field while it is on. You can leave the map: save first, and switch it off before you go through a door.
+Every vocation can use all equipment	Removes the vocation check from equipment: any character can equip any weapon, shield and armour, whatever their vocation.
+Highlight an item in the bag	In the item bag, move the cursor to an item and press START+R: you get 99 of it. Only works for items already in the bag (not in the Stornway inn).
+Hero MAX ATK/DEF/AGIL	Raises the hero's attack, defence and agility to the maximum. It has to be switched on again after a level-up or a change of equipment, because the game recalculates those values.
+Every party trick	All party tricks (the gestures you can assign to the party) are learned at once.
+All Charaters All Stats 999	Every character's stats (HP, MP, attack, defence, agility, deftness...) are set to 999. They stay at 999 until the game recalculates them, for example after a level-up.
+Unlock All Menus	Opens every extra menu of the game's start menu: battle records, allocate skill points and the party tricks screen, even if the story hasn't unlocked them yet.
+Re-Zoom to any location, L+Start Copy, Zoom, L+A Paste	Zoom is the spell that teleports you to a place you have already visited. With this cheat L+START stores the spot you are standing on, and after casting Zoom to somewhere else, L+A pastes the stored spot as your destination, so you can return to exactly that place. The spot is the one the game remembers after the screen blacks out (through a door, leaving the battle records).
+Remove Special Guest Requirement	Special guests (the story characters who can stay at the inn) no longer need their conditions to be met before they can check in.
+Reset Special Guests	Resets the special guests so that they can visit your inn again, as if they had never been.
+Hold [L/R] Walkthrough A Door/Stairs to Go Observatory/Stornway	Hold L or R while you walk through a door or over stairs and you are sent to the Observatory or to Stornway instead of the normal place. The author's title does not say which button leads where; let go of L and R for normal doors.
+Discard Any Equipment	Lets you throw away equipment that the game says cannot be discarded, such as key items worn by a character.
+360 Camera Angle WorldMap	On the world map the camera can be turned all the way round with L and R, not only a little to each side.
+360 Camera Angle Town and Dungeons	In towns and dungeons the camera can be turned all the way round with L and R.
+Hide The Party Codes	Makes the party members invisible on the field (you still move and fight normally). Pick whether only some or all of them vanish.
+Hold [A] Enemy Wil Never Chase After You	Monsters stop chasing you while you hold A. Battle still starts if you walk into one.
+No Random Battles, Push Start+Right for Instant Battle	Switches random battles off, so nothing attacks you on the ship. Press START+RIGHT to start a battle whenever you want one.
+L+R to push enemy away	Press L+R and monsters near you are pushed away, so you can slip past them. According to the author it works on the world map and in caves.
+Daytime, push Start and Up	While it is on, press START+UP in the game and the in-game clock jumps to daytime. Use does it at once.
+Night Time, push Start and Down	While it is on, press START+DOWN in the game and the in-game clock jumps to night. Use does it at once.
+Enable Zoom	Teaches every party member the Zoom spell, which teleports you to any place you have visited (you cast it outdoors, from the spell menu). Normally only the hero learns Zoom, so this gives everyone more than the game does, and pressing it again won't take it back. It does not unlock new places by itself.
+Every Zoom destination	Adds every place in the game to the Zoom list, so you can teleport anywhere, also to places you have never visited. Needs Zoom to be known by someone (see Enable Zoom).
+All Visitors Rooms Unlocked for Inn	Every guest room of your inn is unlocked, so guests can be placed in all of them.
+Unlock All Jobs v2	Marks every vocation as unlocked in your save, so you can switch to any of them at the Vocation Guild. This version changes the save data (v1 only changes the menu).
+Defeated Monster List	Fills in the defeated-monster list for every monster and also marks all their item drops as seen (127 each).
+Kracking w/o Ingredients	Lets you do alchemy (kracking) without having the ingredients; the recipe is cooked anyway.
+Ingredients Never Decrease	The alchemy ingredients are not used up when you cook something, you keep all of them.
+Alchemy ingredients on the field never run out	The sparkly spots on the field can be picked again and again, so the ingredients never run out.
+Always Alchemiracle	Every alchemy attempt turns into an alchemiracle: you get a better result than the recipe promises.
+Hero: Actual HP 9999	Sets the hero's real hit points (the number the game uses in battle) to 9999 and keeps it there.
+Hero: Current HP 9999	Sets the hero's current hit points to 9999, the number shown on screen right now. If the maximum is lower, the game may pull it back down.
+Hero: Actual MP 9999	Sets the hero's real magic points to 9999 and keeps them there.
+Hero: Current MP 9999	Sets the hero's current magic points to 9999, the number shown on screen right now.
+Hero's HP never goes down	The hero's HP is refilled to the maximum every frame, so damage never sticks. In battle too.
+Hero's MP never goes down	The hero's MP is refilled to the maximum every frame, so casting costs nothing.
+Never goes down: P2 HP	Player 2's HP is refilled to the maximum every frame.
+Never goes down: P2 MP	Player 2's MP is refilled to the maximum every frame.
+Never goes down: P3 HP	Player 3's HP is refilled to the maximum every frame.
+Never goes down: P3 MP	Player 3's MP is refilled to the maximum every frame.
+Never goes down: P4 HP	Player 4's HP is refilled to the maximum every frame.
+Never goes down: P4 MP	Player 4's MP is refilled to the maximum every frame.
+99 of every: Consumable Items	Puts 99 of every consumable item (herbs, seeds, potions...) into the bag. The author notes that it may not contain every item.
+99 of every: All Weapons	Puts 99 of every weapon into the bag. This replaces that part of the bag, so save first.
+Bag: 99 of every shield	Puts 99 of every shield into the bag (replaces that part of the bag, save first).
+Bag: 99 of every upper body armour	Puts 99 of every upper-body armour into the bag (replaces that part of the bag, save first).
+Bag: 99 of every lower body armour	Puts 99 of every lower-body armour into the bag (replaces that part of the bag, save first).
+Bag: 99 of every headwear	Puts 99 of every helmet and hat into the bag (replaces that part of the bag, save first).
+Bag: 99 of every handwear	Puts 99 of every glove and gauntlet into the bag (replaces that part of the bag, save first).
+Bag: 99 of every footwear	Puts 99 of every pair of boots and shoes into the bag (replaces that part of the bag, save first).
+Bag: 99 of every accessory	Puts 99 of every accessory into the bag (replaces that part of the bag, save first).
+Bag: 99 of every consumable item	Puts 99 of every consumable item into the bag, once, when you press the button. Replaces that part of the bag, so save first.
+Monsters always drop a treasure chest	Every defeated monster leaves a treasure chest behind, not only the rare ones.
+Treasure Map Boss Always Drop Chest	The boss at the bottom of a treasure map (grotto) always gives its special drop (the chest).
+Treasure Map's Blue Chests Closed	The blue chests of a grotto close again. Open a chest, open the battle records or equipment screen (or re-enter the floor) and it is closed; use it to loot the same chest again.
+Max WiFi Time	Sets the wireless play time in your records to its maximum.
+Max Game Time	Sets the total play time in your records to its maximum.
+Battle Won Max	Sets the number of battles won in your records to its maximum.
+Treasure Hunted Max	Sets the number of treasures found in your records to its maximum.
+Visitors Max	Sets the number of guests that visited your inn in your records to its maximum.
+Quest Completed Max	Sets the number of completed quests in your records to its maximum.
+Forge Max	Sets the number of items you made by alchemy in your records to its maximum.
+Fill in All ? ? ? of Extra Quest	Fills in the unknown (? ? ?) entries of the extra quests list, so the quests show their names. It does not complete the quests.
+Alchemy Recipies - Not Forged	Every alchemy recipe is discovered in the Alchenomicon, but none is marked as made yet.
+Alchemy Recipies - Forged	Every alchemy recipe is discovered and marked as made.
+All Accolades	Gives you every accolade (title) at once.
+Unlock All Extra Quests V1	Makes all extra quests available. Use it on a new game before accepting any quests and do not go online afterwards.
+Unlock All Extra Quests V2	Makes all extra quests available (another method than V1). Use after you have finished quests 2, 117 and 120 and do not go online afterwards.
+100% Monster List, Wardrobe, Item List and Alchenomicon	Completes the monster list, the wardrobe, the item list and the Alchenomicon in one go.
+100% Monster List	Completes the monster list (every monster counted as met and defeated).
+Always strike first	Your party acts before the monsters in the first round of every battle.
+Can Always Use Coup de Grace	The coup de grace (the strong finishing attack) can be chosen at any time, not only when the game would offer it. The menu entry still looks grey.
+Normal Atk equal Atk All	A normal attack hits every enemy instead of one.
+1 Hit Kill	Activate it before you attack: the next hit kills the enemy outright.
+Enemy in Sleep Status	The enemies in the battle fall asleep.
+Enemy in Poison Status	The enemies in the battle are poisoned.
+Enemy in Stunned Status	The enemies in the battle are stunned and lose their turns.
+Enemy in Confused Status	The enemies in the battle are confused.
+100% Critical Rate	Every attack of your party is a critical hit.
+Fight 3 of the Same Monster	Every battle is against three of the same monster instead of the usual mix. Works the whole time it is switched on: you don't have to hold anything.
+[L] for Invincibility (Soul Asylum)	Hold L in battle and the party is covered by Soul Asylum, so nothing can hurt it.
+High Tension - 1st Character (Press Y)	Press Y in battle: the first party member goes to high tension.
+High Tension - 2nd Character (Press Y)	Press Y in battle: the second party member goes to high tension.
+High Tension - 3rd Character (Press Y)	Press Y in battle: the third party member goes to high tension.
+High Tension - 4th Character (Press Y)	Press Y in battle: the fourth party member goes to high tension.
+Enable Coup de Grace - 1st Character (Press X)	Press X in battle: the first party member may use the coup de grace.
+Enable Coup de Grace - 2nd Character (Press X)	Press X in battle: the second party member may use the coup de grace.
+Enable Coup de Grace - 3rd Character (Press X)	Press X in battle: the third party member may use the coup de grace.
+Enable Coup de Grace - 4th Character (Press X)	Press X in battle: the fourth party member may use the coup de grace.
+To View Character Animation Before A Battle	Every battle starts with the characters' entrance animation. Works the whole time it is switched on: you don't have to hold anything.
+Grotto Caves Code	Helps with treasure maps: in treasure map mode, press R while you zoom (Zoom) and the cursor jumps to the exact spot of the grotto's entrance on the world map.
+EXP Multiplier	Battles give 2, 4, 8... up to 128 times the experience. Pick one option; it only changes what you are given after a battle.
+Gold Multiplier	Battles give 2, 4, 8... up to 128 times the gold. Pick one option.
+Skill points never run out	Spending skill points does not use them up: you can put points into every skill and take them back at will.
+1 Skill Point Added Equal To All Skills Max	Adds one skill point to every skill of the character until each skill is at its maximum.
+Hero Skill Point x500 (P1)	Gives the hero 500 skill points to spend.
+P2 Skill Point x500	Gives player 2 500 skill points to spend.
+P3 Skill Point x500	Gives player 3 500 skill points to spend.
+P4 Skill Point x500	Gives player 4 500 skill points to spend.
+All Member in Party Skill Points x500	Gives every party member 500 skill points to spend.
+Hero Job Modifier (P1)	Changes the hero's vocation to the one you pick.
+Player 2 Job Modifier	Changes player 2's vocation to the one you pick.
+Player 3 Job Modifier	Changes player 3's vocation to the one you pick.
+Player 4 Job Modifier	Changes player 4's vocation to the one you pick.
+Max EXP in every vocation: Hero	Fills the experience of every vocation of the hero to the maximum, so every vocation counts as mastered.
+Max EXP in every vocation: Player 2	Fills the experience of every vocation of player 2 to the maximum.
+Max EXP in every vocation: Player 3	Fills the experience of every vocation of player 3 to the maximum.
+Max EXP in every vocation: Player 4	Fills the experience of every vocation of player 4 to the maximum.
+Movement Speed Multiplier	Changes how fast you walk on the field: slower (x0.5) or faster (x1.5, x2...). Pick one option.
+Enemy HP 1: Enemy 1	In battle, enemy number 1 has 1 HP left, so any hit defeats it.
+Enemy HP 1: Enemy 2	In battle, enemy number 2 has 1 HP left.
+Enemy HP 1: Enemy 3	In battle, enemy number 3 has 1 HP left.
+Enemy HP 1: Enemy 4	In battle, enemy number 4 has 1 HP left.
+Enemy HP 1: Enemy 5	In battle, enemy number 5 has 1 HP left.
+Enemy HP 1: Enemy 6	In battle, enemy number 6 has 1 HP left.
+Enemy MP 0: Enemy 1	In battle, enemy number 1 has no MP left, so it can't cast.
+Enemy MP 0: Enemy 2	In battle, enemy number 2 has no MP left.
+Enemy MP 0: Enemy 3	In battle, enemy number 3 has no MP left.
+Enemy MP 0: Enemy 4	In battle, enemy number 4 has no MP left.
+Enemy MP 0: Enemy 5	In battle, enemy number 5 has no MP left.
+Enemy MP 0: Enemy 6	In battle, enemy number 6 has no MP left.
+Hero Big Head Mode Codes	The hero's head is much bigger. Pick the size; Start+L/R can change it while you play.
+Hero Size Modifer Codes	Changes the hero's whole body size on the field; hold A and L or R to change it while you play.
+Lower-level characters get more experience	Experience from a battle is handed out the other way round: the party member with the lowest level gets what the highest one would have got, and the other way round. Good for catching up a weak character.
+Metal slimes only, in the areas that have them	In every area where metal monsters (metal slime, liquid metal slime, metal king slime...) roam, only they appear. Areas without metal monsters stay as they are. The game reads its encounter tables once when it starts, so this takes effect the next time the game starts (the window offers to restart it). In a session with friends everybody has to start with the same choice.
+Vanish: walk through monsters	Press the button to vanish: monsters can no longer start a battle by touching you, so you walk straight through them, and the party looks like a ghost (see-through). The button shows that you are vanished; press it again to show up.
+Monsters can't flee	Monsters never run away from a battle: the 'flee' action is refused for them every time, so they pick another one. Metal slimes and other runners stay and fight.
+Monsters don't chase you	Roaming monsters never notice you, so they don't run after you. A battle still starts if you walk into one.
+Walk through monsters (no battles from touching them)	Monsters on the field no longer start a battle when they touch you, so you can walk through them. Story battles still happen.
+Quick Save Never Return To Title	After a quick save the game goes on where you were instead of going back to the title screen.
+Unlock All Jobs v1	Every vocation shows up in the vocation list of the Vocation Guild, so you can pick any of them. It only changes what the menu offers; your save does not mark them as unlocked (v2 does that).
+Every alchemy recipe in the Alchemenu (not yet made)	Every alchemy recipe shows up in the alchemy menu as known but not yet made, so you can cook it.
+Make it day	Press Use and the in-game clock jumps to daytime (the sky and the monsters that roam change with it).
+Make it night	Press Use and the in-game clock jumps to night (the sky and the monsters that roam change with it).
+Quester's Rest at its biggest	Your own inn jumps to its top level with every upgrade built.
+Whole party: 500 skill points to spend	Sets the unspent skill points of all four party members to 500.
+Whole party's HP never goes down	Everyone's HP is refilled to the maximum every frame, so damage never sticks.
+Whole party's MP never goes down	Everyone's MP is refilled to the maximum every frame, so casting costs nothing.
+HP never goes down in battle	In battle the party's HP stays at the maximum (the European code list's 'Unlimited Health During Battle'). Save before you try it.
+MP never goes down in battle	In battle the party's MP stays at the maximum (the European code list's 'Unlimited MP During Battle'). Save before you try it.
+Turn the camera all the way round (field and towns)	The camera can be turned all the way round on the field and in towns, not only a little to each side.
+Always fast forward	The whole game runs as fast as your PC allows, from the moment it starts (Tab does the same while you play). There is no sound while it is fast. Takes effect the next time the game starts.
+Instant loading	Skips the waiting time of the DS cartridge when the game loads data. Only while you play alone: in a session with friends the game keeps the real delays so everyone stays in sync. Takes effect the next time the game starts.
+Battle any monster you want	Pick a monster from the list: every battle a roaming monster starts is then against it, as many as the group had (a boss comes alone). The monsters you see roaming stay those of the place, and story battles are left alone. The 55 named bosses are in the list too (marked boss; untested, they come as an ordinary fight and may not behave like their story battle), and the legacy bosses also at Lv 50 and Lv 99. Works at once, no restart; in a session it travels with your buttons like every live cheat.
+Alchemiracle (great success in the Krak Pot)	Decides the Krak Pot's great success, the Alchemiracle (the pot then makes more or better items than the recipe says). Every time: the chance is set to 100% for each mix, so every mix is an Alchemiracle. Never: the chance is 0%, every mix is a plain success. Alchemy itself never fails in this game. Off: the game's own chance.
+Treasure map bosses always drop their chest	The boss at the bottom of a treasure map (grotto) always gives its special drop (the chest). Other monsters and the boss's ordinary drops stay as the game has them.
+Boomerang mode: normal attacks hit every enemy	The plain Attack command of every party member damages all enemies in the battle at once, like a sweeping attack. Damage per enemy is worked out as usual. Switching it off makes attacks single-target again at once.
+Unlock All Extra Quests V1, with the Wi-Fi quests	Like V1, but also opens the extra quests that the game used to download over Nintendo Wi-Fi. Use it on a new game before you accept any quest, and do not connect to Wi-Fi afterwards.
+Unlock All Extra Quests V2, with the Wi-Fi quests	Like V2, but also opens the extra quests that the game used to download over Nintendo Wi-Fi. Use it after you have finished quests 2, 117 and 120, and do not connect to Wi-Fi afterwards.
+# the USA list's names (r4-YDQE.txt)
+Max/Infinite Mini Medals	Sets the mini medals you carry to 999 and keeps them there, enough for every prize.
+360 Degree Camera Angle - World Map	On the world map the camera can be turned all the way round with L and R, not only a little to each side.
+360 Degree Camera Angle - Town & Dungeons	In towns and dungeons the camera can be turned all the way round with L and R.
+Actual HP 9,999	Sets the hero's real hit points (the number the game uses in battle) to 9999 and keeps it there.
+Current HP 9,999	Sets the hero's current hit points to 9999, the number shown on screen right now. If the maximum is lower, the game may pull it back down.
+Actual MP 9,999	Sets the hero's real magic points to 9999 and keeps them there.
+Current MP 9,999	Sets the hero's current magic points to 9999, the number shown on screen right now.
+Job Modifier - Player 1	Changes the hero's vocation to the one you pick.
+Job Modifier - Player 2	Changes player 2's vocation to the one you pick.
+Job Modifier - Player 3	Changes player 3's vocation to the one you pick.
+Job Modifier - Player 4	Changes player 4's vocation to the one you pick.
+Experience Multiplier	Battles give 2, 4, 8... up to 524,288 times the experience. Pick one option; it only changes what you are given after a battle.
+Enemy Status	Press START in battle: the enemies get the status you pick (sleep, poison, stunned or confused).
+100% Steal Rate	Every attempt to steal from a monster succeeds.
+P2 HP	In battle, player 2's HP stays at the maximum.
+P2 MP	In battle, player 2's MP stays at the maximum.
+P3 HP	In battle, player 3's HP stays at the maximum.
+P3 MP	In battle, player 3's MP stays at the maximum.
+P4 HP	In battle, player 4's HP stays at the maximum.
+P4 MP	In battle, player 4's MP stays at the maximum.
+Inn Max Level & Upgrades	Your own inn (the Quester's Rest) jumps to its highest level with every upgrade built. It does not add guests by itself.
+Hero Max Attack/Defense/Agility	Raises the hero's attack, defence and agility to the maximum. It has to be switched on again after a level-up or a change of equipment, because the game recalculates those values.
+Re-Zoom To Any Location	Zoom is the spell that teleports you to a place you have already visited. With this cheat L+START stores the spot you are standing on, and after casting Zoom to somewhere else, L+A pastes the stored spot as your destination, so you can return to exactly that place. The spot is the one the game remembers after the screen blacks out (through a door, leaving the battle records).
+Walkthrough A Door/Stairs to Go Observatory/Stornway	Hold L or R while you walk through a door or over stairs and you are sent to the Observatory or to Stornway instead of the normal place. The author's title does not say which button leads where; let go of L and R for normal doors.
+No Random Battles	Switches random battles off, so nothing attacks you on the ship. Press START+RIGHT to start a battle whenever you want one.
+Fight Three of The Same Monster	Every battle is against three of the same monster instead of the usual mix. Works the whole time it is switched on: you don't have to hold anything.
+Day	While it is on, press START+UP in the game and the in-game clock jumps to daytime. Use does it at once.
+Night	While it is on, press START+DOWN in the game and the in-game clock jumps to night. Use does it at once.
+All 444 Accolades Earned	Gives you every accolade (title) at once.
+One Hit Kill	Activate it before you attack: the next hit kills the enemy outright.
+Invincibility (Soul Asylum)	Hold L in battle and the party is covered by Soul Asylum, so nothing can hurt it.
+View Character Animation Before A Battle	Every battle starts with the characters' entrance animation. Works the whole time it is switched on: you don't have to hold anything.
+Weapons	Puts 99 of every weapon into the bag. This replaces that part of the bag, so save first.
+Item Amount Modifier	In the item bag, move the cursor to an item and press START+R: you get 99 of it. Only works for items already in the bag (not in the Stornway inn).
+High Tension - 1st Character	Press Y in battle: the first party member goes to high tension.
+Enable Coup de Grace - 1st Character	Press X in battle: the first party member may use the coup de grace.
+High Tension - 2nd Character	Press Y in battle: the second party member goes to high tension.
+Enable Coup de Grace - 2nd Character	Press X in battle: the second party member may use the coup de grace.
+High Tension - 3rd Character	Press Y in battle: the third party member goes to high tension.
+Enable Coup de Grace - 3rd Character	Press X in battle: the third party member may use the coup de grace.
+High Tension - 4th Character	Press Y in battle: the fourth party member goes to high tension.
+Enable Coup de Grace - 4th Character	Press X in battle: the fourth party member may use the coup de grace.
+Wi-Fi Shop Restocks	Items in the Wi-Fi shop (DQVC) never sell out: buying doesn't lower the shop's stock, so you can buy the same item again and again.
+Max/Infinite Stealing	You can steal from the same monster again and again (a thief's stealing abilities), not only once per monster.
+Push Enemies Away	Press L+R and monsters near you are pushed away, so you can slip past them.
+Unlock All Wi-Fi Quests	Press START+SELECT: the extra quests that the game used to download over Nintendo Wi-Fi become available. Don't connect to Nintendo Wi-Fi afterwards.
+Player 1	Fills the experience of every vocation of the hero to the maximum, so every vocation counts as mastered.
+Max/Infinite Skill Points - Player 1 v1	Press SELECT: the hero gets 9,999 skill points to spend.
+Max/Infinite Skill Points - Player 1 v2	Press SELECT: the hero gets 9,999 skill points to spend (another way of writing them than v1).
+Max/Infinite Skill Points - Player 2	Press SELECT: player 2 gets 9,999 skill points to spend.
+Max/Infinite Skill Points - Player 3	Press SELECT: player 3 gets 9,999 skill points to spend.
+Max/Infinite Skill Points - Player 4	Press SELECT: player 4 gets 9,999 skill points to spend.
+Max/Infinite Skill Points - All Players v1	Press SELECT: every party member gets 9,999 skill points to spend.
+Every time	Every mix in the Krak Pot is an Alchemiracle, with a recipe and with Try your luck. A try-your-luck mix whose ingredients are no recipe at all still makes nothing, as in the game.
+Never	No mix in the Krak Pot is an Alchemiracle, with a recipe and with Try your luck.

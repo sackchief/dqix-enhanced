@@ -190,7 +190,10 @@ const MenuItem g_menu_items[] = {
         SEP,
         IT(MI_MODS_HELP, "&What is this?", NULL),
     END,
-    SUB("&Cheats"),                                       /* (cheats.c: the USA version) */
+    SUB("&Cheats"),                                       /* (cheats.c: the USA version; MI_AR_*: mod_cheatmenu.c, both) */
+        IT(MI_AR_ALL, "&All cheats and codes (also while playing together)...", NULL),
+        IT(MI_AR_BATTLE, "Battle c&heats (in a battle: heal, buff, defeat...)...", NULL),
+        SEP,
         SUB("&Party"),
             IT(MI_CH_INF_HP, "Infinite &HP (in battles)", NULL),
             IT(MI_CH_INF_MP, "Infinite &MP (in battles)", NULL),

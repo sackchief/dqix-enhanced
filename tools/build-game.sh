@@ -46,8 +46,40 @@ if [ "$(cat build/obj/region.txt 2>/dev/null)" != "$REGION" ]; then
     rm -rf build/recomp build/obj/gen
     mkdir -p build/obj && echo "$REGION" > build/obj/region.txt
 fi
-$PY recomp/build.py --extract build/extract --config $CONFIG --out build/recomp --hle $CFG/hle.txt --interpret $CFG/interpret.txt --patch $CFG/patches.txt --tags $CFG/tags.txt --wrap $CFG/wrap.txt
+# wrap.txt and the functions the cheats' live code mods patch (tools/cheats/livepatch.py, from the last build)
+wrap_all() {
+    if [ "$REGION" = eur ]; then LP=build/region/cheats-wrap.txt; else LP=build/cheats-wrap.txt; fi
+    cat $CFG/wrap.txt > build/wrap-all.txt
+    [ -f "$LP" ] && cat "$LP" >> build/wrap-all.txt || true
+}
+wrap_all
+$PY recomp/build.py --extract build/extract --config $CONFIG --out build/recomp --hle $CFG/hle.txt --interpret $CFG/interpret.txt --patch $CFG/patches.txt --tags $CFG/tags.txt --wrap build/wrap-all.txt
 $PY recomp/arm7.py --extract build/extract --out build/recomp7 --hle hle7.txt
+
+# The Cheats menu's list (tools/cheats, from DQIX-Enhanced-AR by mogelpeter): every code checked against
+# this ROM's own program. Optional: if it can't be made, the game builds without it.
+STEP="making the cheat list"; echo "== Checking the cheats against your ROM"
+mkdir -p game/data game/cheats
+if ! cmp -s "$ROM" game/data/dqix.nds; then cp "$ROM" game/data/dqix.nds; fi   # (the list reads the monsters' names from it)
+if $PY tools/cheats/catalog.py . >build/cheats.log 2>&1 && LIVE=$($PY tools/cheats/livepatch.py . build/recomp 2>>build/cheats.log); then
+    if [ "$LIVE" = changed ]; then
+        # code mods patch functions this build hasn't wrapped yet (the first build): those again, with the wraps
+        STEP="recompiling the functions code mods patch"; echo "   recompiling the functions code mods change"
+        [ "$REGION" = eur ] && $PY tools/region.py "$ROM" build/extract build/region >/dev/null
+        wrap_all
+        $PY recomp/build.py --extract build/extract --config $CONFIG --out build/recomp --hle $CFG/hle.txt --interpret $CFG/interpret.txt --patch $CFG/patches.txt --tags $CFG/tags.txt --wrap build/wrap-all.txt
+    fi
+    $PY tools/cheats/catalog.py . >>build/cheats.log 2>&1 || true
+    grep -h "Cheat list:" build/cheats.log | tail -1
+else
+    echo "   (the cheat list couldn't be made: the game works without it; build/cheats.log says why)"
+    rm -f game/cheats/catalog.txt
+    $PY tools/cheats/livepatch.py --empty build/recomp
+    if [ -s build/cheats-wrap.txt ]; then   # the last build wrapped functions for code mods: not any more
+        rm -f build/cheats-wrap.txt build/region/cheats-wrap.txt; wrap_all
+        $PY recomp/build.py --extract build/extract --config $CONFIG --out build/recomp --hle $CFG/hle.txt --interpret $CFG/interpret.txt --patch $CFG/patches.txt --tags $CFG/tags.txt --wrap build/wrap-all.txt
+    fi
+fi
 
 # The program's icon: the game's own (the one the DS menu shows), made from the
 # ROM like everything else, so nothing from the game is kept in this project.

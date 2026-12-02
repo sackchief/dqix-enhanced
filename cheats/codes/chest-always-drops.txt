@@ -1,0 +1,11 @@
+# name: Monsters always drop a treasure chest
+# enabled: no
+# about: Every defeated monster leaves a treasure chest behind, not only the rare ones. Only the drop when the monster is defeated is made sure: stealing (a thief's skill) keeps its normal chance, and a monster still gives one chest, not two.
+# How: the drop routine (ov023 021f454c) rolls the chance (fn 02032380) and skips the chest when the roll fails (bne at 021f4a0c / 021f4ad4).
+# The roll's result (r0) is multiplied by the pass number (r7: 0 = the defeated monster, above 0 = a steal pass), so in the defeat pass the
+# "failed" test never fires and the chest is sure; in a steal pass the roll counts as before. The old code took out the branches and the
+# jump past the second slot, which made every steal sure and gave both the common and the rare chest.
+check 021F49FC DA00001A
+check 021F4AD8 E1DB10B4
+patch 021F4A08 E3500000 E0100097
+patch 021F4AD0 E3500000 E0100097

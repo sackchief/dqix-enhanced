@@ -62,3 +62,18 @@ ov024 021e6a90 damage
 ov000 02165490 battle_setup
 # func_ov024_021da670: self-targeted actions, the monsters' Flee among them.
 ov024 021da670 self_action
+
+# The cheats from DQIX-Enhanced-AR (by mogelpeter; runtime/lowexp.c, vanish.c, noflee.c, firststrike.c,
+# forcebtl.c, challenges.c): each does nothing unless its cheat is on. Two of these functions have
+# hooks above too (first_strike, damage): the recompiler chains them, the first line is the outermost.
+main 0202053c lowlvl
+ov023 021f4098 lowexp
+ov017 02196430 enccheck
+main 0208a91c noflee
+ov017 021970a0 firststrike
+ov000 0215d414 forcebtl
+main 0201b5d8 legacystats
+ov000 02159dbc legacylevel
+main 0209c480 forcebgm
+ov024 021e6a90 toughdmg
+ov024 021eb5d0 actrecalc

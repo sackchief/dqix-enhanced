@@ -1,0 +1,6 @@
+# name: Lower-level characters get more experience
+# mode: always
+# category: Experience & gold
+# replaces: Lower Level Characters Get More Exp.|Lower Level Characters Get More Experience
+# about: Battle experience is shared out the other way round: the lowest-level party member gets what the highest would have. Works with friends too (every PC carries it out at the same moment).
+02F5A5A0 00000001

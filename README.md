@@ -125,10 +125,17 @@ together; every part can still be changed on its own)
 - **Transmog** (Mods menu): a character looks as if they wore other
   equipment, chosen in `transmog.ini`, while what they really wear and every
   number stay the same (see [docs/MODS.md](docs/MODS.md)).
-- **Cheats** (Cheats menu, the USA version): infinite HP and MP in battles,
-  every stat at 999, first strikes, critical hits, full combos, tension,
-  coup de grâce, lasting buffs, monsters that can't flee, metal battles,
-  max gold and mini medals, 99 of every item (by Duwang2).
+- **Cheats** (Cheats menu): *All cheats and codes* has hundreds of cheats
+  and Action Replay codes, each checked against your own ROM when the game
+  is built: party, battle, items, alchemy, speed and the camera, battling any
+  monster or boss you choose, and challenges that make the game harder. They
+  switch while you play, work with the USA and European versions, and also
+  while playing together. *Battle cheats* heals, buffs, revives or defeats
+  any fighter in a battle (by mogelpeter). Below them, quick cheats for the
+  USA version: infinite HP and MP, every stat at 999, first strikes,
+  critical hits, tension, metal battles, max gold, 99 of every item (by
+  Duwang2). How the cheats work, and how to add your own:
+  [docs/CHEATS.md](docs/CHEATS.md).
 - **Save slots** (Game > Save file): up to ten adventures side by side, each
   its own save file. Pick one and the game starts again with it; start a new
   adventure in an empty slot, copy one, or import a save from an emulator

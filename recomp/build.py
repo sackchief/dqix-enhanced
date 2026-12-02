@@ -646,12 +646,17 @@ def main():
             line = line.split("#")[0].split()
             if len(line) in (2, 3):
                 hle[(line[0], int(line[1], 16))] = line[2] if len(line) == 3 else None
-    wrap = {}                  # (module, addr) -> the runtime's name for it (wrap_<name>), or None (it provides <cname> itself)
+    # (module, addr) -> the runtime's names for it (wrap_<name>; several lines on one function chain: the first is the
+    # outermost hook, the last one calls the game's code), or [None] (the runtime provides <cname> itself)
+    wrap = {}
     if args.wrap:
         for line in open(args.wrap):
             line = line.split("#")[0].split()
             if len(line) in (2, 3):
-                wrap[(line[0], int(line[1], 16))] = line[2] if len(line) == 3 else None
+                names = wrap.setdefault((line[0], int(line[1], 16)), [])
+                name = line[2] if len(line) == 3 else None
+                if name not in names:
+                    names.append(name)
     os.makedirs(args.out, exist_ok=True)
 
     # Translate everything in memory first: translating can discover secondary
@@ -682,12 +687,14 @@ def main():
                 sig = f"void {fn.cname}(Cpu* c)"
                 assert sig in body, sig
                 body = body.replace(sig, f"void {fn.cname}_orig(Cpu* c)", 1)
-                name = wrap[(fn.module.name, fn.addr)]
-                if name:      # named: the runtime's wrap_<name>, whatever the address is in this ROM (the European one moves)
-                    body += (f"\n/* {fn.name}: watched by the runtime's wrap_{name} */\n"
-                             f"void wrap_{name}(Cpu* c);\n"
-                             f"void {fn.cname}(Cpu* c) {{ wrap_{name}(c); }}\n"
-                             f"void wrap_{name}_orig(Cpu* c) {{ {fn.cname}_orig(c); }}")
+                names = [n for n in wrap[(fn.module.name, fn.addr)] if n]
+                if names:     # named: the runtime's wrap_<name>, whatever the address is in this ROM (the European one moves);
+                              # several: each one's _orig is the next, the last one's the game's code
+                    body += f"\n/* {fn.name}: watched by the runtime's {', '.join('wrap_' + n for n in names)} */"
+                    body += "".join(f"\nvoid wrap_{n}(Cpu* c);" for n in names)
+                    body += f"\nvoid {fn.cname}(Cpu* c) {{ wrap_{names[0]}(c); }}"
+                    for n, inner in zip(names, ["wrap_" + n for n in names[1:]] + [fn.cname + "_orig"]):
+                        body += f"\nvoid wrap_{n}_orig(Cpu* c) {{ {inner}(c); }}"
                 rc.stats["wrapped_functions"] = rc.stats.get("wrapped_functions", 0) + 1
             code[(fn.module.name, fn.addr)] = body
         queue, rc.pending = rc.pending, []

@@ -35,6 +35,7 @@
 #include "relay.h"
 #include "chat.h"
 #include "saveslots.h"
+#include "mod_ui.h"
 #include "frontend.h"
 #include "gl_render.h"
 #include "discord.h"
@@ -3624,9 +3625,14 @@ static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
         if (cheats_action(id, &cmsg)) {
-            if (id == MI_CH_HELP && cheats_available())
+            if (id == MI_CH_HELP)
                 info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
-                    "Cheats for the USA version of the game, kept in cheats.ini next to it. They're off while playing together.\n\n"
+                    "All cheats and codes... opens the big list: over a hundred cheats and the Action Replay codes that fit your ROM, "
+                    "checked against it when the game was built. Party, battle, items, alchemy, speed and the camera, battling any monster "
+                    "or boss you choose, and challenges that make the game harder. Every cheat switches while you play, for both versions "
+                    "of the game, and also while playing together: each player's cheats work on their own character, and a guest can "
+                    "take the host's. Battle cheats... is the same in a battle: heal, buff, revive or defeat any fighter.\n\n"
+                    "The cheats below the line are for the USA version, kept in cheats.ini next to the game. They're off while playing together.\n\n"
                     "Party: infinite HP and MP and a full heal (in battles: outside them the game keeps HP its own way), and every stat kept at 999.\n\n"
                     "Battle: who strikes first, coup de gr\xc3\xa2" "ce always ready, tension always at 100, critical hits and spells every time, "
                     "the full combo bonus on every attack, buffs and debuffs that last the whole battle, monsters that can't run away, "
@@ -3635,7 +3641,7 @@ static void do_action(int id) {
                     "Money and items: max gold, gold in the bank and mini medals, and 99 of every item you already have.\n\n"
                     "Cheats change your adventure: save on a copy of your save file if you'd like to keep the original as it is "
                     "(Game > Save file > Export).\n\n"
-                    "From Duwang2's Cheats menu.", g_win);
+                    "The lists of cheats and codes are by mogelpeter; the cheats below the line are from Duwang2's Cheats menu.", g_win);
             else if (cmsg) notice("%s", cmsg);
             menu_sync();                                         /* its ticks */
             return;
@@ -3964,6 +3970,11 @@ static void do_action(int id) {
         break;
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
+    case MI_AR_ALL: case MI_AR_BATTLE:
+        if (!g_gl || !g_win) { info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats", "The lists of cheats and codes are shown inside the game window (Enhanced mode).", g_win); break; }
+        if (id == MI_AR_BATTLE) mod_battle_show(); else mod_cheatwin_show();
+        if (!ingame_menu_is_open()) ingame_menu_open();
+        break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
     case MI_COUNT_ME:
         g_count_me = !g_count_me;
@@ -3978,6 +3989,7 @@ static void do_action(int id) {
             "Classic draws the game exactly like the DS; Enhanced draws its 3D "
             "on the graphics card at up to 12x.\n\n"
             "DS Lite screen colours: Pokefan531's measured DS Lite profile.\n\n"
+            "Cheats: the lists of cheats and codes by mogelpeter, the Cheats menu's own by Duwang2.\n\n"
             "Questions, or stuck? Join the players' Discord: " DISCORD_INVITE " (Help > Join the Discord).", g_win);
         break;
     default:
@@ -4254,6 +4266,35 @@ static void handle_events(void) {
     }
 }
 
+/* The lists of cheats and codes (mod_cheatmenu.c, from DQIX-Enhanced-AR by mogelpeter) in the in-game menu: what they
+ * need from the window, as function pointers (the other players' consoles, dqixcore, have no window). */
+static void mu_open(void) { ingame_menu_open(); }
+static void mu_list(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) { ingame_list_begin(title, items, rights, n, sel, foot); }
+static int mu_list_result(void) { return ingame_list_result(); }
+static void mu_text(const char* title, const char* prompt, const char* initial, int max) { ingame_text_begin(title, prompt, initial, max); SDL_StartTextInput(); }
+static int mu_text_result(char* out, size_t n) {
+    int r = ingame_text_result(out, n);
+    if (r != -2) SDL_StopTextInput();
+    return r;
+}
+static void mu_dialog(const char* title, const char* text, const char* const* buttons, int n, int def, int cancel) { ingame_dialog_begin(title, text, buttons, n, def, cancel, NULL, 0); }
+static int mu_dialog_result(void) { return ingame_dialog_result(NULL); }
+static int mu_busy(void) { return ingame_dialog_is_on(); }
+static void mu_clip_set(const char* text) { SDL_SetClipboardText(text); }
+static char* mu_clip_get(void) {
+    char* s = SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+    char* out = s ? strdup(s) : NULL;
+    if (s) SDL_free(s);
+    return out;
+}
+static void mu_restart(void) { restart_with(NULL); }
+static void mu_quit(void) { backup_flush(); settings_save(); exit(0); }
+static void mod_ui_frame(void) {
+    static const ModUi ui = { mu_open, mu_list, mu_list_result, mu_text, mu_text_result, mu_dialog, mu_dialog_result, mu_busy, mu_clip_set, mu_clip_get, mu_restart, mu_quit };
+    if (!g_win || !g_gl) return;
+    mod_ui_tick(&ui);
+}
+
 void frontend_frame(void) {
     if (g_count_done) { g_count_done = 0; settings_save(); }      /* (the player count: the day and number the relay gave) */
     if (g_hidden) { sound_discard(); return; }
@@ -4355,6 +4396,7 @@ void frontend_frame(void) {
                 ingame_menu_close();
             }
         }
+        mod_ui_frame();                                       /* the lists of cheats and codes: their screens */
         if (ingame_menu_is_open()) {                          /* the game waits while it is open (playing with friends: it goes on) */
             int alone = !session_requested();
             do {
@@ -4362,6 +4404,7 @@ void frontend_frame(void) {
                 handle_events();
                 ingame_menu_pad(g_pad, &act, SDL_GetTicks());
                 if (act) do_action(act);
+                mod_ui_frame();
                 if (alone && ingame_menu_is_open()) { present(); SDL_Delay(15); }
             } while (alone && ingame_menu_is_open());
             g_fe_keys = 0; g_fe_touch = 0;                        /* nothing of it reaches the game */

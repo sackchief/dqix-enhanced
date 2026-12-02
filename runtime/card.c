@@ -98,7 +98,12 @@ static void rom_start(Core* k, uint32_t ctl) {
     uint32_t bs = (ctl >> 24) & 7;
     uint32_t len = bs == 0 ? 0 : bs == 7 ? 4 : 0x100u << bs;
     g_card_len = len; g_card_pos = 0; g_card_owner = k;
-    if (g_card_timing < 0) g_card_timing = getenv("DQIX_CARD_INSTANT") == NULL;
+    {   /* instant loading (DQIX_CARD_INSTANT, a Cheats menu option) only alone: in a session every PC must take the same time for the cartridge */
+        int session_running(void);
+        static int instant = -1;
+        if (instant < 0) instant = getenv("DQIX_CARD_INSTANT") != NULL;
+        g_card_timing = !instant || session_running();
+    }
     g_card_xfer = (ctl & (1u << 27)) ? 8 : 5;
     g_card_gap2 = (ctl >> 16) & 0x3F;
     uint32_t cmddelay = 8 + (ctl & 0x1FFF) + (len ? g_card_gap2 : 0);
@@ -110,6 +115,10 @@ static void rom_start(Core* k, uint32_t ctl) {
             uint32_t a = addr + i;
             if (a < 0x8000) a = 0x8000 + (a & 0x1FF);
             g_card_buf[i] = g_rom[a % g_rom_size];
+        }
+        {   /* the cheat "Metal slimes only" hands the game changed encounter tables (mod_data.c) */
+            void mod_card_overlay(uint32_t, uint32_t, uint8_t*);
+            mod_card_overlay(addr, len, g_card_buf);
         }
         int dmas = 0;
         for (int ch = 0; ch < 4; ch++) if (k->dma[ch].pending == DMA_CARD && (k->dma[ch].ctl & 0x80000000u)) {
