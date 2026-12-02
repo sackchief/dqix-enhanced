@@ -1173,6 +1173,9 @@ void frontend_init(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");   /* two Joy-Cons are one controller */
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");      /* fullscreen: the menu strip takes the focus for a moment */
+    /* No system on-screen keyboard (Steam's in Game Mode came up by itself): the game has its own for
+     * controllers, and a keyboard types as before. SDL_ENABLE_SCREEN_KEYBOARD=1 in the environment wins. */
+    SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
     if (SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         exit(1);

@@ -129,15 +129,25 @@ MINGW*|MSYS*)
 *)
     EXE=game/dqix
     # with BUILD.sh's own build tools (build-tools/, no system SDL2): SDL2 goes next to the
-    # game, which finds it there ($ORIGIN), so the game runs without the build tools
+    # game, which finds it there ($ORIGIN), so the game runs without the build tools. Their
+    # SDL2 is sdl2-compat, which loads SDL3 (and SDL3 needs libiconv): those go there too.
     OWN_LD=
     if [ -n "$DQIX_OWN_SDL" ]; then
         OWN_LD='-static-libgcc -Wl,-rpath,\$$ORIGIN'
-        cp -L "$DQIX_OWN_SDL"/libSDL2-2.0.so.0 game/
+        for l in libSDL2-2.0.so.0 libSDL3.so.0 libiconv.so.2; do
+            [ -e "$DQIX_OWN_SDL/$l" ] && cp -L "$DQIX_OWN_SDL/$l" game/
+        done
     fi
     make -j"$JOBS" -f build.mk GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
          CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" \
-         LDFLAGS="$OWN_LD" "$EXE" core ;;
+         LDFLAGS="$OWN_LD" "$EXE" core
+    # Their gcc also adds "-rpath <build-tools>/env/lib" to everything it links. That folder
+    # has their own libGL, libEGL, libdrm, libX11...: SDL would load those instead of the
+    # system's graphics drivers (software rendering, a black screen in Steam's Game Mode;
+    # issue #72). Only the $ORIGIN part is kept.
+    if [ -n "$DQIX_OWN_SDL" ]; then
+        python3 tools/rpath_origin.py "$EXE" game/dqixcore.so || { echo "Couldn't set where the game finds its libraries."; exit 1; }
+    fi ;;
 esac
 
 echo "$RTSUM" > build/obj/runtime-sum.txt; echo "$CPUSUM" > build/obj/cpu-sum.txt   # compiled: remember what from
