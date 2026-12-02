@@ -168,6 +168,10 @@ the same room.
 
 ## Done
 
+- [x] **v36.4**: save slots (up to ten adventures, each its own file: play,
+      new adventure, copy, import into a slot, name, empty to save-backups);
+      touch on Equip; the chat's send arrow; the player count over the last
+      24 hours (the *daily players* badge).
 - [x] **v36.3**: chat while playing together (the box at the bottom left:
       names, click to type, Quick messages, mute, folds into a tab with a
       new-message count; nothing saved); open rooms (host for anyone with a
