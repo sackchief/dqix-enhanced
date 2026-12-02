@@ -1115,6 +1115,32 @@ static void peer_lost(int i) {
     }
 }
 
+#define ALIVE_EVERY_MS 2000
+#define GIVE_UP_MS 30000
+static void keep_alive(void) {
+    static double last;
+    double t = now_ms();
+    if (t - last >= ALIVE_EVERY_MS) {
+        last = t;
+        for (int i = 0; i < SESSION_MAX; i++) {
+            Peer* p = &g_peer[i];
+            if (p->s == BADSOCK || !(g_host ? i > 0 && p->hello : i == 0)) continue;
+            if (g_host) p->ping_sent = t;
+            Buf b = { 0 }; b_u64(&b, 0); send_msg(p, M_PING, &b); free(b.d);
+        }
+    }
+    for (int i = 0; i < SESSION_MAX; i++) {
+        Peer* p = &g_peer[i];
+        if (p->s == BADSOCK || !p->heard || t - p->heard < GIVE_UP_MS) continue;
+        if (g_host && !(i > 0 && p->hello)) continue;
+        int k = p->index;
+        const char* who = g_host ? (k > 0 && k < SESSION_MAX ? g_con[k].name : "a player") : "the host";
+        flog("nothing from %s for %.0f s although the connection is still open: giving up on them", who, (t - p->heard) / 1000.0);
+        peer_lost(i);
+        if (g_host) news("no word from %s for %d s: they are switched off for everyone", who, GIVE_UP_MS / 1000);
+    }
+}
+
 #ifdef _WIN32
 static DWORD WINAPI net_thread(LPVOID u)
 #else
@@ -1132,7 +1158,7 @@ static void* net_thread(void* u)
             host_send_lobby();
         }
         if (g_host && g_state == 2 && (g_start_req || (g_auto_players && g_n >= g_auto_players))) { g_start_req = 0; host_start(); }
-        if (g_running) { send_mine(); check_hashes(); check_children(); watch(); }
+        if (g_running) { send_mine(); check_hashes(); check_children(); watch(); keep_alive(); }
         if (g_chat_out_n) chat_flush();
         if (g_kick_req >= 0) kick_now();
         for (int i = 0; i < SESSION_MAX; i++) {
