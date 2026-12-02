@@ -34,6 +34,7 @@
 #include "nds.h"
 #include "relay.h"
 #include "chat.h"
+#include "saveslots.h"
 #include "frontend.h"
 #include "gl_render.h"
 #include "discord.h"
@@ -1263,13 +1264,16 @@ static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int cl
         canvas_layout_for(&v, ww, wh, win == g_win2);
         lx = ((float)wx + 0.5f - v.ox) / v.sc; ly = ((float)wy + 0.5f - v.oy) / v.sc;
     } else { canvas_layout(&v, 1, 1); SDL_RenderWindowToLogical(g_ren, wx, wy, &lx, &ly); }
-    if (v.npiece) {                                               /* the battle HUD's panels: back to where they are on the touch screen */
+    int touch_pieces = 0;                                         /* (pieces of the top screen, like Equip's panel, aren't touched) */
+    for (int i = 0; i < v.npiece; i++) touch_pieces += v.piece[i][4] == 1;
+    if (touch_pieces) {                                           /* the battle HUD's panels: back to where they are on the touch screen */
         static int last;                                          /* the panel last touched: a drag off it stays on its edge */
         int hit = -1;
         for (int i = v.npiece - 1; i >= 0 && hit < 0; i--) {
             const float* q = v.piece[i];
-            if (lx >= q[0] && lx < q[0] + q[2] && ly >= q[1] && ly < q[1] + q[3]) hit = i;
+            if (q[4] == 1 && lx >= q[0] && lx < q[0] + q[2] && ly >= q[1] && ly < q[1] + q[3]) hit = i;
         }
+        if (last >= v.npiece || v.piece[last][4] != 1) last = v.npiece;
         if (hit < 0 && !(clamp && last < v.npiece)) return 0;   /* the rest of the commands screen isn't shown */
         if (hit >= 0) last = hit;
         const float* q = v.piece[last];
@@ -1413,6 +1417,20 @@ static void test_pad_hook(void) {
         }
     }
     { static int clip; const char* c = getenv("DQIX_TEST_CLIP"); if (c && !clip && g_win) { clip = 1; SDL_SetClipboardText(c); } }
+    {   /* tests: DQIX_TEST_KEYS="ms:scancode;..." real key presses (down then up) into the window's events */
+        static const char* k = (const char*)-1; static const char* p;
+        if (k == (const char*)-1) { k = getenv("DQIX_TEST_KEYS"); p = k; }
+        while (p && *p && g_win) {
+            unsigned at = (unsigned)atoi(p); if (SDL_GetTicks() < at) break;
+            const char* c = strchr(p, ':'); int sc = c ? atoi(c + 1) : 0;
+            SDL_Event e; memset(&e, 0, sizeof e);
+            e.type = SDL_KEYDOWN; e.key.windowID = SDL_GetWindowID(g_win); e.key.state = SDL_PRESSED;
+            e.key.keysym.scancode = (SDL_Scancode)sc; e.key.keysym.sym = SDL_GetKeyFromScancode((SDL_Scancode)sc);
+            SDL_PushEvent(&e); e.type = SDL_KEYUP; e.key.state = SDL_RELEASED; SDL_PushEvent(&e);
+            fprintf(stderr, "testkey %d at %u\n", sc, SDL_GetTicks());
+            p = strchr(p, ';'); if (p) p++;
+        }
+    }
     if (!e || !vj) return;
     Uint32 now = SDL_GetTicks();
     for (int i = 0; i < 32; i++) if (ups[i] && now >= up_at[i]) { SDL_JoystickSetVirtualButton(vj, i, 0); ups[i] = 0; }
@@ -1427,8 +1445,20 @@ static void test_pad_hook(void) {
 
 static char g_report_shot_dir[300];                              /* (below: report_window_shot) */
 static char g_report_shot_file[64];
+static int to_touch_in(SDL_Window* win, int wx, int wy, int* tx, int* ty, int clamp);
 static void test_hooks(void) {
     test_pad_hook();
+    {   /* tests: DQIX_TEST_TOUCHMAP="frame:x:y;..." where window point x, y touches the DS (stderr) */
+        const char* e = getenv("DQIX_TEST_TOUCHMAP");
+        for (const char* c = e; c && *c; ) {
+            unsigned long long f = strtoull(c, NULL, 10); int x = 0, y = 0; const char* a = strchr(c, ':');
+            if (a && f == g_frame && sscanf(a + 1, "%d:%d", &x, &y) == 2) {
+                int tx = -1, ty = -1, ok = to_touch_in(g_win, x, y, &tx, &ty, 0);
+                fprintf(stderr, "touchmap f%llu (%d,%d) -> %s %d,%d\n", f, x, y, ok ? "touch" : "none", tx, ty);
+            }
+            c = strchr(c, ';'); if (c) c++;
+        }
+    }
     memfind_hook();
     test_actions_hook();
     static long long report_at = -2;
@@ -2683,7 +2713,7 @@ static const char SESSION_HELP[] =
     "- If someone's PC is slow, everyone waits for it while your DSes are talking wirelessly.\n"
     "- The built-in Wi-Fi works as usual (DQVC, the downloads), with the host's files for everyone. Other online servers are off during a session.\n"
     "- Your game saves to your own save as always. Leaving (or closing the game) switches your DS off for the others.\n"
-    "- Chat with the box at the bottom left (click its line to type; Quick for short messages; the arrow folds it away).\n"
+    "- Chat with the box at the bottom left (open its tab; click its line to type, Enter or its arrow sends).\n"
     "- To play with anyone: host with Open to anyone, or Browse open rooms. Your save is backed up first.\n\n"
     "Getting in: the code works on any internet - it connects through a small relay on the internet when the "
     "host's router doesn't let friends in directly (apartment and mobile internet, for example). Where the router "
@@ -2879,7 +2909,6 @@ static void session_action(int id) {
     case MI_SES_BROWSE: browse_rooms(); break;
     case MI_SES_KICK: kick_player(); break;
     case MI_SES_CHAT_TYPE: if (chat_shown()) chat_type(1); else notice("The chat is there while playing together"); break;
-    case MI_SES_CHAT_QUICK: if (chat_shown()) chat_quick(); else notice("The chat is there while playing together"); break;
     case MI_SES_CHAT_FOLD: if (chat_shown()) chat_toggle(); else notice("The chat is there while playing together"); break;
     }
 }
@@ -3153,12 +3182,143 @@ static void save_import(void) {
         return;
     }
     char text[1400], kept[300];
-    snprintf(text, sizeof text, "Use this save?\n\n%s\n\nThe game starts again with it. Your current save is kept as a copy in the save-backups folder, next to the game.", path);
+    snprintf(text, sizeof text, "Use this save?\n\n%s\n\nThe game starts again with it. Your current save is kept as a copy in the save-backups folder, next to the game. (To keep both adventures, use Save slots instead.)", path);
     if (!ask_yes("Import a save", text, "Import and restart")) return;
     save_backup_copy(kept, sizeof kept);
     if (!kept[0]) { info_box(SDL_MESSAGEBOX_ERROR, "Import a save", "Your current save couldn't be copied to save-backups, so nothing was changed.", g_win); return; }
     backup_replace(buf, size);
     restart_with(NULL);
+}
+
+/* Game > Save file > Save slots: up to ten adventures, each its own save file
+ * (saveslots.c). Switching writes the save, then the game starts again with the
+ * other file; the game itself never knows. */
+static int read_save_file(const char* path, uint8_t* buf, uint32_t* size) {   /* 1: a DQIX save, in buf */
+    FILE* f = fopen(path, "rb");
+    size_t n = f ? fread(buf, 1, 1 << 20, f) : 0;
+    if (f) fclose(f);
+    *size = n >= 0x10000 ? 0x10000 : (uint32_t)n;
+    return *size && backup_check_image(buf, *size) != 0;
+}
+static int write_save_file(const char* path, const uint8_t* buf, uint32_t size) {
+    FILE* f = fopen(path, "wb");
+    if (!f) return 0;
+    int ok = fwrite(buf, 1, size, f) == size;
+    return fclose(f) == 0 && ok;
+}
+static void slot_label(int n, char* out, size_t sz) {
+    SlotInfo si; slot_info(n, &si);
+    const char* nm = slot_name(n);
+    if (nm[0]) snprintf(out, sz, "Slot %d:  %s%s%s%s", n, nm, si.adventure && si.hero[0] ? "  (" : "", si.adventure ? si.hero : "", si.adventure && si.hero[0] ? ")" : "");
+    else if (si.adventure) snprintf(out, sz, "Slot %d:  %s", n, si.hero[0] ? si.hero : "an adventure");
+    else if (si.exists) snprintf(out, sz, "Slot %d:  no adventure yet", n);
+    else snprintf(out, sz, "Slot %d:  empty", n);
+}
+static void save_slots(void) {
+    if (session_requested()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Save slots", "Leave the session first (Wireless menu).", g_win); return; }
+    if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Save slots", "Save slots are chosen inside the game window (Enhanced mode).", g_win); return; }
+    backup_flush();                                              /* (the slot in use, as it is now) */
+    static uint8_t buf[1 << 20];
+    int sel = slots_active() - 1;
+    for (;;) {
+        static char itxt[SLOTS_MAX][160], rtxt[SLOTS_MAX][80]; const char* items[SLOTS_MAX]; const char* rights[SLOTS_MAX];
+        for (int i = 0; i < SLOTS_MAX; i++) {
+            int n = i + 1; SlotInfo si; slot_info(n, &si);
+            slot_label(n, itxt[i], sizeof itxt[i]);
+            if (n == slots_active()) snprintf(rtxt[i], sizeof rtxt[i], "playing now");
+            else if (si.exists) { struct tm* t = localtime(&si.saved); if (t) strftime(rtxt[i], sizeof rtxt[i], "saved %b %d, %H:%M", t); else rtxt[i][0] = 0; }
+            else rtxt[i][0] = 0;
+            items[i] = itxt[i]; rights[i] = rtxt[i];
+        }
+        int r = list_run("Save slots: each one is an adventure of its own", items, rights, SLOTS_MAX, sel,
+                         "A / Enter: choose a slot     B / Esc: back");
+        if (r < 0) return;
+        sel = r;
+        int n = r + 1; SlotInfo si; slot_info(n, &si);
+        char path[1100]; slot_path(n, path, sizeof path);
+        char title[200]; slot_label(n, title, sizeof title);
+        enum { A_PLAY, A_NEW, A_COPY_HERE, A_IMPORT, A_RENAME, A_COPY_TO, A_REMOVE, A_BACK };
+        const char* opt[8]; int act[8], k = 0;
+#define OPT(a, t) do { opt[k] = t; act[k] = a; k++; } while (0)
+        if (n == slots_active()) {
+            OPT(A_RENAME, "Name this slot");
+            OPT(A_COPY_TO, "Copy this adventure to an empty slot");
+        } else if (si.exists) {
+            OPT(A_PLAY, "Play this slot (the game starts again)");
+            OPT(A_RENAME, "Name this slot");
+            OPT(A_REMOVE, "Empty this slot (its save goes to save-backups)");
+        } else {
+            OPT(A_NEW, "Start a new adventure here (the game starts again)");
+            OPT(A_COPY_HERE, "Copy the adventure you're playing here");
+            OPT(A_IMPORT, "Import a save into this slot...");
+            OPT(A_RENAME, "Name this slot");
+        }
+        OPT(A_BACK, "Back");
+#undef OPT
+        int c = list_run(title, opt, NULL, k, 0, "A / Enter: choose     B / Esc: back");
+        if (c < 0 || act[c] == A_BACK) continue;
+        char text[700];
+        switch (act[c]) {
+        case A_PLAY:
+        case A_NEW:
+            snprintf(text, sizeof text, act[c] == A_NEW ?
+                     "Start a new adventure in slot %d?\n\nYour current adventure is saved in its own slot as it is now (what the game last saved). "
+                     "The game starts again, and you create a new hero." :
+                     "Play slot %d?\n\nYour current adventure stays in its own slot as the game last saved it: save in the game first if you want to keep "
+                     "your latest progress. The game starts again with the other slot.", n);
+            if (!ask_yes("Save slots", text, act[c] == A_NEW ? "New adventure" : "Play it")) break;
+            backup_flush();
+            slots_set_active(n);
+            restart_with(NULL);
+            break;
+        case A_COPY_HERE:
+        case A_COPY_TO: {
+            uint32_t sz; const uint8_t* img = backup_image(&sz);
+            int to = n;
+            if (act[c] == A_COPY_TO) { to = 0; for (int i = 1; i <= SLOTS_MAX; i++) { SlotInfo o; slot_info(i, &o); if (i != slots_active() && !o.exists) { to = i; break; } } }
+            if (!to) { info_box(SDL_MESSAGEBOX_INFORMATION, "Save slots", "Every slot is in use. Empty one first.", g_win); break; }
+            char dst[1100]; slot_path(to, dst, sizeof dst);
+            backup_flush();
+            if (!write_save_file(dst, img, sz)) { info_box(SDL_MESSAGEBOX_ERROR, "Save slots", "That slot's file couldn't be written.", g_win); break; }
+            notice("Copied to slot %d (as the game last saved it)", to);
+            sel = to - 1;
+            break;
+        }
+        case A_IMPORT: {
+            char from[1024]; uint32_t sz;
+            int got = browse("Import a save into this slot from", 0, from, sizeof from);
+            if (got != 1) break;
+            if (!read_save_file(from, buf, &sz)) { info_box(SDL_MESSAGEBOX_ERROR, "Save slots", "That file isn't a Dragon Quest IX save (or it is damaged). Nothing was changed.", g_win); break; }
+            if (!write_save_file(path, buf, sz)) { info_box(SDL_MESSAGEBOX_ERROR, "Save slots", "That slot's file couldn't be written.", g_win); break; }
+            snprintf(text, sizeof text, "The save is in slot %d now. Play it?\n\nThe game starts again with it; your current adventure stays in its own slot.", n);
+            if (ask_yes("Save slots", text, "Play it")) { backup_flush(); slots_set_active(n); restart_with(NULL); }
+            break;
+        }
+        case A_RENAME: {
+            char pr[120]; snprintf(pr, sizeof pr, "A name for slot %d (leave it empty for the hero's name):", n);
+            char* t = ask_text_any("Name this slot", pr, slot_name(n), 40);
+            if (t) { slot_set_name(n, t); free(t); }
+            break;
+        }
+        case A_REMOVE: {
+            snprintf(text, sizeof text, "Empty slot %d?\n\nIts save isn't deleted: it's moved to the save-backups folder, next to the game, "
+                     "so you can bring it back with Import.", n);
+            if (!ask_yes("Save slots", text, "Empty it")) break;
+#ifdef _WIN32
+            _mkdir("save-backups");
+#else
+            mkdir("save-backups", 0755);
+#endif
+            time_t now = time(NULL); struct tm* t = localtime(&now);
+            char dst[300]; snprintf(dst, sizeof dst, "save-backups/slot%d-%04d%02d%02d-%02d%02d%02d.sav", n, t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
+            FILE* f = fopen(path, "rb"); uint32_t sz = f ? (uint32_t)fread(buf, 1, 1 << 20, f) : 0; if (f) fclose(f);
+            if (!write_save_file(dst, buf, sz) || remove(path) != 0) { info_box(SDL_MESSAGEBOX_ERROR, "Save slots", "That slot couldn't be emptied. Nothing was lost.", g_win); break; }
+            slot_set_name(n, "");
+            notice("Slot %d is empty (its save is in save-backups)", n);
+            break;
+        }
+        }
+    }
 }
 
 static void update_go(const char* branch, const char* version) {
@@ -3535,7 +3695,7 @@ static void do_action(int id) {
             "Unlock all downloadable content now: switches on every downloadable quest and special guest in "
             "your save when the game starts, without visiting Sellma.", g_win);
         break;
-    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_QUICK: case MI_SES_CHAT_FOLD: case MI_SES_BROWSE: case MI_SES_KICK:
+    case MI_SES_HOST: case MI_SES_JOIN: case MI_SES_LEAVE: case MI_SES_NAME: case MI_SES_START: case MI_SES_HELP: case MI_SES_FIND: case MI_SES_CHAT_TYPE: case MI_SES_CHAT_FOLD: case MI_SES_BROWSE: case MI_SES_KICK:
         session_action(id);
         break;
     case MI_SHOT: g_shot_req = 1; break;
@@ -3694,6 +3854,7 @@ static void do_action(int id) {
         break;
     case MI_SAVE_EXPORT: save_export(); break;
     case MI_SAVE_IMPORT: save_import(); break;
+    case MI_SAVE_SLOTS: save_slots(); break;
     case MI_OUTLINE0: case MI_OUTLINE0 + 1: case MI_OUTLINE0 + 2:
         g_gl_outline = id == MI_OUTLINE0 ? 1 : id == MI_OUTLINE0 + 1 ? 2 : 0;
         notice("Outlines: %s", g_gl_outline == 1 ? "thin" : g_gl_outline == 2 ? "medium" : "like the DS");
@@ -4015,6 +4176,9 @@ static int chat_event(const SDL_Event* e) {
 
 static void handle_events(void) {
     SDL_Event e;
+    {   static int said; if (!said && g_frame > 90 && g_win) { said = 1;   /* playing another slot than the first: say which */
+            if (slots_active() > 1) { SlotInfo si; slot_info(slots_active(), &si); const char* nm = slot_name(slots_active());
+                notice("Save slot %d%s%s", slots_active(), nm[0] || si.hero[0] ? ": " : "", nm[0] ? nm : si.hero); } } }
     if (g_switched_to_dyn && g_frame > 60 && g_win) {             /* v35.1, once: why the screen looks different */
         g_switched_to_dyn = 0;
         settings_save();

@@ -10,11 +10,6 @@
 #include "text.h"
 #include "menu_ingame.h"
 
-static const char* const QUICK[] = {
-    "Ready!", "Wait for me!", "Let's go!", "On my way!", "Over here!", "Thanks!",
-    "Good game!", "Need healing!", "Heading to a grotto", "Back in a minute", "Sorry!", "Nice!",
-};
-#define N_QUICK ((int)(sizeof QUICK / sizeof QUICK[0]))
 static const uint32_t NAME_COL[SESSION_MAX] = { 0xF8D860, 0x7FD8FF, 0xFF9EC8, 0x9CEB86 };
 
 static struct {
@@ -25,11 +20,11 @@ static struct {
     int muted[SESSION_MAX];
     unsigned seen_seq;             /* the newest line seen (unread: newer ones from others) */
     int unread;
-    int osk, quick;                /* the in-game keyboard / quick list was opened for the chat */
+    int osk;                       /* the in-game keyboard was opened for the chat */
     int dirty;
     int w, h;                      /* the window's size */
     int rect[4];                   /* the layer: x, y, w, h in window pixels */
-    int r_arrow[4], r_input[4], r_quick[4], r_tab[4];
+    int r_arrow[4], r_input[4], r_send[4], r_tab[4];
     int r_names[SESSION_MAX][4];
     char names[SESSION_MAX][32]; int n, me, state;
     unsigned drawn_seq; int pulse;
@@ -49,7 +44,8 @@ static void filter_words(char* t) {
         if (prev_letter) continue;
         for (size_t k = 0; k < sizeof FILTER_REV / sizeof FILTER_REV[0]; k++) {
             size_t n = strlen(FILTER_REV[k]); if (n >= sizeof w || (size_t)(p - st) < n) continue;
-            for (size_t i = 0; i < n; i++) w[i] = FILTER_REV[k][n - 1 - i]; w[n] = 0;
+            for (size_t i = 0; i < n; i++) { w[i] = FILTER_REV[k][n - 1 - i]; }
+            w[n] = 0;
             size_t i = 0; while (i < n && (st[i] | 0x20) == w[i]) i++;
             if (i == n) { for (char* q = st; q < p; q++) *q = '*'; break; }
         }
@@ -132,11 +128,6 @@ void chat_type(int with_osk) {
     if (with_osk) { C.osk = 1; ingame_text_begin("Chat", "Your message to everyone in the session:", "", SESSION_CHAT_LEN - 1); }
     else start_typing();
 }
-void chat_quick(void) {
-    if (!C.shown) return;
-    C.quick = 1;
-    ingame_list_begin("Quick messages", QUICK, NULL, N_QUICK, 0, "A / Enter: send     B / Esc: back");
-}
 
 void chat_text(const char* utf8) {
     if (!C.typing) return;
@@ -164,7 +155,10 @@ int chat_mouse_down(int x, int y) {
     if (!in(C.rect, x, y)) { if (C.typing && !C.text[0]) stop_typing(); return 0; }
     if (C.collapsed) { if (in(C.r_tab, x, y)) chat_toggle(); return 1; }
     if (in(C.r_arrow, x, y)) { chat_toggle(); return 1; }
-    if (in(C.r_quick, x, y)) { chat_quick(); return 1; }
+    if (in(C.r_send, x, y)) {                                    /* the arrow: send what's typed (nothing typed: start typing) */
+        if (C.text[0]) { say(C.text); C.text[0] = 0; stop_typing(); } else start_typing();
+        return 1;
+    }
     if (in(C.r_input, x, y)) { start_typing(); return 1; }
     for (int k = 0; k < C.n && k < SESSION_MAX; k++)
         if (k != C.me && in(C.r_names[k], x, y)) {
@@ -193,7 +187,6 @@ void chat_frame(void) {
     }
     if (!C.collapsed) C.unread = 0;
     if (C.osk) { char t[SESSION_CHAT_LEN]; int r = ingame_text_result(t, sizeof t); if (r != -2) { C.osk = 0; if (r == 1 && t[0]) say(t); } }
-    if (C.quick) { int r = ingame_list_result(); if (r != -2) { C.quick = 0; if (r >= 0 && r < N_QUICK) say(QUICK[r]); } }
     {   /* tests: DQIX_TEST_CHAT="ms:words|ms:!fold|ms:!type words" (from the start): sent, folded, typed and sent */
         static char spec[600]; static int init; static const char* p;
         if (!init) { init = 1; const char* e = getenv("DQIX_TEST_CHAT"); if (e) { snprintf(spec, sizeof spec, "%s", e); p = spec; } }
@@ -301,8 +294,8 @@ const uint8_t* chat_draw(int ww, int wh, int* rect) {
         }
         if (!n && C.note_frames <= 0)
             text_fit(pad, bottom - lh, pw - 2 * pad, tp, GREY, "Say hello! Click below to type.", 0);
-        /* the line to type in, and Quick */
-        int iy = ph - pad - inp, qw = text_width(px * 0.85f, "Quick") + 2 * pad;
+        /* the line to type in, and the arrow that sends it */
+        int iy = ph - pad - inp, qw = inp + pad / 2;
         int iw = pw - 3 * pad - qw;
         fill(pad, iy, iw, inp, C.typing ? 0x23305E : 0x161E3C, 240);
         frame(pad, iy, iw, inp, bw, C.typing ? GOLD : 0x3A4670, 255);
@@ -312,11 +305,12 @@ const uint8_t* chat_draw(int ww, int wh, int* rect) {
             char t[SESSION_CHAT_LEN + 2]; snprintf(t, sizeof t, "%s%s", C.text, C.pulse ? "|" : " ");
             text_fit(pad * 2, ty, iw - 2 * pad, px * 0.9f, WHITE, t, 1);
         } else text_fit(pad * 2, ty, iw - 2 * pad, px * 0.9f, GREY, C.text[0] ? C.text : "Click here to type...", 0);
-        int qx = pw - pad - qw;
-        fill(qx, iy, qw, inp, 0x2F4C8C, 245);
-        frame(qx, iy, qw, inp, bw, 0x6A80C0, 255);
-        text_draw(g_rgb, LW, LH, qx + pad, iy + (inp - (int)(px * 0.85f)) / 2 - (int)(px * 0.1f), px * 0.85f, WHITE, "Quick");
-        set_rect(C.r_quick, ox + qx, oy + iy, qw, inp);
+        int qx = pw - pad - qw, ready = C.text[0] != 0;
+        fill(qx, iy, qw, inp, ready ? 0x3A62B0 : 0x2A3A66, 245);
+        frame(qx, iy, qw, inp, bw, ready ? GOLD : 0x5A6CA8, 255);
+        int as = (int)(inp * 0.5f);
+        tri(qx + (qw - as / 2) / 2, iy + (inp - as) / 2, as, 1, ready ? WHITE : GREY);
+        set_rect(C.r_send, ox + qx, oy + iy, qw, inp);
     }
 out:
     for (int i = 0; i < LW * LH; i++) {

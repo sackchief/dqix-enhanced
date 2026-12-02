@@ -2,7 +2,7 @@
 
 [![Join the Discord](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdiscord.com%2Fapi%2Fv10%2Finvites%2FCczgRv36NK%3Fwith_counts%3Dtrue&query=%24.approximate_member_count&label=Discord&suffix=%20members&logo=discord&logoColor=white&color=5865F2&style=for-the-badge)](https://discord.gg/CczgRv36NK)
 
-[![Players today](https://img.shields.io/endpoint?url=https%3A%2F%2Fdqix-relay.dqix-relay-7k2.workers.dev%2Fbadge&style=for-the-badge)](https://dqix-relay.dqix-relay-7k2.workers.dev/stats)
+[![Daily players](https://img.shields.io/endpoint?url=https%3A%2F%2Fdqix-relay.dqix-relay-7k2.workers.dev%2Fbadge&style=for-the-badge)](https://dqix-relay.dqix-relay-7k2.workers.dev/stats)
 
 **Dragon Quest IX: Sentinels of the Starry Skies, as a native PC game.**
 
@@ -48,6 +48,16 @@ the DS's screen.
 <td><img src="docs/images/enhanced-4.jpg" alt="The menu in Dynamic Widescreen"></td>
 </tr>
 <tr><td colspan="2">Exploring: the field fills the screen, the map stays in the top left, and the game's own windows move right, clear of it.</td></tr>
+<tr>
+<td><img src="docs/images/ds-5.jpg" alt="Equip on the DS screens"></td>
+<td><img src="docs/images/enhanced-5.jpg" alt="Equip in Dynamic Widescreen"></td>
+</tr>
+<tr><td colspan="2">Equip: the background fills the window, and the item's details are laid out down the left beside your hero.</td></tr>
+<tr>
+<td><img src="docs/images/ds-6.jpg" alt="The main menu on the DS screens"></td>
+<td><img src="docs/images/enhanced-6.jpg" alt="The main menu in Dynamic Widescreen"></td>
+</tr>
+<tr><td colspan="2">The main menu: both screens stacked in the middle, framed by custom artwork of the sky and the tower.</td></tr>
 <tr>
 <td><img src="docs/images/ds-3.jpg" alt="Choosing commands on the DS screens"></td>
 <td><img src="docs/images/enhanced-3.jpg" alt="Choosing commands in Dynamic Widescreen"></td>
@@ -156,6 +166,10 @@ together; every part can still be changed on its own)
   every stat at 999, first strikes, critical hits, full combos, tension,
   coup de grâce, lasting buffs, monsters that can't flee, metal battles,
   max gold and mini medals, 99 of every item (by Duwang2).
+- **Save slots** (Game > Save file): up to ten adventures side by side, each
+  its own save file. Pick one and the game starts again with it; start a new
+  adventure in an empty slot, copy one, or import a save from an emulator
+  into a slot of its own.
 
 **Multiplayer, from anywhere**
 - **Tag mode** (canvassing for guests) and **co-op** (visiting and inviting
@@ -261,11 +275,11 @@ If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual
 LAN (Tailscale, ZeroTier or Radmin VPN) and use the host's address there.
 
-**Chat**: while playing together (and in the lobby), a chat box sits at the
-bottom left with everyone's names. Click the line at its bottom to type
-(Enter sends), or press *Quick* for short messages like "Ready!" or "Wait for
-me!". The arrow folds it into a small tab that shows how many messages are
-new. Click a name to mute that player. With a controller: *Wireless > Play
+**Chat**: while playing together (and in the lobby), a chat tab sits at the
+bottom left: open it to see everyone's names and messages. Click the line at
+its bottom to type, and press Enter (or the arrow beside it) to send. The
+arrow at its top folds it back into the tab, which shows how many messages
+are new. Click a name to mute that player. With a controller: *Wireless > Play
 with friends far away > Chat*. Messages aren't saved anywhere, and they're
 never in bug reports or screenshots.
 
@@ -282,19 +296,19 @@ No one to play with yet? The players' Discord is the place to find people:
 
 ## The player count
 
-Once a day, when the game starts, it tells DQIX Enhanced's relay that it's
-being played, so we know roughly how many people play. It sends only:
+When the game starts, it tells DQIX Enhanced's relay that it's being played,
+so we know roughly how many people play. It sends only:
 
 - the version (like v36.2), the system (Windows, Linux, Steam Deck or Mac)
   and the game's region (USA or Europe);
-- the day and a random number the relay gave it the last time, so each game
-  is counted once a day. The relay makes a new number every day, and deletes
-  the day's numbers when the next day starts (Eastern time).
+- a random number the relay gave it the last time, so each game is counted
+  once. The relay replaces a game's number with a new one once it's a day
+  old, and deletes a number nobody has used for 24 hours.
 
-No names, no saves, nothing about you or your PC is sent or kept: only each
-day's totals: today's is the *players today* badge at the top, and the
-rest is on the relay's `/stats` page (click the badge). To turn it
-off: *Help > Count me in the daily player count* (or `player_count = 0` in
+No names, no saves, nothing about you or your PC is sent or kept. The badge
+at the top is how many games were played in the last 24 hours; the relay's
+`/stats` page (click the badge) also has each day's totals. To turn it off:
+*Help > Count me in the daily player count* (or `player_count = 0` in
 `settings.ini`).
 
 ## Updating

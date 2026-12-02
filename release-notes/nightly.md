@@ -1,6 +1,14 @@
 **The newest work, less tested.** Use the stable release for your main
 adventure; try this one in its own folder with a copy of your save.
 
+**New in v36.4-nightly1** (since stable v36.3)
+
+- **The touch screen works on Equip again** (Dynamic Widescreen): with the
+  item's details laid out at the left, clicks on the Equip screen did
+  nothing; now they touch it as usual.
+- **The chat's Quick button is now a send arrow**: type, then press Enter
+  or the arrow. (The quick messages are gone.)
+
 **New in v36.3-nightly4**
 
 - **The main menu's artwork, evenly bright with a save**: the artwork
