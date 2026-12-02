@@ -62,3 +62,6 @@ ov024 021e6a90 damage
 ov000 02165490 battle_setup
 # func_ov024_021da670: self-targeted actions, the monsters' Flee among them.
 ov024 021da670 self_action
+# func_ov023_021f5150: hands out a battle's rewards (r2: the experience each
+# member gets); the experience cheat multiplies the amounts first.
+ov023 021f5150 battle_rewards

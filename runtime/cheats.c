@@ -299,36 +299,6 @@ static const char* battle_info(void) {
     }
     return k ? t : NULL;
 }
-/* Experience x2..x8 (#70): each member keeps a row of experience, one number per vocation (char +
- * 0x134..0x167; the vocation played is the one that grows). During a battle (the battle overlay
- * loaded: the experience comes at its end), what a number gains is multiplied; outside battles
- * nothing is touched (loading a save, quests). Up to 9,999,999. */
-#define XP_ROW 0x134u
-#define XP_N 13
-static void xp_mult(void) {
-    static uint32_t who[4], seen[4][XP_N]; static int have;
-    if (!S.xp || !in_battle()) { have = 0; return; }
-    uint32_t p[4]; int n = party(p);
-    for (int i = 0; i < n; i++) {
-        uint32_t c = char_of(p[i]);
-        if (!c || !valid(c + XP_ROW) || !valid(c + XP_ROW + 4 * XP_N - 1)) continue;
-        if (!have || who[i] != c) {                            /* (the battle's first look, or another member here) */
-            who[i] = c; for (int k = 0; k < XP_N; k++) seen[i][k] = r32(c + XP_ROW + 4 * k);
-            continue;
-        }
-        for (int k = 0; k < XP_N; k++) {
-            uint32_t a = c + XP_ROW + 4 * k, v = r32(a);
-            if (v > seen[i][k] && v - seen[i][k] < 5000000u) {
-                uint64_t more = (uint64_t)(v - seen[i][k]) * (uint64_t)(XP_MULT[S.xp] - 1), nv = v + more;
-                if (nv > 9999999u) nv = v > 9999999u ? v : 9999999u;
-                w32(a, (uint32_t)nv); v = (uint32_t)nv;
-            }
-            seen[i][k] = v;
-        }
-    }
-    have = 1;
-}
-
 const char* cheats_frame(void) {
     if (!on()) return NULL;
     if (!valid(r32(GAMESTATE + 8)) && !valid(r32(GAMESTATE + 12))) return NULL;   /* no game objects yet */
@@ -338,7 +308,6 @@ const char* cheats_frame(void) {
     }
     battle_cheats();
     perm_buffs();
-    xp_mult();
     return S.info ? battle_info() : NULL;
 }
 
@@ -387,6 +356,24 @@ void wrap_battle_setup(Cpu* c) {
         }
     }
     wrap_battle_setup_orig(c);
+}
+
+/* Experience x2..x8 (#70, #75): func_ov023_021f5150 (r0 the results ctx, r2 = ctx + 0x5758, the
+ * experience each of the 4 members gets, words) hands out a battle's rewards: each member's
+ * amount goes onto the experience of the vocation played (char + 0x138 + 4 * [char + 0x950]),
+ * then the gold. The amounts are multiplied in place before it runs, so the levels gained come
+ * in this battle (they're worked out from the experience right after), and the results message,
+ * which reads the same amounts, says what was really gained. Up to 9,999,999 each. */
+void wrap_battle_rewards_orig(Cpu* c);
+void wrap_battle_rewards(Cpu* c) {
+    if (on() && S.xp) {
+        uint32_t a = c->r[2];
+        for (int i = 0; i < 4; i++, a += 4) {
+            uint64_t v = (uint64_t)mem_read32(a) * (uint64_t)XP_MULT[S.xp];
+            mem_write32(a, v > 9999999u ? 9999999u : (uint32_t)v);
+        }
+    }
+    wrap_battle_rewards_orig(c);
 }
 
 /* Monsters running away: func_ov024_021da670 (r0 ctx, r1 actor, r2 target, r3 action) carries out
