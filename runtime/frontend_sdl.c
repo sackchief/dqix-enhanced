@@ -55,6 +55,8 @@
 #else
 #include <unistd.h>
 #include <pthread.h>
+#include <limits.h>                                         /* PATH_MAX (file_url) */
+#include <ctype.h>
 #endif
 
 #define DS_FPS 59.8261
@@ -1171,6 +1173,9 @@ void frontend_init(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");   /* two Joy-Cons are one controller */
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");      /* fullscreen: the menu strip takes the focus for a moment */
+    /* No system on-screen keyboard (Steam's in Game Mode came up by itself): the game has its own for
+     * controllers, and a keyboard types as before. SDL_ENABLE_SCREEN_KEYBOARD=1 in the environment wins. */
+    SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
     if (SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         exit(1);
@@ -2949,6 +2954,27 @@ static void music_export_poll(void) {
     }
 }
 
+#ifndef _WIN32
+/* A file:// link for SDL_OpenURL (xdg-open, open): the full path, since the
+ * paths here are relative to the game's folder ("file://transmog.ini" names a
+ * host, so nothing opened), with anything but letters, digits and -._~/
+ * written as %XX (a space in "Recomp Library", RecompLauncher's folder). */
+static void file_url(char* out, size_t n, const char* path) {
+    char full[PATH_MAX + 1];
+    if (!realpath(path, full)) {                                 /* not there (yet): the folder + the name */
+        char cwd[PATH_MAX];
+        if (path[0] == '/' || !getcwd(cwd, sizeof cwd)) snprintf(full, sizeof full, "%s", path);
+        else snprintf(full, sizeof full, "%s/%s", cwd, path);
+    }
+    size_t o = (size_t)snprintf(out, n, "file://");
+    for (const unsigned char* p = (const unsigned char*)full; *p && o + 4 < n; p++) {
+        if (isalnum(*p) || strchr("-._~/", *p)) out[o++] = (char)*p;
+        else o += (size_t)snprintf(out + o, n - o, "%%%02X", *p);
+    }
+    out[o < n ? o : n - 1] = 0;
+}
+#endif
+
 static void open_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
@@ -2957,7 +2983,7 @@ static void open_folder(const char* path) {
     PROCESS_INFORMATION pi;
     if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 #else
-    char url[700]; snprintf(url, sizeof url, "file://%s", path); SDL_OpenURL(url);
+    char url[2200]; file_url(url, sizeof url, path); SDL_OpenURL(url);
 #endif
 }
 static void show_in_folder(const char* path) {
@@ -2970,8 +2996,8 @@ static void show_in_folder(const char* path) {
     if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 #else
     char dir[600]; snprintf(dir, sizeof dir, "%s", path);
-    char* s = strrchr(dir, '/'); if (s) *s = 0;
-    char url[700]; snprintf(url, sizeof url, "file://%s", dir);
+    char* s = strrchr(dir, '/'); if (s) *s = 0; else snprintf(dir, sizeof dir, ".");
+    char url[2200]; file_url(url, sizeof url, dir);
     SDL_OpenURL(url);
 #endif
 }
