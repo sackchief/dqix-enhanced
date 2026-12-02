@@ -184,6 +184,7 @@ void mod_roster(ModRoster* r) {
         r->party[i] = 1;
         int k = 0; for (; k < 10 && g_main_ram[b + (uint32_t)k] >= 32 && g_main_ram[b + (uint32_t)k] < 127; k++) r->name[i][k] = (char)g_main_ram[b + (uint32_t)k];
         r->name[i][k] = 0;
+        for (char* t; (t = strstr(r->name[i], "<->")) != NULL;) { *t = '-'; memmove(t + 1, t + 3, strlen(t + 3) + 1); }   /* (the game keeps a name's dash as "<->") */
     }
     /* the battle copy of a member's record (found by writing each field in a real fight and looking at the screen): +0x58 = HP now (what the card on the
      * DS screen shows; 0 = fallen), +0x5A = MP now, +0x5C = maximum HP, +0x5E = maximum MP. They are nonzero only during a battle (a fallen hero has +0x58 = 0, so the
