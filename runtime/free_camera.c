@@ -15,7 +15,12 @@
  * Camera at its usual distance everywhere (Presets menu, g_patch_camera_no_zoom):
  * places with a camera zone of their own (a courtyard seen from far above)
  * no longer pull the camera away; patches.txt, "if camera_no_zoom". The
- * same rules: off while playing together and in replays.
+ * same rules: off while playing together and in replays. With the free camera
+ * it is also on during a scene that starts inside a camera zone the player has
+ * turned the camera away from (turned_from_zone: the zone's distance was made
+ * for its own angle; from the player's it could put the camera in a wall), and
+ * the player's zoom is left out during every scene; both come back when the
+ * scene is over.
  *
  * Zoom (while the free camera is on): the mouse wheel, the right stick
  * up/down and two keys (Game > Controls: "Camera closer" / "Camera further",
@@ -50,9 +55,13 @@ int g_patch_camera_no_zoom;
 static int g_want = -1, g_want_nz = -1;
 
 static int allowed(void) { return !getenv("DQIX_INPUT_FILE") && !session_running(); }
+static int scene_bytes(void);
+static int turned_from_zone(void);
 void camera_no_zoom_update(int want) {
     if (g_want_nz < 0 || want >= 0) g_want_nz = want < 0 ? getenv("DQIX_CAMERA_NO_ZOOM") && atoi(getenv("DQIX_CAMERA_NO_ZOOM")) : want;
-    g_patch_camera_no_zoom = g_want_nz && allowed();
+    /* With the free camera, also during scenes: the game's own zooms (camera zones) were made
+     * for the zone's angle, and from the player's angle they could put the camera in a wall. */
+    g_patch_camera_no_zoom = (g_want_nz || (g_patch_free_camera && scene_bytes() && turned_from_zone())) && allowed();
 }
 
 void free_camera_update(int want) {
@@ -97,7 +106,14 @@ static void zoom_set(double z) {
  * into a wall during a scene's first part, which still uses the field
  * camera. */
 static uint64_t g_cam_frame;                       /* the last frame the field camera ran */
-static int scene_bytes(void) { return g_main_ram[0x109DA4] == 2 && g_main_ram[0x109DA5] == 1; }
+static uint64_t g_scene_frame;                     /* the last frame the bytes said scene */
+static int scene_bytes_now(void) { return g_main_ram[0x109DA4] == 2 && g_main_ram[0x109DA5] == 1; }
+/* A scene, or one less than a second ago: in some scenes the bytes say "walking" for a
+ * frame or two in between, which let the zoom through (seen in the game). */
+static int scene_bytes(void) {
+    if (scene_bytes_now()) { g_scene_frame = g_frame ? g_frame : 1; return 1; }
+    return g_scene_frame && g_frame - g_scene_frame < 60;
+}
 int free_camera_cutscene(void) { return scene_bytes() && g_frame - g_cam_frame > 20; }
 int free_camera_both_sides_now(void) { return g_patch_free_camera && g_free_camera_both_sides && !free_camera_cutscene(); }
 int free_camera_no_fog(void) { return g_patch_free_camera && g_zoom > ZOOM_ONE && !free_camera_cutscene(); }
@@ -148,6 +164,7 @@ void wrap_field_camera(Cpu* c) {
     if (r1) { g_field_cam = c->r[0]; g_cam_frame = g_frame; }   /* r1 = 0: func_020a2b38's default view */
     int32_t before = (int32_t)mem_read32(cam + 0x70);
     g_patch_free_camera_lr = g_patch_free_camera && !scene_bytes();   /* a scene: L/R as the game has them */
+    camera_no_zoom_update(-1);                                         /* (during scenes: at its usual distance) */
     wrap_field_camera_orig(c);
     /* the game's recentring (L+R, +0x245 bit 1) 1.25 times as fast: a quarter more
      * of each of its steps, as long as that doesn't go past its target */
@@ -179,6 +196,19 @@ void wrap_field_camera(Cpu* c) {
     }
 }
 
+/* Inside a camera zone (+0x240 0) and looking from another angle than the zone's: its own angle
+ * (+0x2ac, zone flag 4 at +0x245) more than about 20 degrees away, or a zone without an angle of its
+ * own (its distance was made for the game's angle, which the free camera doesn't keep). Then the
+ * zone's distance could put the camera in a wall, so during a scene the usual one is used; looked at
+ * from the zone's own angle, the scene starts as the game meant it (no jump closer). */
+static int turned_from_zone(void) {
+    uint32_t o = g_field_cam;
+    if (!o || mem_read32(o + 0x240)) return 0;                  /* not in a zone */
+    if (!(mem_read8(o + 0x245) & 4)) return 1;
+    int32_t d = wrap_turn((int32_t)mem_read32(o + 0x70) - (int32_t)mem_read32(o + 0x2ac));
+    return d > 0x8C0 || d < -0x8C0;                             /* (0x6488 a full turn: 0x8C0 about 20 degrees) */
+}
+
 /* L/R would turn the field camera now (input.c: the right stick presses
  * them only then): it ran in the last few frames, and isn't held still by
  * the game (+0x244 bit 1; +0x23c 0) or, without the free camera, by the
@@ -199,7 +229,7 @@ void wrap_camera_orbit(Cpu* c) {
     wrap_camera_orbit_orig(c);
     static int test = -1;
     if (test < 0) { const char* e = getenv("DQIX_CAMERA_ZOOM"); test = e != NULL; if (e) zoom_set(atof(e) * ZOOM_ONE / 100.0); }
-    if (!g_patch_free_camera || g_zoom == ZOOM_ONE || cam != g_field_cam || !cam || free_camera_cutscene()) return;
+    if (!g_patch_free_camera || g_zoom == ZOOM_ONE || cam != g_field_cam || !cam || scene_bytes()) return;   /* (a scene: the game's distance) */
     for (uint32_t i = 0; i < 12; i += 4) {          /* position = point looked at + offset * zoom */
         int32_t t = (int32_t)mem_read32(cam + 0x10 + i), p = (int32_t)mem_read32(cam + 0x04 + i);
         int64_t d = (int64_t)(p - t) * g_zoom;
