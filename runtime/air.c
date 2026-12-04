@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -196,7 +197,9 @@ int air_init(const char* name, int index, int count) {
     snprintf(nm, sizeof nm, "/dqix-air-%s", name);
     int fd = shm_open(nm, O_CREAT | O_RDWR, 0600);
     if (fd < 0) { LOG_WARN("air: cannot open shared memory %s\n", nm); return 0; }
-    if (ftruncate(fd, (off_t)size) != 0) { close(fd); return 0; }
+    /* macOS sizes a POSIX shared memory object only once: the second console's
+     * ftruncate fails there, and finds it already the right size */
+    { struct stat sb; if (ftruncate(fd, (off_t)size) != 0 && (fstat(fd, &sb) != 0 || sb.st_size < (off_t)size)) { close(fd); return 0; } }
     void* p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     g_air = p == MAP_FAILED ? NULL : (AirShared*)p;
