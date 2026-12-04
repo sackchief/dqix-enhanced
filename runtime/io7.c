@@ -7,6 +7,8 @@
 #include "session.h"
 #include "frontend.h"
 
+extern uint32_t g_cyc7;                  /* the ARM7's cycles not yet turned in (dispatch.c) */
+
 uint8_t g_io7[0x1000];
 uint32_t dispstat_read(Core* k);
 
@@ -467,7 +469,14 @@ static uint32_t reg7_read32(uint32_t off) {
 
 uint32_t io7_read(uint32_t a, int size) {
     if (a >= 0x04800000 && a < 0x04810000) {
-        time_poll(&g_c7);                                         /* status polling: let time move */
+        /* A wifi access costs the ARM7 its wait states, like any instruction
+         * (recomp_budget_expired then hands over in time). It must not hand
+         * the ARM9 the rest of the scanline as a status poll does: a guest's
+         * firmware copies each frame it receives out of wifi RAM a halfword
+         * at a time, which then took ~4.6 ms instead of ~0.1 ms, so a guest
+         * polled twice quickly (as when another one goes home) had no reply
+         * ready and stopped answering for good. */
+        g_cyc7 += size == 4 ? 16 : 8;
         uint32_t v;
         if (size == 4) v = wifi_read16(a & ~3u) | (uint32_t)wifi_read16((a & ~3u) + 2) << 16;
         else { v = wifi_read16(a & ~1u); if (size == 1) v = (v >> ((a & 1) * 8)) & 0xFF; }
@@ -490,6 +499,7 @@ uint32_t io7_read(uint32_t a, int size) {
 void io7_write(uint32_t a, uint32_t v, int size) {
     Core* k = &g_c7;
     if (a >= 0x04800000 && a < 0x04810000) {
+        g_cyc7 += size == 4 ? 16 : 8;                              /* (as io7_read) */
         { static int lg = -1; if (lg < 0) lg = getenv("DQIX_WIFILOG") != NULL;
           if (lg > 0 && lg++ < 200000) fprintf(stderr, "wifi wr f%llu %08x = %08x (%d)\n", (unsigned long long)g_frame, a, v, size); }
         if (size == 4) { wifi_write16(a, (uint16_t)v); wifi_write16(a + 2, (uint16_t)(v >> 16)); }
