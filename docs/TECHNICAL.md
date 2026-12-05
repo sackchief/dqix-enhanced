@@ -339,8 +339,8 @@ runtime/menu_win32.c   the menu bar (Windows)
 runtime/gl_render.c    OpenGL: Enhanced 3D, composition, the DS Lite screen + console
 runtime/frontend_none.c headless frontend (tests)
 runtime/report.c       F10 / crash reports (inputs, saves, screenshot, log)
-runtime/transmog.c     Mods > Transmog: characters look as if they wore other equipment (transmog.ini)
-runtime/transmog_items.c the item numbers list (transmog_items.txt) from the ROM's itemname.gp2 (Level-5 GPC, LZ10/Huffman/RLE)
+runtime/transmog.c     Mods > Transmog: characters look as if they wore other equipment (mods/transmog/transmog.ini)
+runtime/transmog_items.c the item numbers list (mods/transmog/transmog_items.txt) from the ROM's itemname.gp2 (Level-5 GPC, LZ10/Huffman/RLE)
 patches.txt            instruction overrides applied when recompiling
 build-pc.bat           one-click Windows build (installs MSYS2 first time)
 build-windows.sh       the build itself (runs inside MSYS2)
