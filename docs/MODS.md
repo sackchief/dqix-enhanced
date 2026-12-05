@@ -70,8 +70,9 @@ same. Turned on and off with **Mods > Transmog**.
 
 1. Play until the characters you want to change have been on screen, then
    choose **Mods > Choose the looks (transmog.ini)**. It opens
-   `transmog.ini` (next to the game) with a section for each character the
-   game has shown, a line for each slot, and what is worn there now:
+   `transmog.ini` (in the `mods/transmog` folder next to the game; one from
+   an earlier version, next to the game, is moved there by itself) with a
+   section for each character the game has shown, a line for each slot, and what is worn there now:
 
    ```
    [Riastea]
@@ -83,7 +84,7 @@ same. Turned on and off with **Mods > Transmog**.
 
 2. Replace `worn` with the number of the item that slot should look like
    (`torso = 13621`), and save the file. **Mods > Item numbers for
-   transmog** writes and opens `transmog_items.txt`: every piece of
+   transmog** writes and opens `transmog_items.txt` (also in `mods/transmog`): every piece of
    equipment's number, by slot, with its name in your game's language (read
    from your ROM). The `# wears` numbers of your other characters work too. `worn` shows what is worn;
    `empty` shows the slot as if nothing were worn there (`head = empty`: no
