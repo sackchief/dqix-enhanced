@@ -136,19 +136,16 @@ static uint32_t crc32_of(const uint8_t* d, size_t n) {
 static void w16(FILE* f, unsigned v) { fputc((int)(v & 0xFF), f); fputc((int)((v >> 8) & 0xFF), f); }
 static void w32(FILE* f, uint32_t v) { w16(f, v & 0xFFFF); w16(f, v >> 16); }
 
-int report_zip(const char* dir, int with_saves, char* out, size_t outn) {
-    static const char* names[] = { "description.txt", "info.txt", "screenshot.bmp", "window.png", "display.txt", "input.txt",
-                                   "log.txt", "perf.txt", "wireless.bin", "boot.sav", "now.sav" };
+/* The named files of a folder in one zip (stored), under the folder's name. 1 = written. (Research mode too.) */
+int zip_folder(const char* dir, const char* const* names, int nnames, const char* out) {
     const char* base = strrchr(dir, '/'); base = base ? base + 1 : dir;
-    snprintf(out, outn, "%s.zip", dir);
     FILE* z = fopen(out, "wb");
     if (!z) return 0;
     time_t now = time(NULL); struct tm* t = localtime(&now);
     unsigned dtime = (unsigned)(t->tm_hour << 11 | t->tm_min << 5 | t->tm_sec / 2);
     unsigned ddate = (unsigned)((t->tm_year - 80) << 9 | (t->tm_mon + 1) << 5 | t->tm_mday);
     struct { char name[200]; uint32_t crc, size, off; } ent[16]; int n = 0;
-    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-        if (!with_saves && strstr(names[i], ".sav")) continue;
+    for (int i = 0; i < nnames && n < 16; i++) {
         char path[600]; snprintf(path, sizeof path, "%s/%s", dir, names[i]);
         FILE* f = fopen(path, "rb");
         if (!f) continue;
@@ -180,4 +177,13 @@ int report_zip(const char* dir, int with_saves, char* out, size_t outn) {
     int ok = !ferror(z);
     fclose(z);
     return ok && n > 0;
+}
+
+int report_zip(const char* dir, int with_saves, char* out, size_t outn) {
+    static const char* names[] = { "description.txt", "info.txt", "screenshot.bmp", "window.png", "display.txt", "input.txt",
+                                   "log.txt", "perf.txt", "wireless.bin", "boot.sav", "now.sav" };
+    const char* use[16]; int n = 0;
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) if (with_saves || !strstr(names[i], ".sav")) use[n++] = names[i];
+    snprintf(out, outn, "%s.zip", dir);
+    return zip_folder(dir, use, n, out);
 }

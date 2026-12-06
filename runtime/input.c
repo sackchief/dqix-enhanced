@@ -262,9 +262,15 @@ void input_update(void) {
         since = g_walk_frames > 0 ? 0 : since + 1;
         g_gx_hide = since < 8 && !g_fe_touch ? (g_gx_hide | 1) : (g_gx_hide & ~1);
     }
-    if (session_running()) {                            /* lockstep: what was pressed `delay` frames ago, on every PC */
-        uint32_t v = session_frame_input(g_frame, session_pack(g_keys_down, g_touch_down, g_touch_x, g_touch_y));
-        session_unpack(v, &g_keys_down, &g_touch_down, &g_touch_x, &g_touch_y);
+    {   /* the cheats (mod_cheats.c, from DQIX-Enhanced-AR by mogelpeter) travel in this console's input stream, so every
+         * PC of a session carries them out alike: a frame with bit 30 carries 16 bits of a cheat message instead of the stylus */
+        uint32_t mod_cheats_out(uint32_t), mod_cheats_in(uint32_t);
+        uint32_t pressed = session_pack(g_keys_down, g_touch_down, g_touch_x, g_touch_y);
+        uint32_t v = mod_cheats_out(pressed);
+        if (session_running()) v = session_frame_input(g_frame, v);   /* lockstep: what was pressed `delay` frames ago, on every PC */
+        v = mod_cheats_in(v);
+        if (session_running() || v != pressed) session_unpack(v, &g_keys_down, &g_touch_down, &g_touch_x, &g_touch_y);
+        if (v != pressed && !session_running()) { void research_taint(const char*); research_taint("a cheat was used"); }   /* (a replay wouldn't have it) */
     }
     record(g_keys_down, g_touch_down, g_touch_x, g_touch_y);
 }

@@ -1,0 +1,8 @@
+# name: Vanish: walk through monsters
+# mode: toggle
+# category: World
+# replaces: Run Through Enemies
+# about: Press the button to vanish; it shows that you are vanished, press it again to show up. While vanished, you look like a ghost (see-through) and monsters can't start a battle by touching you.
+# The address is not memory: mods/system/src/runtime/mod_cheats.c takes it as the switch "Vanish is available"
+# (on for every frame the cheat is on: the window's button switches the cheat on and off); mods/system/src/runtime/vanish.c answers "no contact" while vanished.
+02F5A5A4 00000001

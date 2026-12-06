@@ -13,6 +13,8 @@ enum {
     MI_CH_ALLOFF, MI_CH_HELP,
     MI_CH_XP0 = 424,                          /* experience: + 0 as usual, 1 x2, 2 x3, 3 x4, 4 x8 */
     MI_CH_LAST = MI_CH_XP0 + 4,
+    /* the lists of cheats and codes from DQIX-Enhanced-AR (mod_cheatmenu.c): both versions, and while playing together */
+    MI_AR_ALL = 460, MI_AR_BATTLE,
 };
 
 void cheats_load(const char* path);          /* cheats.ini: the cheats chosen last time */

@@ -192,7 +192,10 @@ const MenuItem g_menu_items[] = {
         SEP,
         IT(MI_MODS_HELP, "&What is this?", NULL),
     END,
-    SUB("&Cheats"),                                       /* (cheats.c: the USA version) */
+    SUB("&Cheats"),                                       /* (cheats.c: the USA version; MI_AR_*: mod_cheatmenu.c, both) */
+        IT(MI_AR_ALL, "&All cheats and codes (also while playing together)...", NULL),
+        IT(MI_AR_BATTLE, "Battle c&heats (in a battle: heal, buff, defeat...)...", NULL),
+        SEP,
         SUB("&Party"),
             IT(MI_CH_INF_HP, "Infinite &HP (in battles)", NULL),
             IT(MI_CH_INF_MP, "Infinite &MP (in battles)", NULL),
@@ -240,6 +243,8 @@ const MenuItem g_menu_items[] = {
         IT(MI_UPDATE, "Check for &updates...", NULL),
         IT(MI_UPDATE_AUTO, "Check for updates at &start", NULL),
         IT(MI_COUNT_ME, "Count me in the daily &player count (anonymous)", NULL),
+        IT(MI_RESEARCH, "&Research mode (helps us decompile the game)", NULL),
+        IT(MI_RESEARCH_ABOUT, "About r&esearch mode...", NULL),
         SEP,
         IT(MI_SEND_REPORT, "&Send a bug report...", NULL),
         IT(MI_JOIN_DISCORD, "&Join the Discord (opens your browser)", NULL),

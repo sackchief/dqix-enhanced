@@ -98,7 +98,12 @@ static void rom_start(Core* k, uint32_t ctl) {
     uint32_t bs = (ctl >> 24) & 7;
     uint32_t len = bs == 0 ? 0 : bs == 7 ? 4 : 0x100u << bs;
     g_card_len = len; g_card_pos = 0; g_card_owner = k;
-    if (g_card_timing < 0) g_card_timing = getenv("DQIX_CARD_INSTANT") == NULL;
+    {   /* instant loading (DQIX_CARD_INSTANT, a Cheats menu option) only alone: in a session every PC must take the same time for the cartridge */
+        int session_running(void);
+        static int instant = -1;
+        if (instant < 0) instant = getenv("DQIX_CARD_INSTANT") != NULL;
+        g_card_timing = !instant || session_running();
+    }
     g_card_xfer = (ctl & (1u << 27)) ? 8 : 5;
     g_card_gap2 = (ctl >> 16) & 0x3F;
     uint32_t cmddelay = 8 + (ctl & 0x1FFF) + (len ? g_card_gap2 : 0);
@@ -110,6 +115,10 @@ static void rom_start(Core* k, uint32_t ctl) {
             uint32_t a = addr + i;
             if (a < 0x8000) a = 0x8000 + (a & 0x1FF);
             g_card_buf[i] = g_rom[a % g_rom_size];
+        }
+        {   /* the cheat "Metal slimes only" hands the game changed encounter tables (mod_data.c) */
+            void mod_card_overlay(uint32_t, uint32_t, uint8_t*);
+            mod_card_overlay(addr, len, g_card_buf);
         }
         int dmas = 0;
         for (int ch = 0; ch < 4; ch++) if (k->dma[ch].pending == DMA_CARD && (k->dma[ch].ctl & 0x80000000u)) {
@@ -226,6 +235,30 @@ static const uint8_t DLC_QUESTS[] = {     /* quest ids (not the numbers shown in
 #define QUEST_STATUS 12300
 #define SPECIAL_GUESTS 11528
 #define N_SPECIAL_GUESTS 23
+
+static int slot_valid(const uint8_t* b);
+/* Research mode (research.c): a copy of the save as it was at launch (malloc'd; NULL if there was none),
+ * and the checksums of a changed image's adventure slots written again. */
+uint8_t* backup_copy_boot(uint32_t* size) {
+    if (!g_backup_existed || !g_backup_at_boot) return NULL;
+    uint8_t* c = malloc(g_backup_size);
+    if (c) { memcpy(c, g_backup_at_boot, g_backup_size); *size = g_backup_size; }
+    return c;
+}
+uint8_t* backup_copy_now(uint32_t* size) {
+    uint8_t* c = malloc(g_backup_size);
+    if (c) { memcpy(c, g_backup, g_backup_size); *size = g_backup_size; }
+    return c;
+}
+void backup_fix_checksums(uint8_t* img, uint32_t size) {
+    for (uint32_t s = 0; s + SLOT_SIZE <= size && s < 2 * SLOT_SIZE; s += SLOT_SIZE) {
+        uint8_t* b = img + s;
+        if (memcmp(b, "DRAGON QUEST IX", 15)) continue;
+        wr32(b + 16, crc32_buf(b + 20, 16));
+        wr32(b + 36, crc32_buf(b + 40, 92));
+        wr32(b + 132, crc32_buf(b + 136, 28644 - 136));
+    }
+}
 
 static int slot_valid(const uint8_t* b) {
     static const int ck[3][3] = { { 16, 20, 36 }, { 36, 40, 132 }, { 132, 136, 28644 } };

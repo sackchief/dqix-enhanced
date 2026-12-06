@@ -1,0 +1,6 @@
+# name: Walk through walls
+# enabled: no
+# replaces: Walk Through Walls v1|Walk Through Walls v2|Walk Through Walls v2 (START+UP)
+# about: Works the whole time it is switched on: no need to hold A as with the Action Replay code. You can walk out of the map: save first.
+check 02193140 E5882008
+patch 02193144 E1A00000

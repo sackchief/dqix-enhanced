@@ -49,3 +49,8 @@ upload-to-github.bat
 /update/
 # a test build Claude puts here for trying a fix (not part of the project)
 /testbuild/
+
+# research mode: the key for downloading sessions, and the sessions (never in the repo)
+tools/relay/research-key.txt
+/research-sessions/
+/research/

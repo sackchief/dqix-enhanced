@@ -35,6 +35,8 @@
 #include "relay.h"
 #include "chat.h"
 #include "saveslots.h"
+#include "mod_ui.h"
+#include "research.h"
 #include "frontend.h"
 #include "gl_render.h"
 #include "discord.h"
@@ -56,6 +58,8 @@
 #else
 #include <unistd.h>
 #include <pthread.h>
+#include <limits.h>                                         /* PATH_MAX (file_url) */
+#include <ctype.h>
 #endif
 
 #define DS_FPS 59.8261
@@ -661,6 +665,9 @@ static const char* count_system(void) {
     return !strncmp(v, "Valve", 5) ? "steamdeck" : "linux";
 #endif
 }
+/* Research mode (research.c, Help > Research mode): on, asked already (-1: settings.ini doesn't say:
+ * a player from before), how many times the game was started (a new player is asked the second time) */
+static int g_research, g_research_asked = -1, g_play_sessions, g_settings_existed;
 #ifdef _WIN32
 static DWORD WINAPI count_thread(LPVOID a) {
 #else
@@ -669,7 +676,7 @@ static void* count_thread(void* a) {
     (void)a;
     char day[16], id[40];
     snprintf(day, sizeof day, "%s", g_count_day); snprintf(id, sizeof id, "%s", g_count_id);
-    if (relay_count(count_system(), g_rom && rom_is_eur() ? "eur" : "usa", day, sizeof day, id, sizeof id)) {
+    if (relay_count(count_system(), g_rom && rom_is_eur() ? "eur" : "usa", g_research, day, sizeof day, id, sizeof id)) {
         snprintf(g_count_day, sizeof g_count_day, "%s", day); snprintf(g_count_id, sizeof g_count_id, "%s", id);
         g_count_done = 1;
     }
@@ -684,6 +691,9 @@ static void player_count_start(void) {
 #endif
 }
 static int g_confirm_quit = 1;                   /* Esc / closing the window asks first */
+static void research_start(void);
+static void research_ask(void);
+static void research_frame(void);
 static char g_update_skip[32];                   /* ...but not this one (the player said so) */
 static int g_net_want = 1;                     /* the menu's "connect" check: on for a new install (settings.ini keeps each player's choice) */
 static const char* wfc_dns(void) {
@@ -723,6 +733,7 @@ static const char* const LANGUAGE_NAME[6] = { "", "English", "Fran\xc3\xa7" "ais
 static void settings_load(void) {
     FILE* f = fopen(SETTINGS, "r");
     if (!f) return;
+    g_settings_existed = 1;
     char line[200], color[64] = "";
     int seen_rs = 0;                                              /* render_scale (v29) wins over the older resolution_3d */
     int opacity_chosen = 0, opacity_saved = 0;                    /* v31: the small screen's opacity counts once picked (before, 100 was saved either way) */
@@ -740,6 +751,9 @@ static void settings_load(void) {
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
         if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
+        if (!strcmp(key, "research_mode")) { g_research = atoi(val) != 0; continue; }
+        if (!strcmp(key, "research_asked")) { g_research_asked = atoi(val) != 0; continue; }
+        if (!strcmp(key, "play_sessions")) { g_play_sessions = atoi(val); continue; }
         if (!strcmp(key, "player_count_day")) { snprintf(g_count_day, sizeof g_count_day, "%s", val); continue; }
         if (!strcmp(key, "player_count_number")) { snprintf(g_count_id, sizeof g_count_id, "%s", val); continue; }
         if (!strcmp(key, "confirm_quit")) { g_confirm_quit = atoi(val) != 0; continue; }
@@ -933,6 +947,8 @@ static void settings_save(void) {
     fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
     fprintf(f, "player_count = %d\n", g_count_me);
     fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
+    fprintf(f, "# research mode (Help menu): each play session sent when the game closes, to help decompile the game; asked once\n");
+    fprintf(f, "research_mode = %d\nresearch_asked = %d\nplay_sessions = %d\n", g_research, g_research_asked > 0, g_play_sessions);
     fprintf(f, "# Esc or closing the window asks before quitting (0: quits at once)\n");
     fprintf(f, "confirm_quit = %d\n", g_confirm_quit);
     fprintf(f, "# Tab (fast forward): toggle (press once on, once off) or hold\n");
@@ -1183,6 +1199,9 @@ void frontend_init(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_COMBINE_JOY_CONS, "1");   /* two Joy-Cons are one controller */
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");      /* fullscreen: the menu strip takes the focus for a moment */
+    /* No system on-screen keyboard (Steam's in Game Mode came up by itself): the game has its own for
+     * controllers, and a keyboard types as before. SDL_ENABLE_SCREEN_KEYBOARD=1 in the environment wins. */
+    SDL_SetHint("SDL_ENABLE_SCREEN_KEYBOARD", "0");
     if (SDL_Init((g_headless ? 0 : SDL_INIT_VIDEO) | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         exit(1);
@@ -1222,9 +1241,11 @@ void frontend_init(int argc, char** argv) {
         if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
         second_window_sync();
         atexit(settings_save);
+        research_start();
         session_lobby_hook = lobby_hook;
         air_idle_hook = idle_pump;
     }
+    if (g_headless && getenv("DQIX_RESEARCH_TEST")) research_start();   /* tests (headless) */
     SDL_AudioSpec want, have;
     SDL_zero(want);
     want.freq = 32768; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 1024; want.callback = audio_cb;
@@ -2387,8 +2408,8 @@ static void update_title(double fps) {
     }
     if (g_notice[0] && SDL_GetPerformanceCounter() < g_notice_until) snprintf(title, sizeof title, "Dragon Quest IX " DQIX_VERSION " - %s", g_notice);
     else if (g_paused) snprintf(title, sizeof title, "Dragon Quest IX " DQIX_VERSION " - paused (P to continue)%s", ses);
-    else snprintf(title, sizeof title, "Dragon Quest IX " DQIX_VERSION " - %s%s - %.1f fps%s%s", g_classic ? "Classic" : "Enhanced",
-                  g_gl && g_opt.lcd ? " - DS Lite screen" : "", fps, g_fast ? " (fast)" : "", ses);
+    else snprintf(title, sizeof title, "Dragon Quest IX " DQIX_VERSION " - %s%s - %.1f fps%s%s%s", g_classic ? "Classic" : "Enhanced",
+                  g_gl && g_opt.lcd ? " - DS Lite screen" : "", fps, g_fast ? " (fast)" : "", ses, research_on() ? " - Research mode" : "");
     SDL_SetWindowTitle(g_win, title);
     if (!g_headless && !getenv("DQIX_INPUT_FILE")) {               /* Discord (not in replays) */
         static int was = -1; if (was != g_discord) { was = g_discord; discord_enable(g_discord); }
@@ -2410,6 +2431,7 @@ static void menu_sync(void) {
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
     menu_check(MI_COUNT_ME, g_count_me);
+    menu_check(MI_RESEARCH, g_research);
     menu_check(MI_TURBO, g_turbo);
     menu_check(MI_DLC, g_opt.dlc);
     menu_check(MI_NET, g_net_want);
@@ -2963,6 +2985,27 @@ static void music_export_poll(void) {
     }
 }
 
+#ifndef _WIN32
+/* A file:// link for SDL_OpenURL (xdg-open, open): the full path, since the
+ * paths here are relative to the game's folder ("file://transmog.ini" names a
+ * host, so nothing opened), with anything but letters, digits and -._~/
+ * written as %XX (a space in "Recomp Library", RecompLauncher's folder). */
+static void file_url(char* out, size_t n, const char* path) {
+    char full[PATH_MAX + 1];
+    if (!realpath(path, full)) {                                 /* not there (yet): the folder + the name */
+        char cwd[PATH_MAX];
+        if (path[0] == '/' || !getcwd(cwd, sizeof cwd)) snprintf(full, sizeof full, "%s", path);
+        else snprintf(full, sizeof full, "%s/%s", cwd, path);
+    }
+    size_t o = (size_t)snprintf(out, n, "file://");
+    for (const unsigned char* p = (const unsigned char*)full; *p && o + 4 < n; p++) {
+        if (isalnum(*p) || strchr("-._~/", *p)) out[o++] = (char)*p;
+        else o += (size_t)snprintf(out + o, n - o, "%%%02X", *p);
+    }
+    out[o < n ? o : n - 1] = 0;
+}
+#endif
+
 static void open_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
@@ -2971,7 +3014,7 @@ static void open_folder(const char* path) {
     PROCESS_INFORMATION pi;
     if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 #else
-    char url[700]; snprintf(url, sizeof url, "file://%s", path); SDL_OpenURL(url);
+    char url[2200]; file_url(url, sizeof url, path); SDL_OpenURL(url);
 #endif
 }
 static void show_in_folder(const char* path) {
@@ -2984,8 +3027,8 @@ static void show_in_folder(const char* path) {
     if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 #else
     char dir[600]; snprintf(dir, sizeof dir, "%s", path);
-    char* s = strrchr(dir, '/'); if (s) *s = 0;
-    char url[700]; snprintf(url, sizeof url, "file://%s", dir);
+    char* s = strrchr(dir, '/'); if (s) *s = 0; else snprintf(dir, sizeof dir, ".");
+    char url[2200]; file_url(url, sizeof url, dir);
     SDL_OpenURL(url);
 #endif
 }
@@ -3113,6 +3156,159 @@ static void quit_ask(void) {
     if (r != 0) return;
     if (dont) { g_confirm_quit = 0; settings_save(); }
     exit(0);
+}
+
+/* ---------------------------------------------------------------- research mode (research.c)
+ * Asked once: a new player the second time the game starts, a player from before the first time
+ * after the update. Then every play session is sent when the game closes (no question: they said
+ * yes knowing), and "Research mode" is in the window's title. Help > Research mode is a tick that turns it on
+ * and off; Help > About research mode shows this text again. */
+static const char RESEARCH_TEXT[] =
+    "DQIX Enhanced already plays the whole game beautifully: every quest, every battle, multiplayer with friends.\n\n"
+    "But under the hood, most of Dragon Quest IX is still a mystery. We run its code without fully understanding it. "
+    "That's what a decompilation changes: it turns the game's code into readable instructions we can study and rewrite.\n\n"
+    "With a decompilation, nothing about DQIX is off-limits:\n"
+    "- Rework the core gameplay: battles, vocations, skills, alchemy, the economy\n"
+    "- New places, characters, quests and events inside the game world\n"
+    "- Multiplayer rebuilt in ways the DS never allowed\n"
+    "- Fixes and improvements that reach deep inside the game\n"
+    "It turns DQIX from a game we preserve into a game we can keep building on, together.\n\n"
+    "You can help just by playing. With research mode on, each time you close the game it sends us a recording of your "
+    "session, so we can replay it and see how the game's code behaves. Every place you visit and everything you do helps us "
+    "map more of the game, especially rare events, the post-game and anything off the beaten path.\n\n"
+    "What's sent: your button presses, and the save you started from (with your characters' names removed). Nothing else "
+    "from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
+    "You can turn research mode on or off at any time in Help > Research mode.";
+
+static int research_can_run(void) {                  /* a normal play: not a replay, a test or another player's console */
+    if (getenv("DQIX_RESEARCH_TEST")) return !session_requested();   /* tests: headless, scripted input */
+    return !g_headless && !session_requested() && !getenv("DQIX_INPUT_FILE") && !getenv("DQIX_INPUT") && !getenv("DQIX_NO_RESEARCH");
+}
+static void research_ask(void) {
+    static const char* b[2] = { "Count me in", "No thanks" };
+    int r = choose("Help unlock the future of DQIX Enhanced", RESEARCH_TEXT, b, 2, -1, 1);
+    g_research_asked = 1;
+    g_research = r == 0;
+    research_set_on(g_research && research_can_run());
+    settings_save();
+    if (g_research) notice("Research mode is on: thank you! Each session is sent when you close the game");
+    menu_sync();                                                /* the tick in Help */
+    g_next_frame = SDL_GetPerformanceCounter();                 /* the game waited: don't race to catch up */
+}
+static void research_toggle(void) {                             /* Help > Research mode: just the tick */
+    g_research = !g_research;
+    g_research_asked = 1;                                       /* (chosen: the popup won't ask) */
+    research_set_on(g_research && research_can_run());
+    settings_save();
+    if (g_research) notice("Research mode is on: thank you! Each session is sent when you close the game");
+    else notice("Research mode is off: nothing more is sent");
+}
+static void research_about(void) {                              /* Help > About research mode */
+    if (g_research) { info_box(SDL_MESSAGEBOX_INFORMATION, "About research mode (it's on: thank you!)", RESEARCH_TEXT, g_win); return; }
+    static const char* b[2] = { "Count me in", "Close" };
+    if (choose("About research mode", RESEARCH_TEXT, b, 2, -1, 1) == 0) { g_research = 0; research_toggle(); }
+    g_next_frame = SDL_GetPerformanceCounter();
+}
+static void research_frame(void) {
+    if (g_research_asked > 0 || !research_can_run() || g_frame < 900 || !g_win || getenv("DQIX_MENU_TEST")) return;
+    int now = g_research_asked < 0 ? g_settings_existed : g_play_sessions >= 2;   /* a player from before / the second start */
+    if (!now) { if (g_research_asked < 0) { g_research_asked = 0; settings_save(); } return; }
+    if (ingame_menu_is_open() || ingame_dialog_is_on() || g_paused) return;
+    research_ask();
+}
+
+/* the settings a replay needs (nothing personal: no name, no number) */
+static void research_settings(char* out, size_t n) {
+    static const char* keep[] = { "settings_version", "mode", "language", "downloadable_content", "walk_any_direction", "transmog",
+                                  "layout", "widescreen_popout", "widescreen_battle_hud", "single_screen", "swap_screens" };
+    out[0] = 0;
+    FILE* f = fopen(SETTINGS, "r");
+    if (!f) return;
+    char line[256]; size_t used = 0;
+    while (fgets(line, sizeof line, f)) {
+        char key[64];
+        if (sscanf(line, " %63[^= ] =", key) != 1) continue;
+        for (size_t i = 0; i < sizeof keep / sizeof keep[0]; i++)
+            if (!strcmp(key, keep[i]) && used + strlen(line) < n) { strcpy(out + used, line); used += strlen(line); break; }
+    }
+    fclose(f);
+}
+static int quick_cheats_on(void) {                    /* the Cheats menu's own cheats (cheats.c) */
+    for (int id = MI_CH_INF_HP; id <= MI_CH_ITEMS99; id++) if (cheats_checked(id)) return 1;
+    for (int id = MI_CH_COUP; id <= MI_CH_NO_FLEE; id++) if (cheats_checked(id)) return 1;
+    return cheats_checked(MI_CH_FS0 + 1) || cheats_checked(MI_CH_FS0 + 2) || !cheats_checked(MI_CH_XP0);
+}
+
+typedef struct { char path[400]; uint8_t* data; size_t n; SDL_atomic_t done; int ok; char why[200]; } ResearchSend;
+static int research_send_thread(void* p) {
+    ResearchSend* s = (ResearchSend*)p;
+    s->ok = relay_research_send(s->data, s->n, s->why, sizeof s->why);
+    if (s->ok) remove(s->path);                                 /* kept by the relay: not needed here */
+    SDL_AtomicSet(&s->done, 1);
+    return 0;
+}
+static ResearchSend* research_send_start(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long len = ftell(f); fseek(f, 0, SEEK_SET);
+    if (len <= 0 || len > 4 * 1024 * 1024) { fclose(f); remove(path); return NULL; }   /* (more than the relay takes) */
+    ResearchSend* s = calloc(1, sizeof *s);
+    s->data = malloc((size_t)len);
+    s->n = fread(s->data, 1, (size_t)len, f);
+    fclose(f);
+    snprintf(s->path, sizeof s->path, "%s", path);
+    SDL_Thread* t = SDL_CreateThread(research_send_thread, "research", s);
+    if (!t) { free(s->data); free(s); return NULL; }
+    SDL_DetachThread(t);
+    return s;
+}
+
+/* at exit: this session, if it can be replayed and is long enough; what can't be sent now goes next time */
+static void research_at_exit(void) {
+    if (!research_on() || !research_can_run()) return;
+    const char* why = research_tainted();
+    if (!why && quick_cheats_on()) why = "cheats are on";
+    if (!why && (getenv("DQIX_CARD_INSTANT") || getenv("DQIX_MOD_METAL"))) why = "a startup option is on";   /* (fast forward: only the pace) */
+    {   const char* m = getenv("DQIX_RESEARCH_MIN");               /* tests: frames instead of 3 minutes */
+        if (!why && g_frame < (m ? strtoull(m, NULL, 10) : 60ull * 60 * 3)) why = "short"; }
+    if (why) { fprintf(stderr, "research: this session isn't sent (%s)\n", why); return; }
+    char settings[2048], zip[400];
+    research_settings(settings, sizeof settings);
+    if (!research_package(settings, zip, sizeof zip)) return;
+    if (g_win) SDL_SetWindowTitle(g_win, "Dragon Quest IX - sending your research session (thank you!)...");
+    ResearchSend* s = research_send_start(zip);
+    for (int ms = 0; s && ms < 15000 && !SDL_AtomicGet(&s->done); ms += 50) SDL_Delay(50);   /* at most 15 s, then next time */
+    fprintf(stderr, "research: session %s\n", s && SDL_AtomicGet(&s->done) && s->ok ? "sent" : "kept, to send next time");
+}
+
+/* at start: research mode on (if chosen), the sessions not sent last time (this version's only:
+ * an older version's can't be replayed any more), and the exit hook */
+static int research_pending_thread(void* unused) {
+    (void)unused;
+    char prefix[64]; snprintf(prefix, sizeof prefix, "%s-", DQIX_VERSION);
+    char names[32][300]; int n = 0;
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA("research\\*.zip", &fd);
+    if (h != INVALID_HANDLE_VALUE) { do { if (n < 32) snprintf(names[n++], sizeof names[0], "research/%s", fd.cFileName); } while (FindNextFileA(h, &fd)); FindClose(h); }
+#else
+    DIR* d = opendir("research");
+    if (d) { struct dirent* e; while ((e = readdir(d))) if (strstr(e->d_name, ".zip") && n < 32) snprintf(names[n++], sizeof names[0], "research/%s", e->d_name); closedir(d); }
+#endif
+    for (int i = 0; i < n; i++) {
+        if (strncmp(names[i] + 9, prefix, strlen(prefix))) { remove(names[i]); continue; }
+        ResearchSend* s = research_send_start(names[i]);
+        while (s && !SDL_AtomicGet(&s->done)) SDL_Delay(200);
+    }
+    return 0;
+}
+static void research_start(void) {
+    if (g_play_sessions < 1000000) g_play_sessions++;
+    settings_save();
+    if (!research_can_run()) return;
+    research_set_on(g_research);
+    atexit(research_at_exit);                                   /* (runs before settings_save and SDL_Quit: registered after them) */
+    if (g_research) { SDL_Thread* t = SDL_CreateThread(research_pending_thread, "research-pending", NULL); if (t) SDL_DetachThread(t);
+                      notice("Research mode is on (Help menu)"); }
 }
 
 /* Game > Save file: a copy of your save anywhere, or a save from another copy
@@ -3638,9 +3834,14 @@ static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
         if (cheats_action(id, &cmsg)) {
-            if (id == MI_CH_HELP && cheats_available())
+            if (id == MI_CH_HELP)
                 info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
-                    "Cheats for the USA version of the game, kept in cheats.ini next to it. They're off while playing together.\n\n"
+                    "All cheats and codes... opens the big list: over a hundred cheats and the Action Replay codes that fit your ROM, "
+                    "checked against it when the game was built. Party, battle, items, alchemy, speed and the camera, battling any monster "
+                    "or boss you choose, and challenges that make the game harder. Every cheat switches while you play, for both versions "
+                    "of the game, and also while playing together: each player's cheats work on their own character, and a guest can "
+                    "take the host's. Battle cheats... is the same in a battle: heal, buff, revive or defeat any fighter.\n\n"
+                    "The cheats below the line are for the USA version, kept in cheats.ini next to the game. They're off while playing together.\n\n"
                     "Party: infinite HP and MP and a full heal (in battles: outside them the game keeps HP its own way), and every stat kept at 999.\n\n"
                     "Battle: who strikes first, coup de gr\xc3\xa2" "ce always ready, tension always at 100, critical hits and spells every time, "
                     "the full combo bonus on every attack, buffs and debuffs that last the whole battle, monsters that can't run away, "
@@ -3649,7 +3850,7 @@ static void do_action(int id) {
                     "Money and items: max gold, gold in the bank and mini medals, and 99 of every item you already have.\n\n"
                     "Cheats change your adventure: save on a copy of your save file if you'd like to keep the original as it is "
                     "(Game > Save file > Export).\n\n"
-                    "From Duwang2's Cheats menu.", g_win);
+                    "The lists of cheats and codes are by mogelpeter; the cheats below the line are from Duwang2's Cheats menu.", g_win);
             else if (cmsg) notice("%s", cmsg);
             menu_sync();                                         /* its ticks */
             return;
@@ -3995,7 +4196,14 @@ static void do_action(int id) {
         break;
     case MI_CONTROLS: info_box(SDL_MESSAGEBOX_INFORMATION, "Controls", CONTROLS_TEXT, g_win); break;
     case MI_UPDATE: update_menu(); break;
+    case MI_AR_ALL: case MI_AR_BATTLE:
+        if (!g_gl || !g_win) { info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats", "The lists of cheats and codes are shown inside the game window (Enhanced mode).", g_win); break; }
+        if (id == MI_AR_BATTLE) mod_battle_show(); else mod_cheatwin_show();
+        if (!ingame_menu_is_open()) ingame_menu_open();
+        break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_RESEARCH: research_toggle(); break;
+    case MI_RESEARCH_ABOUT: research_about(); break;
     case MI_COUNT_ME:
         g_count_me = !g_count_me;
         if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */
@@ -4009,6 +4217,7 @@ static void do_action(int id) {
             "Classic draws the game exactly like the DS; Enhanced draws its 3D "
             "on the graphics card at up to 12x.\n\n"
             "DS Lite screen colours: Pokefan531's measured DS Lite profile.\n\n"
+            "Cheats: the lists of cheats and codes by mogelpeter, the Cheats menu's own by Duwang2.\n\n"
             "Questions, or stuck? Join the players' Discord: " DISCORD_INVITE " (Help > Join the Discord).", g_win);
         break;
     default:
@@ -4291,6 +4500,35 @@ static void handle_events(void) {
     }
 }
 
+/* The lists of cheats and codes (mod_cheatmenu.c, from DQIX-Enhanced-AR by mogelpeter) in the in-game menu: what they
+ * need from the window, as function pointers (the other players' consoles, dqixcore, have no window). */
+static void mu_open(void) { ingame_menu_open(); }
+static void mu_list(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) { ingame_list_begin(title, items, rights, n, sel, foot); }
+static int mu_list_result(void) { return ingame_list_result(); }
+static void mu_text(const char* title, const char* prompt, const char* initial, int max) { ingame_text_begin(title, prompt, initial, max); SDL_StartTextInput(); }
+static int mu_text_result(char* out, size_t n) {
+    int r = ingame_text_result(out, n);
+    if (r != -2) SDL_StopTextInput();
+    return r;
+}
+static void mu_dialog(const char* title, const char* text, const char* const* buttons, int n, int def, int cancel) { ingame_dialog_begin(title, text, buttons, n, def, cancel, NULL, 0); }
+static int mu_dialog_result(void) { return ingame_dialog_result(NULL); }
+static int mu_busy(void) { return ingame_dialog_is_on(); }
+static void mu_clip_set(const char* text) { SDL_SetClipboardText(text); }
+static char* mu_clip_get(void) {
+    char* s = SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+    char* out = s ? strdup(s) : NULL;
+    if (s) SDL_free(s);
+    return out;
+}
+static void mu_restart(void) { restart_with(NULL); }
+static void mu_quit(void) { backup_flush(); settings_save(); exit(0); }
+static void mod_ui_frame(void) {
+    static const ModUi ui = { mu_open, mu_list, mu_list_result, mu_text, mu_text_result, mu_dialog, mu_dialog_result, mu_busy, mu_clip_set, mu_clip_get, mu_restart, mu_quit };
+    if (!g_win || !g_gl) return;
+    mod_ui_tick(&ui);
+}
+
 void frontend_frame(void) {
     if (g_count_done) { g_count_done = 0; settings_save(); }      /* (the player count: the day and number the relay gave) */
     if (g_hidden) { sound_discard(); return; }
@@ -4397,6 +4635,8 @@ void frontend_frame(void) {
                 ingame_menu_close();
             }
         }
+        mod_ui_frame();                                       /* the lists of cheats and codes: their screens */
+        research_frame();                                     /* research mode: asked once */
         if (ingame_menu_is_open()) {                          /* the game waits while it is open (playing with friends: it goes on) */
             int alone = !session_requested();
             do {
@@ -4404,6 +4644,7 @@ void frontend_frame(void) {
                 handle_events();
                 ingame_menu_pad(g_pad, &act, SDL_GetTicks());
                 if (act) do_action(act);
+                mod_ui_frame();
                 if (alone && ingame_menu_is_open()) { present(); SDL_Delay(15); }
             } while (alone && ingame_menu_is_open());
             g_fe_keys = 0; g_fe_touch = 0;                        /* nothing of it reaches the game */
