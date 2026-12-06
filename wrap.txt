@@ -19,6 +19,16 @@ main 02045864 glyph_plain
 # (the textures above go through a staging buffer).
 main 02001a40 memcpy
 
+# The game's network: its frame, func_0202b2f0(net), where the host gives
+# every console linked over the radio but holding no player slot a free one
+# (a guest joining); the AIDs linked over the radio, func_0202bc8c(net); and
+# freeing a player's slot, func_0202c21c(net, player). net_leave.c keeps a
+# guest the game let go (going home) out of that join step until its link
+# drops, or a second guest leaving soon after counts it back into the party.
+main 0202b2f0 net_frame
+main 0202bc8c net_linked
+main 0202c21c net_leave
+
 # The 11 items a character's 3D model is built from (torso, legs, face,
 # hairstyle twice, arms, feet, head, weapon, shield, accessory):
 # func_02072afc(object index, out part ids[11], out item ids[11]). Every place
@@ -62,3 +72,21 @@ ov024 021e6a90 damage
 ov000 02165490 battle_setup
 # func_ov024_021da670: self-targeted actions, the monsters' Flee among them.
 ov024 021da670 self_action
+# func_ov023_021f5150: hands out a battle's rewards (r2: the experience each
+# member gets); the experience cheat multiplies the amounts first.
+ov023 021f5150 battle_rewards
+
+# The cheats from DQIX-Enhanced-AR (by mogelpeter; runtime/lowexp.c, vanish.c, noflee.c, firststrike.c,
+# forcebtl.c, challenges.c): each does nothing unless its cheat is on. Two of these functions have
+# hooks above too (first_strike, damage): the recompiler chains them, the first line is the outermost.
+main 0202053c lowlvl
+ov023 021f4098 lowexp
+ov017 02196430 enccheck
+main 0208a91c noflee
+ov017 021970a0 firststrike
+ov000 0215d414 forcebtl
+main 0201b5d8 legacystats
+ov000 02159dbc legacylevel
+main 0209c480 forcebgm
+ov024 021e6a90 toughdmg
+ov024 021eb5d0 actrecalc

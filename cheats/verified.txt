@@ -1,0 +1,495 @@
+# Cheats whose effect was confirmed by tests/test_effects.py: fired alone into a headless game, every byte the code writes
+# was in RAM afterwards (an independent Python copy of the AR engine predicted it). The Cheats window shows them without the "untested" label.
+# Rerun: test_effects.py <root> <work> untested <first> <count>; lines are `id  # name`. Not proof for the game's later states.
+
+db:0228d3f9  # Defeated Monster List
+db:05c4e274  # Battle Won Max
+db:0773d73c  # Treasure Hunted Max
+db:07f8adaa  # Hero: Actual MP 9999
+db:09de39fd  # [L] for Invincibility (Soul Asylum)
+db:0db1ccd6  # All Accolades
+db:168e9df3  # Enemy HP 1: Enemy 1
+db:1a22d10e  # Enemy HP 1: Enemy 4
+db:1afe4186  # 99 of every: All Weapons
+db:1c9ac1f8  # Enemy in Confused Status
+db:22e1dbca  # Enemy HP 1: Enemy 5
+db:358f8aa8  # Guardian
+db:42b045e8  # Enable Zoom
+db:48c7e28b  # Max EXP in every vocation: Player 2
+db:4f506df2  # 99 of every: Consumable Items
+db:624764cd  # Hero: Current MP 9999
+db:6f9a2cd8  # Enemy in Poison Status
+db:7813c526  # Enemy HP 1: Enemy 2
+db:7d6a3746  # Max WiFi Time
+db:81aeff70  # Forge Max
+db:8eb6bfaf  # All Charaters All Stats 999
+db:90d14880  # Enemy HP 1: Enemy 6
+db:94601037  # 100% Monster List, Wardrobe, Item List and Alchenomicon
+db:9822b060  # Max EXP in every vocation: Player 4
+db:9cc12f58  # Hero: Actual HP 9999
+db:a492b733  # Hero: Current HP 9999
+db:a54268df  # Ranger
+db:a6f62b17  # Quest Completed Max
+db:bbb30e17  # Night Time, push Start and Down
+db:bc32dbfc  # Inn Max Level/Upgrades
+db:c08cdbb5  # Unlock All Jobs v2
+db:d11ee1c3  # Regain Wings in Angel Falls
+db:d49beac9  # Alchemy Recipies - Forged
+db:d5c55479  # [L+R] for Full Map Display
+db:e03aa5a5  # Max EXP in every vocation: Hero
+db:e09d4e01  # Enemy HP 1: Enemy 3
+db:e1e175db  # Ranger
+db:e2b6d025  # All Visitors Rooms Unlocked for Inn
+db:e30a289e  # Luminary
+db:e34576d7  # Max EXP in every vocation: Player 3
+db:e7e837f8  # Unlock All Extra Quests V2
+db:ec387061  # Fill in All ? ? ? of Extra Quest
+db:edca12f9  # Hold [L/R] Walkthrough A Door/Stairs to Go Observatory/Storn
+db:f50a60a9  # Ranger
+db:fde52bd8  # Max Game Time
+db:ff3b1e01  # Unlock All Menus
+
+# Confirmed working by the user in the game (2026-11-13): the alchemy "Always ..." mods and the Movement Speed Multiplier choices.
+db:868c65d1  # Always Alchemiracle
+db:6323c187:0  # Always Success (R)
+db:6323c187:1  # Always Success (L)
+db:093c80ba  # Always Success v2
+db:16092dc9  # Always Fail
+db:598b370f  # Movement speed x0.5
+db:7216dff5  # Movement speed x1
+db:d2e26d65  # Movement speed x1.5
+db:71f3a7a2  # Movement speed x2
+
+# Code mods checked against the game's own code (the recompiled instructions around each patch, 2026-11-14, NOTES (31)):
+# the patch does what the name says and nothing else (no data written, no other caller affected).
+db:181e157a  # EXP x16: same add-with-shift as the tested x2/x4/x8 (ov000 0215525c), shift 4
+db:904c9e08  # EXP x32: shift 5
+db:0d9ac1a0  # EXP x64: shift 6
+db:8ed3d125  # EXP x128: shift 7
+db:a794cb13  # Gold x16: same as the tested gold x2/x4/x8 (ov000 02155270), shift 4
+db:2fc64061  # Gold x32: shift 5
+db:b2101fc9  # Gold x64: shift 6
+db:1bdce758  # Gold x128: shift 7
+db:531f2c96  # Kracking w/o Ingredients: the three "how many needed" reads (ov006 02153800/8d0/9a0) become 0
+db:ec8b029f  # Ingredients Never Decrease: the decrement stores become nop, the amount taken 0
+db:36761569  # 100% Critical Rate: the critical chance (ov000 02156d44) becomes 128, compared against 100.0
+db:9074baee  # Can Always Use Coup de Grace: the "not available" branch (ov000 0217b2c4) is gone
+db:a14fa648  # 1 Skill Point = Max: the 5 skill-line values (ov013 02184cd8) become 100
+db:203dfe21  # Treasure Map's Blue Chests Closed: the "opened" bit is not set (main 020113d4; one caller, ov017)
+db:27c62ebd  # Discard Any Equipment: the "can't discard" result takes the discard path (ov005 02159374)
+db:3e993f04  # Remove Special Guest Requirement: the four checks in 0205fb04 answer yes
+db:46a4403c  # 360 Camera WorldMap: the angle clamps (main 020a21f0/f8) become nop
+db:e00abc8f  # 360 Camera Town and Dungeons: the angle clamps (main 020a2368/23d8) are skipped
+db:4992e7ce  # Infinite Quick Save: the "a quick save exists" check (ov004 0216e558) is skipped
+
+# Effect tests in a real game state (2026-11-14, NOTES (31)): fired in the field (Guarantomb, save of 11-13 17:09:34)
+# and in a battle (3 metal slimes), each byte checked in RAM; members of a choice share the address of a confirmed one.
+db:31685fec  # Fix Guest Book Freeze: plain writes on SELECT; the values were in RAM (the test save already had them)
+db:ad481bba  # Hero MAX ATK/DEF/AGIL: in RAM after firing it (field / battle run)
+db:c2584ca9  # Re-Zoom to any location, L+Start Copy, Zoom, L+A Paste: in RAM after firing it (field / battle run)
+db:91adb868  # Reset Special Guests: plain writes on SELECT; the values were in RAM (the test save already had them)
+db:87400a7e  # Invisible Party Members: in RAM after firing it (field / battle run)
+db:f9ada60c  # Disabling Movement of P2: in RAM after firing it (field / battle run)
+db:f3bd9d15  # No Random Battles, Push Start+Right for Instant Battle: in RAM after firing it (field / battle run)
+db:a0289820  # L+R to push enemy away: in RAM after firing it (field / battle run)
+db:5419612d  # Daytime, push Start and Up: in RAM after firing it (field / battle run)
+db:718333e5  # Never goes down: P2 HP: in RAM after firing it (field / battle run)
+db:b8ca3754  # Never goes down: P2 MP: same code as the confirmed slots, one record further (no such member / enemy in the test)
+db:e85d272b  # Never goes down: P3 HP: in RAM after firing it (field / battle run)
+db:505a2b40  # Never goes down: P3 MP: in RAM after firing it (field / battle run)
+db:4c139642  # Never goes down: P4 HP: same code as the confirmed slots, one record further (no such member / enemy in the test)
+db:a4d310c9  # Never goes down: P4 MP: same code as the confirmed slots, one record further (no such member / enemy in the test)
+db:fc8ee7e0  # Visitors Max: in RAM after firing it (field / battle run)
+db:01b8ecf2  # Alchemy Recipies - Not Forged: in RAM after firing it (field / battle run)
+db:d1dfd609  # Unlock All Extra Quests V2: in RAM after firing it (field / battle run)
+db:3c7d9957  # Unlock All Extra Quests V1: in RAM after firing it (field / battle run)
+db:51004328  # 100% Monster List: in RAM after firing it (field / battle run)
+db:dae7c14d  # 1 Hit Kill: in RAM after firing it (field / battle run)
+db:f0b2933f  # Enemy in Sleep Status: in RAM after firing it (field / battle run)
+db:87c7c890  # Enemy in Stunned Status: in RAM after firing it (field / battle run)
+db:8612cef1  # Fight 3 of the Same Monster: in RAM after firing it (field / battle run)
+db:d9e84d1f  # High Tension - 1st Character (Press Y): in RAM after firing it (field / battle run)
+db:564d0358  # High Tension - 2nd Character (Press Y): in RAM after firing it (field / battle run)
+db:41d1ef0f  # High Tension - 3rd Character (Press Y): in RAM after firing it (field / battle run)
+db:1e2de3b5  # High Tension - 4th Character (Press Y): in RAM after firing it (field / battle run)
+db:30fb6ca1  # Enable Coup de Grace - 1st Character (Press X): in RAM after firing it (field / battle run)
+db:3a5ad4bc  # Enable Coup de Grace - 2nd Character (Press X): in RAM after firing it (field / battle run)
+db:af9660a7  # Enable Coup de Grace - 3rd Character (Press X): in RAM after firing it (field / battle run)
+db:13513cab  # Enable Coup de Grace - 4th Character (Press X): in RAM after firing it (field / battle run)
+db:2a72b330  # To View Character Animation Before A Battle: in RAM after firing it (field / battle run)
+db:af9cf6d2  # Hero Skill Point x500 (P1): in RAM after firing it (field / battle run)
+db:050c050b  # P2 Skill Point x500: in RAM after firing it (field / battle run)
+db:74e3b5a5  # P3 Skill Point x500: in RAM after firing it (field / battle run)
+db:5b731c4f  # P4 Skill Point x500: in RAM after firing it (field / battle run)
+db:0b4b70c9  # All Member in Party Skill Points x500: in RAM after firing it (field / battle run)
+db:fcba9e62  # Warrior: same write as Ranger (confirmed in RAM), another value
+db:9033a5c9  # Priest: same write as Ranger (confirmed in RAM), another value
+db:40db6b7e  # Mage: same write as Ranger (confirmed in RAM), another value
+db:1a960256  # Martial Artist: same write as Ranger (confirmed in RAM), another value
+db:75789145  # Thief: same write as Ranger (confirmed in RAM), another value
+db:b025bc33  # Minstrel: same write as Ranger (confirmed in RAM), another value
+db:a860318f  # Gladiator: same write as Ranger (confirmed in RAM), another value
+db:bb546a47  # Armamentalist: same write as Ranger (confirmed in RAM), another value
+db:0779aa05  # Palladin: same write as Ranger (confirmed in RAM), another value
+db:66fb6532  # Sage: same write as Ranger (confirmed in RAM), another value
+db:983fa98e  # Luminary: same write as Ranger (confirmed in RAM), another value
+db:e9e3acc3  # Ranger: in RAM after firing it (field / battle run)
+db:3c3e6c6b  # Guardian: same write as Luminary (confirmed in RAM), another value
+db:e8b48f18  # Warrior: same write as Luminary (confirmed in RAM), another value
+db:8cda69a3  # Priest: same write as Luminary (confirmed in RAM), another value
+db:53263b42  # Mage: same write as Luminary (confirmed in RAM), another value
+db:0c69a8e0  # Martial Artist: same write as Luminary (confirmed in RAM), another value
+db:e3716062  # Thief: same write as Luminary (confirmed in RAM), another value
+db:b9945af0  # Minstrel: same write as Luminary (confirmed in RAM), another value
+db:13716393  # Gladiator: same write as Luminary (confirmed in RAM), another value
+db:3b9560ee  # Armamentalist: same write as Luminary (confirmed in RAM), another value
+db:0ec84cc6  # Palladin: same write as Luminary (confirmed in RAM), another value
+db:7506350e  # Sage: same write as Luminary (confirmed in RAM), another value
+db:918e4f4d  # Luminary: in RAM after firing it (field / battle run)
+db:4eba0bb8  # Guardian: same write as Sage (confirmed in RAM), another value
+db:7bfd7125  # Warrior: same write as Sage (confirmed in RAM), another value
+db:dc9261d5  # Priest: same write as Sage (confirmed in RAM), another value
+db:1b961a43  # Mage: same write as Sage (confirmed in RAM), another value
+db:ae60c6e7  # Martial Artist: same write as Sage (confirmed in RAM), another value
+db:be4182e9  # Thief: same write as Sage (confirmed in RAM), another value
+db:cb103d23  # Minstrel: same write as Sage (confirmed in RAM), another value
+db:26a606a6  # Gladiator: same write as Sage (confirmed in RAM), another value
+db:45c3bd36  # Armamentalist: same write as Sage (confirmed in RAM), another value
+db:7c4c2b15  # Palladin: same write as Sage (confirmed in RAM), another value
+db:3db6140f  # Sage: in RAM after firing it (field / battle run)
+db:e67c18c7  # Guardian: same write as Luminary (confirmed in RAM), another value
+db:1bc8a513  # Warrior: same write as Luminary (confirmed in RAM), another value
+db:98317cd1  # Priest: same write as Luminary (confirmed in RAM), another value
+db:15ddd902  # Mage: same write as Luminary (confirmed in RAM), another value
+db:5896e277  # Martial Artist: same write as Luminary (confirmed in RAM), another value
+db:d8880b1e  # Thief: same write as Luminary (confirmed in RAM), another value
+db:63d62e5c  # Minstrel: same write as Luminary (confirmed in RAM), another value
+db:81a81f2a  # Gladiator: same write as Luminary (confirmed in RAM), another value
+db:cb388878  # Armamentalist: same write as Luminary (confirmed in RAM), another value
+db:d48a386a  # Palladin: same write as Luminary (confirmed in RAM), another value
+db:33fdd74e  # Sage: same write as Luminary (confirmed in RAM), another value
+db:4bcc3be1  # Luminary: in RAM after firing it (field / battle run)
+db:bc232ede  # Enemy MP 0: Enemy 1: in RAM after firing it (field / battle run)
+db:e91b40f6  # Enemy MP 0: Enemy 2: in RAM after firing it (field / battle run)
+db:2687275c  # Enemy MP 0: Enemy 3: in RAM after firing it (field / battle run)
+db:891195ef  # Enemy MP 0: Enemy 4: same code as the confirmed slots, one record further (no such member / enemy in the test)
+db:884c68e7  # Enemy MP 0: Enemy 5: same code as the confirmed slots, one record further (no such member / enemy in the test)
+db:01d9cd50  # Enemy MP 0: Enemy 6: same code as the confirmed slots, one record further (no such member / enemy in the test)
+db:e176041d  # Increase/Decrease Head (Hold Start and L or R): in RAM after firing it (field / battle run)
+db:065d8242  # Big: same write as Hero is a Giant Pair of Trousers (confirmed in RAM), another value
+db:6477a3a3  # Massive: same write as Hero is a Giant Pair of Trousers (confirmed in RAM), another value
+db:cc6e2e02  # Hero is a Giant Pair of Trousers: in RAM after firing it (field / battle run)
+db:5dc783c9  # Big Head: in RAM after firing it alone (field)
+db:976a8fb9  # Massive Head: in RAM after firing it alone (field)
+db:0a4a78a6  # Unlock All Extra Quests V1: in RAM after firing it alone (field)
+
+# With the buttons really pressed (tests/test_keys.py, test_zoom_grotto.py; 2026-11-14, NOTES (32)):
+db:6fec10fd  # Increase/Decrease Size: A+L grew all six scale values by 20 in 20 frames, A+R shrank them back exactly
+db:26b3f9a9  # Highlight an item in the bag: in the bag, START+R made the herb under the cursor 99 (10 before; seen after reopening)
+db:933b3879  # Zoom -> Grotto: in treasure-map mode, Zoom to Zere with R held landed at the map's location (Stornway); without: Zere
+
+# the same code on the other ROM (catalog.py: a code mod's instructions in USA addresses, or the data writes, which are
+# at the same RAM addresses in both games): a cheat confirmed on one ROM counts on the other
+sig:7bc55221  # Quick Message Speed (the same code as file:code/faster-text.txt, confirmed on the European ROM)
+sig:f53b9498  # Infinite Quick Save (the same code as db:4992e7ce, confirmed on the European ROM)
+sig:e116c8ab  # Regain Wings in Angel Falls (the same code as db:d11ee1c3, confirmed on the European ROM)
+sig:a506cd82  # Unlimited Money in Bank (the same code as file:cheats/max-bank.txt, confirmed on the European ROM)
+sig:a00c8003  # Unlimited Money in Hand (the same code as file:cheats/max-gold.txt, confirmed on the European ROM)
+sig:97187d07  # Full Mini Medals (the same code as file:cheats/max-mini-medals.txt, confirmed on the European ROM)
+sig:ee5a06ce  # Inn Max Level/Upgrades (the same code as db:bc32dbfc, confirmed on the European ROM)
+sig:6c945a1e  # Fix Guest Book Freeze (the same code as db:31685fec, confirmed on the European ROM)
+sig:5abbe058  # Walk through walls (the same code as file:code/walk-through-walls.txt, confirmed on the European ROM)
+sig:c65d89c3  # Equipment Restrictions Lifted (the same code as file:code/any-equipment.txt, confirmed on the European ROM)
+sig:8ad010fe  # 99 of the bag item under the cursor (the same code as db:26b3f9a9, confirmed on the European ROM)
+sig:412f0ef7  # Hero Max ATK/DEF/AGI (the same code as db:ad481bba, confirmed on the European ROM)
+sig:16ddc8f9  # All Party Tricks (the same code as file:cheats/once-all-party-tricks.txt, confirmed on the European ROM)
+sig:9e86a694  # All Characters All Stats 999 (the same code as db:8eb6bfaf, confirmed on the European ROM)
+sig:3e4d90da  # Unlock All Menus (the same code as db:ff3b1e01, confirmed on the European ROM)
+sig:e606599b  # Re-Zoom to any location, L+Start Copy, Zoom, L+A Paste (the same code as db:c2584ca9, confirmed on the European ROM)
+sig:2c9fe997  # Remove Special Guest Requirement (the same code as db:3e993f04, confirmed on the European ROM)
+sig:2c77882f  # Reset Special Guests (the same code as db:91adb868, confirmed on the European ROM)
+sig:308132c2  # Hold [L/R] Walk Through a Door/Stairs to Go to the Observatory/Stornway (the same code as db:edca12f9, confirmed on the European ROM)
+sig:2c380d84  # Discard Any Equipment (the same code as db:27c62ebd, confirmed on the European ROM)
+sig:bf86c8d7  # 360 Camera Angle World Map (the same code as db:46a4403c, confirmed on the European ROM)
+sig:d5afaa86  # 360 Camera Angle Town and Dungeons (the same code as db:e00abc8f, confirmed on the European ROM)
+sig:ef87ddb5  # Invisible Party Members (the same code as db:87400a7e, confirmed on the European ROM)
+sig:09925072  # Disable Movement of P2 (the same code as db:f9ada60c, confirmed on the European ROM)
+sig:12947e29  # No Random Battles, Push Start+Right for Instant Battle (the same code as db:f3bd9d15, confirmed on the European ROM)
+sig:64563316  # L+R to push enemy away (the same code as db:a0289820, confirmed on the European ROM)
+sig:900afd2c  # Daytime, push Start and Up (the same code as db:5419612d, confirmed on the European ROM)
+sig:6f1d50ea  # Nighttime, push Start and Down (the same code as db:bbb30e17, confirmed on the European ROM)
+sig:3f0c2096  # Enable Zoom (the same code as db:42b045e8, confirmed on the European ROM)
+sig:03afdbb4  # All Zoom Locations (the same code as file:cheats/once-all-zoom.txt, confirmed on the European ROM)
+sig:cdc4510b  # All Visitors Rooms Unlocked for Inn (the same code as db:e2b6d025, confirmed on the European ROM)
+sig:d76a076a  # Unlock All Jobs v2 (the same code as db:c08cdbb5, confirmed on the European ROM)
+sig:af04308c  # Defeated Monster List (the same code as db:0228d3f9, confirmed on the European ROM)
+sig:d3ac94c2  # Kracking without Ingredients (the same code as db:531f2c96, confirmed on the European ROM)
+sig:86cf4069  # Ingredients Never Decrease (the same code as db:ec8b029f, confirmed on the European ROM)
+sig:20ef030a  # Ingredients Never Run Out On Field (the same code as file:code/field-ingredients-never-run-out.txt, confirmed on the European ROM)
+sig:8eadbf79  # Every time (the same code as db:093c80ba, confirmed on the European ROM)
+sig:0cfd28a8  # Never (the same code as db:16092dc9, confirmed on the European ROM)
+sig:57066241  # Actual HP 9999 (the same code as db:9cc12f58, confirmed on the European ROM)
+sig:0aea334d  # Current HP 9999 (the same code as db:a492b733, confirmed on the European ROM)
+sig:79f04ac7  # Actual MP 9999 (the same code as db:07f8adaa, confirmed on the European ROM)
+sig:241c1bcb  # Current MP 9999 (the same code as db:624764cd, confirmed on the European ROM)
+sig:b81aa088  # HP Never Decrease (the same code as file:cheats/hero-hp-no-decrease.txt, confirmed on the European ROM)
+sig:92028088  # MP Never Decrease (the same code as file:cheats/hero-mp-no-decrease.txt, confirmed on the European ROM)
+sig:ac9803f2  # P2 HP (the same code as db:718333e5, confirmed on the European ROM)
+sig:5d04be2b  # P2 MP (the same code as db:b8ca3754, confirmed on the European ROM)
+sig:43b0ee1a  # P3 HP (the same code as db:e85d272b, confirmed on the European ROM)
+sig:611a6e28  # P3 MP (the same code as db:505a2b40, confirmed on the European ROM)
+sig:6b2f7a6b  # P4 HP (the same code as db:4c139642, confirmed on the European ROM)
+sig:4fb09715  # P4 MP (the same code as db:a4d310c9, confirmed on the European ROM)
+sig:ef122d82  # Consumable Items (the same code as db:4f506df2, confirmed on the European ROM)
+sig:54b95bee  # All Weapons (the same code as db:1afe4186, confirmed on the European ROM)
+sig:81525a8f  # All Shields (the same code as file:cheats/once-items-shields.txt, confirmed on the European ROM)
+sig:26c3ae14  # All Upper Body Armor (the same code as file:cheats/once-items-upper-body.txt, confirmed on the European ROM)
+sig:4b8fb293  # All Lower Body Armor (the same code as file:cheats/once-items-lower-body.txt, confirmed on the European ROM)
+sig:f3dff47d  # All Headwear (the same code as file:cheats/once-items-headwear.txt, confirmed on the European ROM)
+sig:62f7cc62  # All Handwear (the same code as file:cheats/once-items-handwear.txt, confirmed on the European ROM)
+sig:a194b548  # All Boots and Shoes (the same code as file:cheats/once-items-footwear.txt, confirmed on the European ROM)
+sig:679b1355  # All Accessories (the same code as file:cheats/once-items-accessories.txt, confirmed on the European ROM)
+sig:39073f38  # Always Drop Chest v1 (the same code as file:code/chest-always-drops.txt, confirmed on the European ROM)
+sig:0bc7daac  # Treasure Map's Blue Chests Closed (the same code as db:203dfe21, confirmed on the European ROM)
+sig:f0327418  # Max Wi-Fi Time (the same code as db:7d6a3746, confirmed on the European ROM)
+sig:0fd0415a  # Max Game Time (the same code as db:fde52bd8, confirmed on the European ROM)
+sig:73c9baad  # Battles Won Max (the same code as db:05c4e274, confirmed on the European ROM)
+sig:9925a726  # Treasures Hunted Max (the same code as db:0773d73c, confirmed on the European ROM)
+sig:8ceadb4b  # Visitors Max (the same code as db:fc8ee7e0, confirmed on the European ROM)
+sig:151ec8eb  # Quests Completed Max (the same code as db:a6f62b17, confirmed on the European ROM)
+sig:c717ea1a  # Forge Max (the same code as db:81aeff70, confirmed on the European ROM)
+sig:7885f39a  # Fill in All ??? of Extra Quests (the same code as db:ec387061, confirmed on the European ROM)
+sig:b3b563d8  # Alchemy Recipes - Not Forged (the same code as db:01b8ecf2, confirmed on the European ROM)
+sig:8bfa53f2  # Alchemy Recipes - Forged (the same code as db:d49beac9, confirmed on the European ROM)
+sig:ef9dd786  # All Accolades (the same code as db:0db1ccd6, confirmed on the European ROM)
+sig:44f8c1f0  # Unlock All Extra Quests V1 (the same code as db:0a4a78a6, confirmed on the European ROM)
+sig:a420e543  # Unlock All Extra Quests V2 (the same code as db:d1dfd609, confirmed on the European ROM)
+sig:5c8076e4  # Unlock All Extra Quests V1, with the Wi-Fi quests (the same code as db:3c7d9957, confirmed on the European ROM)
+sig:bef3430c  # Unlock All Extra Quests V2, with the Wi-Fi quests (the same code as db:e7e837f8, confirmed on the European ROM)
+sig:4aba2a92  # 100% Monster List, Wardrobe, Item List and Alchenomicon (the same code as db:94601037, confirmed on the European ROM)
+sig:942930b2  # 100% Monster List (the same code as db:51004328, confirmed on the European ROM)
+sig:92be04d1  # Can Always Use Coup de Grace (the same code as db:9074baee, confirmed on the European ROM)
+sig:f5278cac  # 1 Hit Kill (the same code as db:dae7c14d, confirmed on the European ROM)
+sig:a09f6293  # Enemy in Sleep Status (the same code as db:f0b2933f, confirmed on the European ROM)
+sig:9f9209b9  # Enemy in Poison Status (the same code as db:6f9a2cd8, confirmed on the European ROM)
+sig:47a73ef6  # Enemy in Stunned Status (the same code as db:87c7c890, confirmed on the European ROM)
+sig:81899052  # Enemy in Confused Status (the same code as db:1c9ac1f8, confirmed on the European ROM)
+sig:caf9a65f  # 100% Critical Rate (the same code as db:36761569, confirmed on the European ROM)
+sig:fb3ee902  # Fight 3 of the Same Monster (the same code as db:8612cef1, confirmed on the European ROM)
+sig:2cdf6b41  # [L] for Invincibility (Soul Asylum) (the same code as db:09de39fd, confirmed on the European ROM)
+sig:78f15be5  # High Tension - 1st Character (Press Y) (the same code as db:d9e84d1f, confirmed on the European ROM)
+sig:ba5ed054  # High Tension - 2nd Character (Press Y) (the same code as db:564d0358, confirmed on the European ROM)
+sig:3aa75a0b  # High Tension - 3rd Character (Press Y) (the same code as db:41d1ef0f, confirmed on the European ROM)
+sig:7a3eb1a3  # High Tension - 4th Character (Press Y) (the same code as db:1e2de3b5, confirmed on the European ROM)
+sig:62b7239f  # Enable Coup de Grace - 1st Character (Press X) (the same code as db:30fb6ca1, confirmed on the European ROM)
+sig:e19ea31b  # Enable Coup de Grace - 2nd Character (Press X) (the same code as db:3a5ad4bc, confirmed on the European ROM)
+sig:cdf02edf  # Enable Coup de Grace - 3rd Character (Press X) (the same code as db:af9660a7, confirmed on the European ROM)
+sig:52b0012f  # Enable Coup de Grace - 4th Character (Press X) (the same code as db:13513cab, confirmed on the European ROM)
+sig:203a834a  # View Character Animation Before a Battle (the same code as db:2a72b330, confirmed on the European ROM)
+sig:73cecb39  # [L+R] for Full Map Display (the same code as db:d5c55479, confirmed on the European ROM)
+sig:409a4d4e  # Zoom Then Push [R] to Grotto Cave Location (the same code as db:933b3879, confirmed on the European ROM)
+sig:e4f3c1ab  # x2 (the same code as file:code/exp-x2.txt, confirmed on the European ROM)
+sig:f6c81571  # x4 (the same code as file:code/exp-x4.txt, confirmed on the European ROM)
+sig:6fb2a5f2  # x8 (the same code as file:code/exp-x8.txt, confirmed on the European ROM)
+sig:823be321  # x16 (the same code as db:181e157a, confirmed on the European ROM)
+sig:212a44b1  # x32 (the same code as db:904c9e08, confirmed on the European ROM)
+sig:2f19e181  # x64 (the same code as db:0d9ac1a0, confirmed on the European ROM)
+sig:335e5f69  # x128 (the same code as db:8ed3d125, confirmed on the European ROM)
+sig:c4713700  # x2 (the same code as file:code/gold-x2.txt, confirmed on the European ROM)
+sig:d64ae3da  # x4 (the same code as file:code/gold-x4.txt, confirmed on the European ROM)
+sig:4f305359  # x8 (the same code as file:code/gold-x8.txt, confirmed on the European ROM)
+sig:a2b9158a  # x16 (the same code as db:a794cb13, confirmed on the European ROM)
+sig:01a8b21a  # x32 (the same code as db:2fc64061, confirmed on the European ROM)
+sig:0f9b172a  # x64 (the same code as db:b2101fc9, confirmed on the European ROM)
+sig:13dca9c2  # x128 (the same code as db:1bdce758, confirmed on the European ROM)
+sig:1bd808df  # Infinite Skill Points (the same code as file:code/unlimited-skill-points.txt, confirmed on the European ROM)
+sig:0cf78bb8  # 1 Skill Point Added Equal To All Skills Max (the same code as db:a14fa648, confirmed on the European ROM)
+sig:9e514e2d  # Hero Skill Point x500 (P1) (the same code as db:af9cf6d2, confirmed on the European ROM)
+sig:635eeed1  # P2 Skill Point x500 (the same code as db:050c050b, confirmed on the European ROM)
+sig:d6c2a6e2  # P3 Skill Point x500 (the same code as db:74e3b5a5, confirmed on the European ROM)
+sig:fe3b7d0f  # P4 Skill Point x500 (the same code as db:5b731c4f, confirmed on the European ROM)
+sig:2dd2dc28  # All Party Members Skill Points x500 (the same code as db:0b4b70c9, confirmed on the European ROM)
+sig:9fc28bce  # Warrior (the same code as db:fcba9e62, confirmed on the European ROM)
+sig:9d843597  # Priest (the same code as db:9033a5c9, confirmed on the European ROM)
+sig:9c465fa0  # Mage (the same code as db:40db6b7e, confirmed on the European ROM)
+sig:99094925  # Martial Artist (the same code as db:1a960256, confirmed on the European ROM)
+sig:98cb2312  # Thief (the same code as db:75789145, confirmed on the European ROM)
+sig:9a8d9d4b  # Minstrel (the same code as db:b025bc33, confirmed on the European ROM)
+sig:9b4ff77c  # Gladiator (the same code as db:a860318f, confirmed on the European ROM)
+sig:9013b041  # Armamentalist (the same code as db:bb546a47, confirmed on the European ROM)
+sig:91d1da76  # Paladin (the same code as db:0779aa05, confirmed on the European ROM)
+sig:e33fcbf5  # Sage (the same code as db:66fb6532, confirmed on the European ROM)
+sig:e2fda1c2  # Luminary (the same code as db:983fa98e, confirmed on the European ROM)
+sig:e0bb1f9b  # Ranger (the same code as db:e9e3acc3, confirmed on the European ROM)
+sig:9e00e1f9  # Guardian (the same code as db:358f8aa8, confirmed on the European ROM)
+sig:6ab465ec  # Guardian (the same code as db:3c3e6c6b, confirmed on the European ROM)
+sig:6b760fdb  # Warrior (the same code as db:e8b48f18, confirmed on the European ROM)
+sig:6930b182  # Priest (the same code as db:8cda69a3, confirmed on the European ROM)
+sig:68f2dbb5  # Mage (the same code as db:53263b42, confirmed on the European ROM)
+sig:6dbdcd30  # Martial Artist (the same code as db:0c69a8e0, confirmed on the European ROM)
+sig:6c7fa707  # Thief (the same code as db:e3716062, confirmed on the European ROM)
+sig:6e39195e  # Minstrel (the same code as db:b9945af0, confirmed on the European ROM)
+sig:6ffb7369  # Gladiator (the same code as db:13716393, confirmed on the European ROM)
+sig:64a73454  # Armamentalist (the same code as db:3b9560ee, confirmed on the European ROM)
+sig:65655e63  # Paladin (the same code as db:0ec84cc6, confirmed on the European ROM)
+sig:8e169b9a  # Sage (the same code as db:7506350e, confirmed on the European ROM)
+sig:8fd4f1ad  # Luminary (the same code as db:918e4f4d, confirmed on the European ROM)
+sig:8d924ff4  # Ranger (the same code as db:f50a60a9, confirmed on the European ROM)
+sig:e8f3e1ac  # Guardian (the same code as db:4eba0bb8, confirmed on the European ROM)
+sig:e9318b9b  # Warrior (the same code as db:7bfd7125, confirmed on the European ROM)
+sig:eb7735c2  # Priest (the same code as db:dc9261d5, confirmed on the European ROM)
+sig:eab55ff5  # Mage (the same code as db:1b961a43, confirmed on the European ROM)
+sig:effa4970  # Martial Artist (the same code as db:ae60c6e7, confirmed on the European ROM)
+sig:ee382347  # Thief (the same code as db:be4182e9, confirmed on the European ROM)
+sig:ec7e9d1e  # Minstrel (the same code as db:cb103d23, confirmed on the European ROM)
+sig:edbcf729  # Gladiator (the same code as db:26a606a6, confirmed on the European ROM)
+sig:e6e0b014  # Armamentalist (the same code as db:45c3bd36, confirmed on the European ROM)
+sig:e722da23  # Paladin (the same code as db:7c4c2b15, confirmed on the European ROM)
+sig:f8489d8e  # Sage (the same code as db:3db6140f, confirmed on the European ROM)
+sig:f98af7b9  # Luminary (the same code as db:e30a289e, confirmed on the European ROM)
+sig:fbcc49e0  # Ranger (the same code as db:a54268df, confirmed on the European ROM)
+sig:45a3ef02  # Guardian (the same code as db:e67c18c7, confirmed on the European ROM)
+sig:44618535  # Warrior (the same code as db:1bc8a513, confirmed on the European ROM)
+sig:46273b6c  # Priest (the same code as db:98317cd1, confirmed on the European ROM)
+sig:47e5515b  # Mage (the same code as db:15ddd902, confirmed on the European ROM)
+sig:42aa47de  # Martial Artist (the same code as db:5896e277, confirmed on the European ROM)
+sig:43682de9  # Thief (the same code as db:d8880b1e, confirmed on the European ROM)
+sig:412e93b0  # Minstrel (the same code as db:63d62e5c, confirmed on the European ROM)
+sig:40ecf987  # Gladiator (the same code as db:81a81f2a, confirmed on the European ROM)
+sig:4bb0beba  # Armamentalist (the same code as db:cb388878, confirmed on the European ROM)
+sig:4a72d48d  # Paladin (the same code as db:d48a386a, confirmed on the European ROM)
+sig:c98b436f  # Sage (the same code as db:33fdd74e, confirmed on the European ROM)
+sig:c8492958  # Luminary (the same code as db:4bcc3be1, confirmed on the European ROM)
+sig:ca0f9701  # Ranger (the same code as db:e1e175db, confirmed on the European ROM)
+sig:3cd5e94d  # Hero (the same code as db:e03aa5a5, confirmed on the European ROM)
+sig:5e3176fa  # Player 2 (the same code as db:48c7e28b, confirmed on the European ROM)
+sig:14c8fe1e  # Player 3 (the same code as db:e34576d7, confirmed on the European ROM)
+sig:a2d0a519  # Player 4 (the same code as db:9822b060, confirmed on the European ROM)
+sig:f87cc360  # x0.5 (the same code as db:598b370f, confirmed on the European ROM)
+sig:fd33d5e5  # x1 (the same code as db:7216dff5, confirmed on the European ROM)
+sig:fcf1bfd2  # x1.5 (the same code as db:d2e26d65, confirmed on the European ROM)
+sig:feb7018b  # x2 (the same code as db:71f3a7a2, confirmed on the European ROM)
+sig:30ea4d2e  # Enemy HP 1: Enemy 1 (the same code as db:168e9df3, confirmed on the European ROM)
+sig:eee5fada  # Enemy HP 1: Enemy 2 (the same code as db:7813c526, confirmed on the European ROM)
+sig:17d9e34b  # Enemy HP 1: Enemy 3 (the same code as db:e09d4e01, confirmed on the European ROM)
+sig:455a3cb1  # Enemy HP 1: Enemy 4 (the same code as db:1a22d10e, confirmed on the European ROM)
+sig:8b406226  # Enemy HP 1: Enemy 5 (the same code as db:22e1dbca, confirmed on the European ROM)
+sig:25a1a30a  # Enemy HP 1: Enemy 6 (the same code as db:90d14880, confirmed on the European ROM)
+sig:5b520fdb  # Enemy MP 0: Enemy 1 (the same code as db:bc232ede, confirmed on the European ROM)
+sig:8bde600f  # Enemy MP 0: Enemy 2 (the same code as db:e91b40f6, confirmed on the European ROM)
+sig:725b3ab8  # Enemy MP 0: Enemy 3 (the same code as db:2687275c, confirmed on the European ROM)
+sig:4c37f21f  # Enemy MP 0: Enemy 4 (the same code as db:891195ef, confirmed on the European ROM)
+sig:ee7bf8f3  # Enemy MP 0: Enemy 5 (the same code as db:884c68e7, confirmed on the European ROM)
+sig:cbc905fc  # Enemy MP 0: Enemy 6 (the same code as db:01d9cd50, confirmed on the European ROM)
+sig:785a91c0  # Big Head (the same code as db:5dc783c9, confirmed on the European ROM)
+sig:c291c41f  # Massive Head (the same code as db:976a8fb9, confirmed on the European ROM)
+sig:0b71c68e  # Increase/Decrease Head (Hold Start and L or R) (the same code as db:e176041d, confirmed on the European ROM)
+sig:b86fb3a9  # Big (the same code as db:065d8242, confirmed on the European ROM)
+sig:c710f7ce  # Massive (the same code as db:6477a3a3, confirmed on the European ROM)
+sig:c221a2b9  # Increase/Decrease Size (Hold A and L or R) (the same code as db:6fec10fd, confirmed on the European ROM)
+sig:05609162  # Hero is a Giant Pair of Trousers (the same code as db:cc6e2e02, confirmed on the European ROM)
+sig:a3734ed3  # Always strike first (the same code as file:cheats/first-strike.txt, confirmed on the European ROM)
+sig:44c2b753  # Lower-level characters get more experience (the same code as file:cheats/lower-level-more-exp.txt, confirmed on the European ROM)
+sig:38e20cc5  # Monsters can't flee (the same code as file:cheats/monsters-cant-flee.txt, confirmed on the European ROM)
+sig:bc77ef49  # Every alchemy recipe in the Alchemenu (not yet made) (the same code as file:cheats/once-alchemy-recipes.txt, confirmed on the European ROM)
+sig:ae404e66  # Make it day (the same code as file:cheats/once-daytime.txt, confirmed on the European ROM)
+sig:affad2b4  # Quester's Rest at its biggest (the same code as file:cheats/once-inn-max.txt, confirmed on the European ROM)
+sig:3c903c57  # Bag: 99 of every consumable item (the same code as file:cheats/once-items-consumables.txt, confirmed on the European ROM)
+sig:99a5bbb9  # Make it night (the same code as file:cheats/once-nighttime.txt, confirmed on the European ROM)
+sig:012d10ef  # Whole party: 500 skill points to spend (the same code as file:cheats/once-party-skill-points.txt, confirmed on the European ROM)
+sig:150f1e15  # Whole party's HP never goes down (the same code as file:cheats/party-hp-no-decrease.txt, confirmed on the European ROM)
+sig:8aa90797  # Whole party's MP never goes down (the same code as file:cheats/party-mp-no-decrease.txt, confirmed on the European ROM)
+sig:df53f545  # Vanish: walk through monsters until you vanish again (the same code as file:cheats/vanish.txt, confirmed on the European ROM)
+sig:b9c2cd91  # HP never goes down in battle (the same code as file:code/battle-hp-no-decrease.txt, confirmed on the European ROM)
+sig:f5b48abe  # MP never goes down in battle (the same code as file:code/battle-mp-no-decrease.txt, confirmed on the European ROM)
+sig:a5aec8e8  # Turn the camera all the way round (field and towns) (the same code as file:code/free-camera-rotation.txt, confirmed on the European ROM)
+sig:a24adcd1  # Monsters don't chase you (the same code as file:code/monsters-dont-chase.txt, confirmed on the European ROM)
+sig:a2b658d3  # Normal attacks hit every enemy (the same code as file:code/normal-attack-hits-all.txt, confirmed on the European ROM)
+sig:c080c552  # Quick Save Never Return To Title (the same code as file:code/quick-save-stays-in-game.txt, confirmed on the European ROM)
+sig:e5a4239e  # Treasure map bosses always drop their chest (the same code as file:code/treasure-map-boss-chest.txt, confirmed on the European ROM)
+sig:f2eeb6d1  # Unlock All Jobs v1 (the same code as file:code/unlock-all-jobs.txt, confirmed on the European ROM)
+
+# USA ROM (2026-11-14, NOTES (40)): fired in the USA game (field: the save of 11-13 17:09:34, cheats from frame 3700;
+# a battle with 3 metal slimes for One Hit Kill), each byte checked in RAM; the skill point codes one per run (same address).
+db:0560b120  # Max/Infinite Skill Points - Player 4 (USA)
+db:07961397  # Spellcraft (USA)
+db:0a65788d  # Acquisitiveness (USA)
+db:0abc7502  # Fisticuffs Skill (USA)
+db:12708632  # Sword Skill (USA)
+db:17ea2e15  # Shield Skill (USA)
+db:1abdd245  # Claw Skill (USA)
+db:1ff52cc7  # Bow Skill (USA)
+db:2b3a82eb  # One Hit Kill (USA)
+db:2cfa4e9c  # Axe Skill (USA)
+db:2d6ae5d5  # Consumable Items (USA)
+db:34bf90f4  # Faith (USA)
+db:35110e74  # Spear Skill (USA)
+db:35499851  # All 444 Accolades Earned (USA)
+db:3bebbfd7  # Hammer Skill (USA)
+db:3cf908cd  # Whip Skill (USA)
+db:418b8a6f  # Wand Skill (USA)
+db:4d39a738  # Courage (USA)
+db:57e2d886  # Unlock All Wi-Fi Quests (USA)
+db:5ba63489  # Boomerang Skill (USA)
+db:617f642b  # Poison (USA)
+db:6748a5c0  # Max/Infinite Skill Points - Player 2 (USA)
+db:6d594c89  # Invisible Party Members (USA)
+db:731c9794  # Max/Infinite Skill Points - Player 1 v1 (USA)
+db:75a36c04  # Guts (USA)
+db:7a17d7de  # Max/Infinite Skill Points - Player 1 v2 (USA)
+db:7c594bea  # Enlightenment (USA)
+db:7ecea972  # Max/Infinite Skill Points - All Players v1 (USA)
+db:8b73041a  # Ruggedness (USA)
+db:96d63731  # Litheness (USA)
+db:a9d21b4b  # Je Ne Sais Quoi (USA)
+db:aa6e951f  # Max/Infinite Skill Points - Player 3 (USA)
+db:b8c690b8  # Fan Skill (USA)
+db:bf8017d8  # Confused (USA)
+db:c55d2411  # Knife Skill (USA)
+db:c72e1345  # Ranger (USA)
+db:c7e9eade  # Focus (USA)
+db:c91f56b6  # Unlock All Menus (USA)
+db:d1ee3cd9  # Virtue (USA)
+db:d64cdfc2  # Fource (USA)
+db:ddf92b07  # Staff Skill (USA)
+# USA: members of a choice whose confirmed member shares their address
+db:04564dce  # Minstrel (USA)
+db:23ec02ca  # Thief (USA)
+db:2c4c5873  # Luminary (USA)
+db:3844797b  # Gladiator (USA)
+db:48aa53b9  # Mage (USA)
+db:6e8a5df5  # Sage (USA)
+db:805016c2  # Armamentalist (USA)
+db:81fc7b55  # Guardian (USA)
+db:abd3c06c  # Warrior (USA)
+db:b30a5bf8  # Paladin (USA)
+db:befe1a4f  # Priest (USA)
+db:d4e3c421  # Martial Artist (USA)
+# USA code mods checked against the USA game's own recompiled code: the patch does what the name says and nothing else
+db:081fe44e  # Gold x524,288: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 19
+db:13557374  # Max/Infinite Stealing: the "already stolen from" branch (ov024 021dfaac) is always skipped
+db:162aebc7  # Gold x256: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 8
+db:2574b77a  # Gold x131,072: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 17
+db:2f6d0a57  # EXP x256: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 8
+db:372cff8c  # Gold x2,048: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 11
+db:41576b28  # Gold x1,024: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 10
+db:440905b6  # Wi-Fi Shop Restocks: the store of the item's remaining stock after a purchase (ov004 0215c12c) is gone, so DQVC items never sell out
+db:47a29b70  # Gold x512: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 9
+db:4a25dd39  # 100% Critical Rate: the call that works out the critical chance (ov000 02156d44) becomes 32768, which the game compares with 100.0
+db:565ed8b2  # EXP x262,144: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 18
+db:690f4ad6  # EXP x4,096: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 12
+db:7b524f98  # Gold x8,192: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 13
+db:7ee57ae0  # EXP x512: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 9
+db:87b5d974  # EXP x8,192: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 13
+db:92294704  # EXP x16,384: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 14
+db:94783653  # EXP x131,072: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 17
+db:95e8dc3a  # Gold x4,096: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 12
+db:96576f87  # EXP x65,536: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 16
+db:9ab76b9e  # Gold x16,384: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 14
+db:9ec9431d  # Gold x65,536: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 16
+db:b9136567  # EXP x524,288: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 19
+db:bdb0fdc4  # EXP x1,024: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 10
+db:c35d241f  # EXP x32,768: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 15
+db:cbc30885  # Gold x32,768: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 15
+db:cbcb6960  # EXP x2,048: the same add-with-shift as the confirmed x2..x128 (ov000 0215525c), shift 11
+db:e752599b  # Gold x262,144: the same add-with-shift as the confirmed x2..x128 (ov000 02155270), shift 18

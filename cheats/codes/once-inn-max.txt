@@ -1,0 +1,7 @@
+# name: Quester's Rest at its biggest
+# replaces: Inn Max Level/Upgrades|Inn Max Level & Upgrades
+# mode: once
+# about: The inn's top level and every upgrade.
+# category: Unlocks
+120FD764 000003E8
+220FD76C 00000006

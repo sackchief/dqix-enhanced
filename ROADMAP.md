@@ -168,6 +168,10 @@ the same room.
 
 ## Done
 
+- [x] **v36.5**: all cheats and codes and battle cheats (mogelpeter's, checked
+      against the player's ROM, also while playing together); research mode
+      (sessions sent to help the decompilation, opt-in; counted on the stats
+      page); community fixes (#55, #73, #74, #76, #77, #78, #79, #80).
 - [x] **v36.4**: save slots (up to ten adventures, each its own file: play,
       new adventure, copy, import into a slot, name, empty to save-backups);
       touch on Equip; the chat's send arrow; the player count over the last

@@ -606,15 +606,36 @@ int relay_join_start(const char* code, int* port, char* why, size_t wn) {
  * day and number the relay gave last time (nothing else; no names, no saves).
  * The relay keeps only each day's totals: a new day, a new number (it makes
  * it), and the day before's numbers are deleted. */
-int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in) {
+/* Research mode (research.c): one session's zip to the relay's /research, in pieces of 256 KB (the relay
+ * puts them together: it knows the size). 1 = the relay kept it. Blocks: from a thread, or at exit. */
+int relay_research_send(const uint8_t* data, size_t n, char* why, size_t wn) {
+    const char* base = relay_url();
+    if (!base || !base[0]) { snprintf(why, wn, "no relay"); return 0; }
+    size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
+    char url[800]; snprintf(url, sizeof url, "%.*s/research?app=dqix-enhanced&ver=%s&size=%lu", (int)bl, base, DQIX_VERSION, (unsigned long)n);
+    Ws* w = ws_open(url, why, wn);
+    if (!w) return 0;
+    int ok = 1;
+    for (size_t off = 0; off < n && ok; off += 262144) ok = ws_send(w, data + off, n - off < 262144 ? n - off : 262144);
+    uint8_t* m; size_t len; int kept = 0;
+    if (ok && ws_recv(w, &m, &len)) {                           /* "kept <id>", or why not */
+        kept = len >= 4 && !memcmp(m, "kept", 4);
+        if (!kept) snprintf(why, wn, "%.*s", (int)(len < 150 ? len : 150), (const char*)m);
+        free(m);
+    } else if (!kept) snprintf(why, wn, "the connection ended");
+    ws_close(w); ws_destroy(w);
+    return kept;
+}
+
+int relay_count(const char* sys, const char* region, int research, char* day, size_t dn, char* id, size_t in) {
     const char* base = relay_url();
     if (!base || !base[0]) return 0;
     size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
     char safe_day[16] = "", safe_id[40] = "";
     for (size_t i = 0, j = 0; day[i] && j < sizeof safe_day - 1; i++) if ((day[i] >= '0' && day[i] <= '9') || day[i] == '-') safe_day[j++] = day[i];
     for (size_t i = 0, j = 0; id[i] && j < sizeof safe_id - 1; i++) if ((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f')) safe_id[j++] = id[i];
-    char url[800]; snprintf(url, sizeof url, "%.*s/count?app=dqix-enhanced&ver=%s&sys=%s&region=%s&day=%s&id=%s",
-                            (int)bl, base, DQIX_VERSION, sys, region, safe_day, safe_id);
+    char url[800]; snprintf(url, sizeof url, "%.*s/count?app=dqix-enhanced&ver=%s&sys=%s&region=%s&research=%d&day=%s&id=%s",
+                            (int)bl, base, DQIX_VERSION, sys, region, research ? 1 : 0, safe_day, safe_id);
     char why[200];
     Ws* w = ws_open(url, why, sizeof why);
     if (!w) return 0;

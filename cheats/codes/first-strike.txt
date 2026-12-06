@@ -1,0 +1,8 @@
+# name: Always strike first
+# mode: always
+# category: Battle
+# replaces: Always First Strike
+# about: Your party always gets the first move when a battle starts.
+# The address is not memory: mods/system/src/runtime/mod_cheats.c takes it as the switch "Always strike first";
+# mods/system/src/runtime/firststrike.c answers "the party strikes first" where the field asks who moves first.
+02F5A5AC 00000001

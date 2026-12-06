@@ -560,8 +560,24 @@ static void inc_rx_addr(uint16_t* a, int inc) {
     }
 }
 
+/* Room in the RX ring for a frame of `len` bytes: its 12-byte header, the
+ * frame, and the padding to 4 bytes must all fit before the read cursor, and
+ * the write cursor must stay behind it (equal cursors mean "empty" to the
+ * firmware; GBATEK: the hardware writes "without exceeding READCSR").
+ * Checking only while the frame is written (as melonDS does) misses a frame
+ * that ends exactly at the read cursor: the next frame then overwrites what
+ * the firmware has not read yet, and its RX parser runs off into garbage. */
+static int rx_fits(uint16_t len) {
+    uint32_t begin = IOPORT(W_RXBufBegin) & 0x1FFE, end = IOPORT(W_RXBufEnd) & 0x1FFE;
+    uint32_t wr = (uint32_t)IOPORT(W_RXBufWriteCursor) << 1, rd = (uint32_t)IOPORT(W_RXBufReadCursor) << 1;
+    if (end <= begin || rd < begin || rd >= end || wr < begin || wr >= end) return 1;   /* not a ring we can reason about */
+    uint32_t free = rd > wr ? rd - wr : end - begin - (wr - rd);
+    return 12u + ((len + 3u) & ~3u) < free;
+}
+
 static void start_rx(void) {
     uint16_t len = (uint16_t)(g_rxbuf[8] | g_rxbuf[9] << 8), rate = (uint16_t)(g_rxbuf[6] | g_rxbuf[7] << 8);
+    if (!rx_fits(len)) { WLOG("wifi: rx ring full: dropped a frame of %d bytes\n", len); return; }
     g_rx_time = len;
     if (rate == 0x14) { g_rx_time *= 4; g_rx_halfword_mask = 0x7 & TIME_CHECK_MASK; }
     else { g_rx_time *= 8; g_rx_halfword_mask = 0xF & TIME_CHECK_MASK; }
@@ -613,7 +629,21 @@ static void finish_rx(void) {
         if ((fc & (1 << 11)) && !(filt & 1)) return;
         /* MP frames: the hardware looks at these addresses */
         if (mac_eq(&g_rxbuf[12 + 16], MP_REPLY_MAC)) flags |= (fc & 0xF0) == 0x50 ? 0x000F : 0x000E;
-        else if (mac_eq(&g_rxbuf[12 + 4], MP_CMD_MAC)) { if (seqno == g_mp_last_seqno) cmd_dupe = 1; g_mp_last_seqno = seqno; flags |= 0x000C; }
+        else if (mac_eq(&g_rxbuf[12 + 4], MP_CMD_MAC)) {
+            if (seqno == g_mp_last_seqno) cmd_dupe = 1;
+            g_mp_last_seqno = seqno;
+            flags |= 0x000C;
+            uint16_t mask = (uint16_t)(g_rxbuf[0xC + 26] | g_rxbuf[0xC + 27] << 8);
+            /* A CMD that doesn't poll this client (the host retrying the
+             * clients that didn't answer) isn't stored. The firmware still
+             * sees it go by (it reads the frame as it comes in), but only
+             * drains its RX ring after exchanges it took part in: stored,
+             * these filled the ring of every guest still there whenever the
+             * host retried one that had gone home. Real DSes would then lose
+             * their link on any lost reply, so the hardware most likely
+             * doesn't store them (GBATEK doesn't say). */
+            if (IOPORT(W_AIDLow) && (flags & 0x8000) && !(mask & (1 << IOPORT(W_AIDLow)))) return;
+        }
         else if (mac_eq(&g_rxbuf[12 + 4], MP_ACK_MAC)) flags |= 0x000D;
         else flags |= 0x0008;
         switch ((fc >> 4) & 0xF) {

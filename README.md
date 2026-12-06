@@ -125,10 +125,17 @@ together; every part can still be changed on its own)
 - **Transmog** (Mods menu): a character looks as if they wore other
   equipment, chosen in `mods/transmog/transmog.ini`, while what they really wear and every
   number stay the same (see [docs/MODS.md](docs/MODS.md)).
-- **Cheats** (Cheats menu, the USA version): infinite HP and MP in battles,
-  every stat at 999, first strikes, critical hits, full combos, tension,
-  coup de grâce, lasting buffs, monsters that can't flee, metal battles,
-  max gold and mini medals, 99 of every item (by Duwang2).
+- **Cheats** (Cheats menu): *All cheats and codes* has hundreds of cheats
+  and Action Replay codes, each checked against your own ROM when the game
+  is built: party, battle, items, alchemy, speed and the camera, battling any
+  monster or boss you choose, and challenges that make the game harder. They
+  switch while you play, work with the USA and European versions, and also
+  while playing together. *Battle cheats* heals, buffs, revives or defeats
+  any fighter in a battle (by mogelpeter). Below them, quick cheats for the
+  USA version: infinite HP and MP, every stat at 999, first strikes,
+  critical hits, tension, metal battles, max gold, 99 of every item (by
+  Duwang2). How the cheats work, and how to add your own:
+  [docs/CHEATS.md](docs/CHEATS.md).
 - **Save slots** (Game > Save file): up to ten adventures side by side, each
   its own save file. Pick one and the game starts again with it; start a new
   adventure in an empty slot, copy one, or import a save from an emulator
@@ -263,15 +270,42 @@ so we know roughly how many people play. It sends only:
 
 - the version (like v36.2), the system (Windows, Linux, Steam Deck or Mac)
   and the game's region (USA or Europe);
+- whether research mode is on (yes or no);
 - a random number the relay gave it the last time, so each game is counted
   once. The relay replaces a game's number with a new one once it's a day
   old, and deletes a number nobody has used for 24 hours.
 
 No names, no saves, nothing about you or your PC is sent or kept. The badge
 at the top is how many games were played in the last 24 hours; the relay's
-`/stats` page (click the badge) also has each day's totals. To turn it off:
+`/stats` page (click the badge) also has each day's totals, and how many
+players have research mode on. To turn it off:
 *Help > Count me in the daily player count* (or `player_count = 0` in
 `settings.ini`).
+
+## Research mode
+
+DQIX Enhanced already plays the whole game, but most of Dragon Quest IX's
+code is still a mystery: we run it without fully understanding it. A
+**decompilation** turns it into readable instructions we can study and
+rewrite, which opens up everything: the core gameplay, new places and quests
+inside the game world, multiplayer the DS never allowed, and fixes deep inside
+the game.
+
+You can help just by playing. The game asks once (a new player the second
+time they start it) whether to turn on **research mode**. With it on, each
+time you close the game it sends a recording of that session to the
+project's relay, so we can replay it exactly and see how the game's code
+behaves. "Research mode" shows in the window's title while it's on.
+
+**What's sent:** your button presses, and the save you started from and
+ended with, with every character's name and every tag-mode guest's name
+replaced. Also the settings a replay needs (like the language and the mode,
+never your name) and a list of the game's functions that ran. Nothing else
+from your PC: no screenshots, no files, nothing about you. It's anonymous,
+so sessions can't be traced back to you, or deleted later one by one.
+Short sessions, sessions with cheats on and sessions with friends aren't
+sent. Turn it on or off any time: *Help > Research mode*
+(*Help > About research mode* explains it again).
 
 ## Updating
 

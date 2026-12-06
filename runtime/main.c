@@ -84,6 +84,7 @@ int dqix_main(int argc, char** argv) {
     load_rom(argv[1]);
     if (argc > 3) g_frame_limit = strtoull(argv[3], NULL, 0);
     if (argc > 4) g_log_level = atoi(argv[4]);
+    { void research_init(void); research_init(); }   /* DQIX_COVER: the functions that ran, at exit */
     slots_init(argc > 5 ? argv[5] : "dqix.sav");   /* (Game > Save file > Save slots: which file is in use) */
     backup_init(slots_boot_path());
     atexit(report);

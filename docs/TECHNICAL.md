@@ -329,6 +329,7 @@ runtime/gpu3d.c        3D geometry engine + software rasterizer
 runtime/sound.c        sound channels and mixer
 runtime/wifi.c         the wireless chip and the access point DQIX-PC (after melonDS)
 runtime/net.c          the access point's network (libslirp)
+runtime/net_leave.c    playing together: a guest the host let go keeps its slot free until its link drops (wrap.txt)
 runtime/wfc.c          the built-in Nintendo Wi-Fi Connection server (DNS, TCP, login, downloads)
 wfc/                   its files, per game code (not in git; see wfc/README.txt)
 tools/dqvc_build.py    builds wfc/YDQE/dqvc.txt (DQVC's weekly stock) from saved pages
