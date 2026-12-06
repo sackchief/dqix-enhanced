@@ -3147,10 +3147,11 @@ static void quit_ask(void) {
 /* ---------------------------------------------------------------- research mode (research.c)
  * Asked once: a new player the second time the game starts, a player from before the first time
  * after the update. Then every play session is sent when the game closes (no question: they said
- * yes knowing), and "Research mode" is in the window's title. Help > Research mode turns it off. */
+ * yes knowing), and "Research mode" is in the window's title. Help > Research mode is a tick that turns it on
+ * and off; Help > About research mode shows this text again. */
 static const char RESEARCH_TEXT[] =
     "DQIX Enhanced already plays the whole game beautifully: every quest, every battle, multiplayer with friends.\n\n"
-    "But under the hood, most of Dragon Quest IX is still a sealed box. We run its code without fully understanding it. "
+    "But under the hood, most of Dragon Quest IX is still a mystery. We run its code without fully understanding it. "
     "That's what a decompilation changes: it turns the game's code into readable instructions we can study and rewrite.\n\n"
     "With a decompilation, nothing about DQIX is off-limits:\n"
     "- Rework the core gameplay: battles, vocations, skills, alchemy, the economy\n"
@@ -3163,7 +3164,7 @@ static const char RESEARCH_TEXT[] =
     "map more of the game, especially rare events, the post-game and anything off the beaten path.\n\n"
     "What's sent: your button presses, and the save you started from (with your characters' names removed). Nothing else "
     "from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
-    "You can turn research mode off at any time in Help > Research mode.";
+    "You can turn research mode on or off at any time in Help > Research mode.";
 
 static int research_can_run(void) {                  /* a normal play: not a replay, a test or another player's console */
     if (getenv("DQIX_RESEARCH_TEST")) return !session_requested();   /* tests: headless, scripted input */
@@ -3177,7 +3178,22 @@ static void research_ask(void) {
     research_set_on(g_research && research_can_run());
     settings_save();
     if (g_research) notice("Research mode is on: thank you! Each session is sent when you close the game");
+    menu_sync();                                                /* the tick in Help */
     g_next_frame = SDL_GetPerformanceCounter();                 /* the game waited: don't race to catch up */
+}
+static void research_toggle(void) {                             /* Help > Research mode: just the tick */
+    g_research = !g_research;
+    g_research_asked = 1;                                       /* (chosen: the popup won't ask) */
+    research_set_on(g_research && research_can_run());
+    settings_save();
+    if (g_research) notice("Research mode is on: thank you! Each session is sent when you close the game");
+    else notice("Research mode is off: nothing more is sent");
+}
+static void research_about(void) {                              /* Help > About research mode */
+    if (g_research) { info_box(SDL_MESSAGEBOX_INFORMATION, "About research mode (it's on: thank you!)", RESEARCH_TEXT, g_win); return; }
+    static const char* b[2] = { "Count me in", "Close" };
+    if (choose("About research mode", RESEARCH_TEXT, b, 2, -1, 1) == 0) { g_research = 0; research_toggle(); }
+    g_next_frame = SDL_GetPerformanceCounter();
 }
 static void research_frame(void) {
     if (g_research_asked > 0 || !research_can_run() || g_frame < 900 || !g_win || getenv("DQIX_MENU_TEST")) return;
@@ -4155,10 +4171,8 @@ static void do_action(int id) {
         if (!ingame_menu_is_open()) ingame_menu_open();
         break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
-    case MI_RESEARCH:
-        if (g_research) { g_research = 0; research_set_on(0); settings_save(); notice("Research mode is off: nothing more is sent"); }
-        else research_ask();
-        break;
+    case MI_RESEARCH: research_toggle(); break;
+    case MI_RESEARCH_ABOUT: research_about(); break;
     case MI_COUNT_ME:
         g_count_me = !g_count_me;
         if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */

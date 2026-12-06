@@ -283,7 +283,7 @@ at the top is how many games were played in the last 24 hours; the relay's
 ## Research mode
 
 DQIX Enhanced already plays the whole game, but most of Dragon Quest IX's
-code is still a sealed box: we run it without fully understanding it. A
+code is still a mystery: we run it without fully understanding it. A
 **decompilation** turns it into readable instructions we can study and
 rewrite, which opens up everything: the core gameplay, new places and quests
 inside the game world, multiplayer the DS never allowed, and fixes deep inside
@@ -302,7 +302,8 @@ never your name) and a list of the game's functions that ran. Nothing else
 from your PC: no screenshots, no files, nothing about you. It's anonymous,
 so sessions can't be traced back to you, or deleted later one by one.
 Short sessions, sessions with cheats on and sessions with friends aren't
-sent. Turn it on or off any time: *Help > Research mode*.
+sent. Turn it on or off any time: *Help > Research mode*
+(*Help > About research mode* explains it again).
 
 ## Updating
 
