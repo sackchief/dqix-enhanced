@@ -3,5 +3,5 @@
  * from. Two channels (docs/STATE.md): stable ("v26") and nightly
  * ("v27-nightly1": the work in progress towards the next stable). */
 #pragma once
-#define DQIX_VERSION "v36.5-nightly4"
+#define DQIX_VERSION "v36.5-nightly5"
 #define DQIX_VERSION_DATE "2026-12-01"

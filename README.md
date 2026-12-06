@@ -270,13 +270,15 @@ so we know roughly how many people play. It sends only:
 
 - the version (like v36.2), the system (Windows, Linux, Steam Deck or Mac)
   and the game's region (USA or Europe);
+- whether research mode is on (yes or no);
 - a random number the relay gave it the last time, so each game is counted
   once. The relay replaces a game's number with a new one once it's a day
   old, and deletes a number nobody has used for 24 hours.
 
 No names, no saves, nothing about you or your PC is sent or kept. The badge
 at the top is how many games were played in the last 24 hours; the relay's
-`/stats` page (click the badge) also has each day's totals. To turn it off:
+`/stats` page (click the badge) also has each day's totals, and how many
+players have research mode on. To turn it off:
 *Help > Count me in the daily player count* (or `player_count = 0` in
 `settings.ini`).
 

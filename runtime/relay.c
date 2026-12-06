@@ -627,15 +627,15 @@ int relay_research_send(const uint8_t* data, size_t n, char* why, size_t wn) {
     return kept;
 }
 
-int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in) {
+int relay_count(const char* sys, const char* region, int research, char* day, size_t dn, char* id, size_t in) {
     const char* base = relay_url();
     if (!base || !base[0]) return 0;
     size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
     char safe_day[16] = "", safe_id[40] = "";
     for (size_t i = 0, j = 0; day[i] && j < sizeof safe_day - 1; i++) if ((day[i] >= '0' && day[i] <= '9') || day[i] == '-') safe_day[j++] = day[i];
     for (size_t i = 0, j = 0; id[i] && j < sizeof safe_id - 1; i++) if ((id[i] >= '0' && id[i] <= '9') || (id[i] >= 'a' && id[i] <= 'f')) safe_id[j++] = id[i];
-    char url[800]; snprintf(url, sizeof url, "%.*s/count?app=dqix-enhanced&ver=%s&sys=%s&region=%s&day=%s&id=%s",
-                            (int)bl, base, DQIX_VERSION, sys, region, safe_day, safe_id);
+    char url[800]; snprintf(url, sizeof url, "%.*s/count?app=dqix-enhanced&ver=%s&sys=%s&region=%s&research=%d&day=%s&id=%s",
+                            (int)bl, base, DQIX_VERSION, sys, region, research ? 1 : 0, safe_day, safe_id);
     char why[200];
     Ws* w = ws_open(url, why, sizeof why);
     if (!w) return 0;

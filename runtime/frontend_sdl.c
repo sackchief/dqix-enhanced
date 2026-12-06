@@ -662,6 +662,9 @@ static const char* count_system(void) {
     return !strncmp(v, "Valve", 5) ? "steamdeck" : "linux";
 #endif
 }
+/* Research mode (research.c, Help > Research mode): on, asked already (-1: settings.ini doesn't say:
+ * a player from before), how many times the game was started (a new player is asked the second time) */
+static int g_research, g_research_asked = -1, g_play_sessions, g_settings_existed;
 #ifdef _WIN32
 static DWORD WINAPI count_thread(LPVOID a) {
 #else
@@ -670,7 +673,7 @@ static void* count_thread(void* a) {
     (void)a;
     char day[16], id[40];
     snprintf(day, sizeof day, "%s", g_count_day); snprintf(id, sizeof id, "%s", g_count_id);
-    if (relay_count(count_system(), g_rom && rom_is_eur() ? "eur" : "usa", day, sizeof day, id, sizeof id)) {
+    if (relay_count(count_system(), g_rom && rom_is_eur() ? "eur" : "usa", g_research, day, sizeof day, id, sizeof id)) {
         snprintf(g_count_day, sizeof g_count_day, "%s", day); snprintf(g_count_id, sizeof g_count_id, "%s", id);
         g_count_done = 1;
     }
@@ -685,9 +688,6 @@ static void player_count_start(void) {
 #endif
 }
 static int g_confirm_quit = 1;                   /* Esc / closing the window asks first */
-/* Research mode (research.c, Help > Research mode): on, asked already (-1: settings.ini doesn't say:
- * a player from before), how many times the game was started (a new player is asked the second time) */
-static int g_research, g_research_asked = -1, g_play_sessions, g_settings_existed;
 static void research_start(void);
 static void research_ask(void);
 static void research_frame(void);

@@ -99,7 +99,7 @@ export default {
 // ---------------------------------------------------------------- the player count
 // Each time a game starts it visits /count (a WebSocket, as the sessions: runtime/relay.c,
 // relay_count) with its version, its system (windows, linux, steamdeck, mac), the
-// game's region (usa, eur), and the number this gave it last time. The count is the
+// game's region (usa, eur), whether research mode is on (v36.5-nightly5 on), and the number this gave it last time. The count is the
 // games seen in the last 24 hours: a number not seen for 24 hours is deleted, and a
 // number is replaced by a new one once it is a day old (so none follows anyone for
 // long). Each day (Eastern time) also keeps totals: games, versions, systems, regions.
@@ -112,7 +112,7 @@ async function count(req, url, env) {
   let answer = "";
   try {
     const r = await env.STATS.get(env.STATS.idFromName("stats")).fetch("https://relay/count", {
-      method: "POST", body: JSON.stringify({ ver: q("ver"), sys: q("sys"), region: q("region"), day: q("day"), id: q("id") }) });
+      method: "POST", body: JSON.stringify({ ver: q("ver"), sys: q("sys"), region: q("region"), day: q("day"), id: q("id"), research: q("research") === "1" }) });
     if (r.ok) answer = await r.text();
   } catch (e) { /* the allowance is used up: not counted today */ }
   const [client, server] = Object.values(new WebSocketPair());
@@ -218,6 +218,16 @@ export class Research {
       this.sql.exec("INSERT INTO sent (who, day, n) VALUES (?, ?, 1) ON CONFLICT (who, day) DO UPDATE SET n = n + 1", who, day);
       return new Response(`kept ${id}`);
     }
+    if (u.pathname === "/summary") {              // for /stats: counts only (nothing that could tell players apart)
+      const day = new Date().toISOString().slice(0, 10), since = Date.now() - DAY_MS;
+      const one = (sql, ...a) => this.sql.exec(sql, ...a).toArray()[0];
+      return Response.json({
+        last24: one("SELECT COUNT(*) AS n FROM sessions WHERE t >= ?", since).n,
+        kept: one("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS s FROM sessions"),
+        pcs: one("SELECT COUNT(*) AS n FROM sent WHERE day = ?", day).n,
+        vers: this.sql.exec("SELECT ver, COUNT(*) AS n FROM sessions GROUP BY ver ORDER BY MAX(t) DESC").toArray(),
+        budget: RESEARCH_BUDGET });
+    }
     if (u.pathname === "/list") {
       const rows = this.sql.exec("SELECT id, t, ver, size FROM sessions ORDER BY id").toArray();
       return new Response(rows.map((r) => `${r.id}\t${new Date(r.t).toISOString()}\t${r.ver}\t${r.size}`).join("\n") + "\n");
@@ -243,7 +253,19 @@ async function stats(env) {
     const rows = d.today.filter((r) => r.kind === kind).sort((a, b) => b.n - a.n);
     return rows.length ? rows.map((r) => `<tr><td>${esc(r.key)}</td><td>${r.n}</td></tr>`).join("") : "<tr><td colspan=2>none yet</td></tr>";
   };
-  const days = d.days.map((r) => `<tr><td>${esc(r.day)}</td><td>${r.n}</td></tr>`).join("") || "<tr><td colspan=2>none yet</td></tr>";
+  const days = d.days.map((r) => `<tr><td>${esc(r.day)}</td><td>${r.n}</td><td>${r.research ?? 0}</td></tr>`).join("") || "<tr><td colspan=3>none yet</td></tr>";
+  let rs = null;                                    // the research sessions (counts only)
+  try { rs = await (await env.RESEARCH.get(env.RESEARCH.idFromName("research")).fetch("https://relay/summary")).json(); } catch (e) {}
+  const mb = (b) => b >= 1073741824 ? (b / 1073741824).toFixed(1) + " GB" : (b / 1048576).toFixed(b < 10485760 ? 1 : 0) + " MB";
+  const research = `<h2>Research mode</h2>
+<p>Players with research mode on, last 24 hours</p><div class=big>${d.research24 ?? 0}</div>
+<table><tr><td>With research mode on today</td><td>${d.researchToday ?? 0}</td></tr>` + (rs ? `
+<tr><td>Sessions received, last 24 hours</td><td>${rs.last24}</td></tr>
+<tr><td>PCs that sent a session today (UTC)</td><td>${rs.pcs}</td></tr>
+<tr><td>Sessions kept</td><td>${rs.kept.n}</td></tr>
+<tr><td>Storage used</td><td>${mb(rs.kept.s)} of ${mb(rs.budget)}</td></tr></table>
+<h2>Sessions kept, by version</h2><table>${rs.vers.map((r) => `<tr><td>${esc(r.ver)}</td><td>${r.n}</td></tr>`).join("") || "<tr><td colspan=2>none yet</td></tr>"}</table>`
+    : `</table><p class=note>The research sessions can't be read right now.</p>`);
   const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>DQIX Enhanced players</title>
 <style>body{font:16px system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;background:#14161c;color:#e8e6e1}
@@ -256,10 +278,12 @@ p.note{color:#9a9da8;font-size:14px}</style>
 <h2>Today, by version</h2><table>${part("ver")}</table>
 <h2>Today, by system</h2><table>${part("sys")}</table>
 <h2>Today, by the game's region</h2><table>${part("region")}</table>
-<h2>Each day</h2><table>${days}</table>
+${research}
+<h2>Each day</h2><table><tr><td></td><td>players</td><td>research mode</td></tr>${days}</table>
 <p class=note>A game is counted when it starts, and stays in the last 24 hours' count for a day
 (Help &gt; Count me in the daily player count turns it off). Only these totals are kept: no names,
-no saves, no addresses.</p>`;
+no saves, no addresses. Research mode is counted from v36.5-nightly5 on; a session is sent when a game
+with research mode on closes after 3 minutes or more of play.</p>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "max-age=60" } });
 }
 
@@ -278,6 +302,10 @@ export class Stats {
     // the numbers seen in the last 24 hours: when last seen, when the number was made, the day it was counted in
     this.sql.exec("CREATE TABLE IF NOT EXISTS recent (id TEXT PRIMARY KEY, t INTEGER, made INTEGER, day TEXT)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS daily (day TEXT, kind TEXT, key TEXT, n INTEGER, PRIMARY KEY (day, kind, key))");
+    // research mode (v36.5-nightly5): on at the last visit, and the day it was last counted as on
+    const cols = this.sql.exec("PRAGMA table_info(recent)").toArray().map((c) => c.name);
+    if (!cols.includes("research")) this.sql.exec("ALTER TABLE recent ADD COLUMN research INTEGER DEFAULT 0");
+    if (!cols.includes("rday")) this.sql.exec("ALTER TABLE recent ADD COLUMN rday TEXT DEFAULT ''");
     // (until v36.4 the count was the day's: its numbers, today's if the day hasn't changed, carry on into the last 24 hours')
     if (this.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'seen'").toArray().length) {
       const cur = this.sql.exec("SELECT v FROM meta WHERE k = 'day'").toArray()[0];
@@ -313,8 +341,11 @@ export class Stats {
       // (everyone counted today played in the last 24 hours: never fewer than today's total)
       const last24 = Math.max(total, this.sql.exec("SELECT COUNT(*) AS n FROM recent").toArray()[0].n);
       const today = this.sql.exec("SELECT kind, key, n FROM daily WHERE day = ? AND kind != 'all'", day).toArray();
-      const days = this.sql.exec("SELECT day, n FROM daily WHERE kind = 'all' ORDER BY day DESC LIMIT 60").toArray();
-      return Response.json({ day, last24, total, today, days });
+      const days = this.sql.exec("SELECT a.day, a.n, COALESCE(r.n, 0) AS research FROM daily a LEFT JOIN daily r ON r.day = a.day AND r.kind = 'research' " +
+                                 "WHERE a.kind = 'all' ORDER BY a.day DESC LIMIT 60").toArray();
+      const research24 = this.sql.exec("SELECT COUNT(*) AS n FROM recent WHERE research = 1").toArray()[0].n;
+      const researchToday = (this.sql.exec("SELECT n FROM daily WHERE day = ? AND kind = 'research'", day).toArray()[0] || { n: 0 }).n;
+      return Response.json({ day, last24, total, today: today.filter((r) => r.kind !== "research"), days, research24, researchToday });
     }
     let b = {};
     try { b = await req.json(); } catch (e) {}
@@ -339,6 +370,12 @@ export class Stats {
     if (counted !== day) {                          // each day's totals: once per game per day, as before
       this.sql.exec("UPDATE recent SET day = ? WHERE id = ?", day, id);
       this.add(day, "all", ""); this.add(day, "ver", ver); this.add(day, "sys", sys); this.add(day, "region", region);
+    }
+    const research = b.research === true ? 1 : 0;   // research mode: on now (last 24 hours), and once per game per day
+    this.sql.exec("UPDATE recent SET research = ? WHERE id = ?", research, id);
+    if (research && (this.sql.exec("SELECT rday FROM recent WHERE id = ?", id).toArray()[0] || {}).rday !== day) {
+      this.sql.exec("UPDATE recent SET rday = ? WHERE id = ?", day, id);
+      this.add(day, "research", "");
     }
     return new Response(`${day} ${id}`);
   }
