@@ -236,6 +236,30 @@ static const uint8_t DLC_QUESTS[] = {     /* quest ids (not the numbers shown in
 #define SPECIAL_GUESTS 11528
 #define N_SPECIAL_GUESTS 23
 
+static int slot_valid(const uint8_t* b);
+/* Research mode (research.c): a copy of the save as it was at launch (malloc'd; NULL if there was none),
+ * and the checksums of a changed image's adventure slots written again. */
+uint8_t* backup_copy_boot(uint32_t* size) {
+    if (!g_backup_existed || !g_backup_at_boot) return NULL;
+    uint8_t* c = malloc(g_backup_size);
+    if (c) { memcpy(c, g_backup_at_boot, g_backup_size); *size = g_backup_size; }
+    return c;
+}
+uint8_t* backup_copy_now(uint32_t* size) {
+    uint8_t* c = malloc(g_backup_size);
+    if (c) { memcpy(c, g_backup, g_backup_size); *size = g_backup_size; }
+    return c;
+}
+void backup_fix_checksums(uint8_t* img, uint32_t size) {
+    for (uint32_t s = 0; s + SLOT_SIZE <= size && s < 2 * SLOT_SIZE; s += SLOT_SIZE) {
+        uint8_t* b = img + s;
+        if (memcmp(b, "DRAGON QUEST IX", 15)) continue;
+        wr32(b + 16, crc32_buf(b + 20, 16));
+        wr32(b + 36, crc32_buf(b + 40, 92));
+        wr32(b + 132, crc32_buf(b + 136, 28644 - 136));
+    }
+}
+
 static int slot_valid(const uint8_t* b) {
     static const int ck[3][3] = { { 16, 20, 36 }, { 36, 40, 132 }, { 132, 136, 28644 } };
     if (memcmp(b, "DRAGON QUEST IX", 15)) return 0;

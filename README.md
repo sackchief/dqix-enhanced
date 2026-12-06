@@ -280,6 +280,30 @@ at the top is how many games were played in the last 24 hours; the relay's
 *Help > Count me in the daily player count* (or `player_count = 0` in
 `settings.ini`).
 
+## Research mode
+
+DQIX Enhanced already plays the whole game, but most of Dragon Quest IX's
+code is still a sealed box: we run it without fully understanding it. A
+**decompilation** turns it into readable instructions we can study and
+rewrite, which opens up everything: the core gameplay, new places and quests
+inside the game world, multiplayer the DS never allowed, and fixes deep inside
+the game.
+
+You can help just by playing. The game asks once (a new player the second
+time they start it) whether to turn on **research mode**. With it on, each
+time you close the game it sends a recording of that session to the
+project's relay, so we can replay it exactly and see how the game's code
+behaves. "Research mode" shows in the window's title while it's on.
+
+**What's sent:** your button presses, and the save you started from and
+ended with, with every character's name and every tag-mode guest's name
+replaced. Also the settings a replay needs (like the language and the mode,
+never your name) and a list of the game's functions that ran. Nothing else
+from your PC: no screenshots, no files, nothing about you. It's anonymous,
+so sessions can't be traced back to you, or deleted later one by one.
+Short sessions, sessions with cheats on and sessions with friends aren't
+sent. Turn it on or off any time: *Help > Research mode*.
+
 ## Updating
 
 The game checks for a new stable version when it starts and asks before

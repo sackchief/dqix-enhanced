@@ -2,7 +2,8 @@
 // port (apartment and mobile internet, locked routers). Both games connect
 // OUT to this (a WebSocket), which every network allows; a short code ties
 // them together, and this passes the bytes between them. Nothing about the
-// sessions is stored (only the daily player count's totals: count, below).
+// sessions is stored (only the daily player count's totals, and the play sessions players
+// chose to send for research: count and research, below).
 //
 //   wss://<this>/room/<CODE>?role=host&app=dqix-enhanced&proto=2&ver=v34.2   the host (one per code)
 //   wss://<this>/room/<CODE>?role=join&app=dqix-enhanced&proto=2&ver=v34.2   a friend (up to 254 per code)
@@ -74,6 +75,8 @@ export default {
     if (url.pathname === "/stats") return stats(env);
     if (url.pathname === "/badge") return badge(env);
     if (url.pathname === "/rooms") return rooms(req, url, env);
+    if (url.pathname === "/research") return research(req, url, env);
+    if (url.pathname.startsWith("/research/")) return researchAdmin(url, env);
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
@@ -117,6 +120,117 @@ async function count(req, url, env) {
   if (answer) server.send(answer);
   server.close(1000, "counted");
   return new Response(null, { status: 101, webSocket: client });
+}
+
+// ---------------------------------------------------------------- research mode
+// With the player's consent (Help > Research mode), the game sends each play session here when it closes:
+// a zip with the button presses and the save it started from (every name in it replaced), the settings
+// that matter for a replay and which of the game's functions ran (runtime/research.c). It's kept so the
+// session can be replayed exactly while the game's code is studied. Nothing about the player or the PC is
+// in it; the address it came from is only used, scrambled with the day, to limit how many one PC sends.
+//
+//   wss://<this>/research?app=dqix-enhanced&ver=v36.5&size=N   the zip, in binary messages; answers "kept <id>"
+//   https://<this>/research/list?key=K           the sessions kept: id, time, version, bytes (one per line)
+//   https://<this>/research/get?id=N&key=K       one session's zip
+//   https://<this>/research/del?id=N&key=K       forget one
+// K is the RESEARCH_KEY secret (deploy-relay.bat makes it, and keeps it in tools/relay/research-key.txt).
+const RESEARCH_MAX = 4 * 1024 * 1024;              // one session at most
+const RESEARCH_BUDGET = 4.5 * 1024 * 1024 * 1024;  // all of them (the free plan stores 5 GB)
+const RESEARCH_PER_DAY = 30;                        // from one PC
+const RESEARCH_VERSIONS = 6;                        // sessions of older versions can't be replayed by then: deleted
+
+async function scrambled(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].slice(0, 8).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function research(req, url, env) {
+  if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
+  if (url.searchParams.get("app") !== APP) return refuseHere(WHO, 4002, "not this app");
+  const size = parseInt(url.searchParams.get("size") || "0", 10);
+  const ver = url.searchParams.get("ver") || "";
+  if (!(size > 0 && size <= RESEARCH_MAX) || !/^v[0-9][0-9a-z.\-]{0,30}$/.test(ver))
+    return refuseHere("not kept: a research session is at most 4 MB", 4004, "bad size");
+  const day = new Date().toISOString().slice(0, 10);
+  const who = await scrambled((req.headers.get("CF-Connecting-IP") || "") + day + (env.RESEARCH_KEY || ""));
+  const [client, server] = Object.values(new WebSocketPair());
+  server.accept();
+  const parts = []; let got = 0, done = false;
+  server.addEventListener("message", async (ev) => {
+    if (done || typeof ev.data === "string") return;
+    const b = new Uint8Array(ev.data);
+    parts.push(b); got += b.length;
+    if (got > size) { done = true; server.send("not kept: more than it said"); server.close(1000, "no"); return; }
+    if (got < size) return;
+    done = true;
+    const all = new Uint8Array(size); let o = 0;
+    for (const p of parts) { all.set(p, o); o += p.length; }
+    let answer = "not kept: the relay can't take it right now";
+    try {
+      const r = await env.RESEARCH.get(env.RESEARCH.idFromName("research")).fetch(
+        `https://relay/put?ver=${encodeURIComponent(ver)}&who=${who}&day=${day}`, { method: "POST", body: all });
+      answer = await r.text();
+    } catch (e) { /* the allowance is used up */ }
+    server.send(answer);
+    server.close(1000, "done");
+  });
+  return new Response(null, { status: 101, webSocket: client });
+}
+
+async function researchAdmin(url, env) {
+  const key = url.searchParams.get("key") || "";
+  if (!env.RESEARCH_KEY || env.RESEARCH_KEY.length < 16 || key !== env.RESEARCH_KEY) return new Response("no\n", { status: 403 });
+  const what = url.pathname.slice("/research/".length);
+  if (!["list", "get", "del"].includes(what)) return new Response("?\n", { status: 404 });
+  return env.RESEARCH.get(env.RESEARCH.idFromName("research")).fetch(`https://relay/${what}?id=${encodeURIComponent(url.searchParams.get("id") || "")}`);
+}
+
+export class Research {
+  constructor(ctx, env) {
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, ver TEXT, size INTEGER)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS parts (id INTEGER, i INTEGER, data BLOB, PRIMARY KEY (id, i))");   // (a row holds 2 MB at most)
+    this.sql.exec("CREATE TABLE IF NOT EXISTS sent (who TEXT, day TEXT, n INTEGER, PRIMARY KEY (who, day))");
+  }
+  forget(id) { this.sql.exec("DELETE FROM parts WHERE id = ?", id); this.sql.exec("DELETE FROM sessions WHERE id = ?", id); }
+  async fetch(req) {
+    const u = new URL(req.url), q = (k) => u.searchParams.get(k) || "";
+    if (u.pathname === "/put") {
+      const day = q("day"), who = q("who"), ver = q("ver");
+      this.sql.exec("DELETE FROM sent WHERE day < ?", day);
+      const n = (this.sql.exec("SELECT n FROM sent WHERE who = ? AND day = ?", who, day).toArray()[0] || { n: 0 }).n;
+      if (n >= RESEARCH_PER_DAY) return new Response("not kept: enough sessions from this PC today, thank you!");
+      const data = new Uint8Array(await req.arrayBuffer());
+      // sessions of versions too old to replay go first, then the oldest, until this one fits
+      const vers = this.sql.exec("SELECT ver, MAX(t) AS t FROM sessions GROUP BY ver ORDER BY t DESC").toArray().map((r) => r.ver);
+      for (const old of vers.slice(RESEARCH_VERSIONS))
+        for (const r of this.sql.exec("SELECT id FROM sessions WHERE ver = ?", old).toArray()) this.forget(r.id);
+      let total = (this.sql.exec("SELECT COALESCE(SUM(size), 0) AS s FROM sessions").toArray()[0]).s;
+      while (total + data.length > RESEARCH_BUDGET) {
+        const r = this.sql.exec("SELECT id, size FROM sessions ORDER BY id LIMIT 1").toArray()[0];
+        if (!r) break;
+        this.forget(r.id); total -= r.size;
+      }
+      this.sql.exec("INSERT INTO sessions (t, ver, size) VALUES (?, ?, ?)", Date.now(), ver, data.length);
+      const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
+      for (let i = 0, o = 0; o < data.length; i++, o += 1048576)
+        this.sql.exec("INSERT INTO parts (id, i, data) VALUES (?, ?, ?)", id, i, data.slice(o, o + 1048576));
+      this.sql.exec("INSERT INTO sent (who, day, n) VALUES (?, ?, 1) ON CONFLICT (who, day) DO UPDATE SET n = n + 1", who, day);
+      return new Response(`kept ${id}`);
+    }
+    if (u.pathname === "/list") {
+      const rows = this.sql.exec("SELECT id, t, ver, size FROM sessions ORDER BY id").toArray();
+      return new Response(rows.map((r) => `${r.id}\t${new Date(r.t).toISOString()}\t${r.ver}\t${r.size}`).join("\n") + "\n");
+    }
+    const id = parseInt(q("id"), 10);
+    if (u.pathname === "/get") {
+      const parts = this.sql.exec("SELECT data FROM parts WHERE id = ? ORDER BY i", id).toArray();
+      if (!parts.length) return new Response("no such session\n", { status: 404 });
+      return new Response(new Blob(parts.map((p) => new Uint8Array(p.data))), { headers: { "Content-Type": "application/zip" } });
+    }
+    if (u.pathname === "/del") { this.forget(id); return new Response("ok\n"); }
+    return new Response("?\n", { status: 404 });
+  }
 }
 
 // /stats: the totals, for anyone (there is nothing else to show)

@@ -266,6 +266,7 @@ void input_update(void) {
         if (session_running()) v = session_frame_input(g_frame, v);   /* lockstep: what was pressed `delay` frames ago, on every PC */
         v = mod_cheats_in(v);
         if (session_running() || v != pressed) session_unpack(v, &g_keys_down, &g_touch_down, &g_touch_x, &g_touch_y);
+        if (v != pressed && !session_running()) { void research_taint(const char*); research_taint("a cheat was used"); }   /* (a replay wouldn't have it) */
     }
     record(g_keys_down, g_touch_down, g_touch_x, g_touch_y);
 }

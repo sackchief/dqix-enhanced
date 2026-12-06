@@ -1,5 +1,6 @@
 /* Function lookup for indirect calls (both CPUs), overlay detection, the call
  * budget, and tracing. */
+#include "research.h"
 #include <stdlib.h>
 #include <string.h>
 #include "nds.h"
@@ -212,6 +213,7 @@ void prof_report(FILE* f) {
 void threads_note_call(int arm7, uint32_t addr);
 static void trace_str(uint32_t addr);
 void recomp_trace_enter(uint32_t addr) {
+    if (__builtin_expect(g_cov_on, 0)) research_cov_add(addr, 0);   /* research mode, DQIX_COVER: which functions run */
     prof_add(addr, 9);
     trace_str(addr);
     threads_note_call(0, addr);
@@ -258,6 +260,7 @@ static void trace_str(uint32_t addr) {
 }
 
 void recomp7_trace_enter(uint32_t addr) {
+    if (__builtin_expect(g_cov_on, 0)) research_cov_add(addr, 1);
     prof_add(addr, 7);
     threads_note_call(1, addr);
     g_trace_cpu[g_trace_pos % TRACE_N] = 7;

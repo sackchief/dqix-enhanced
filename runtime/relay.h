@@ -37,6 +37,9 @@ void relay_set_log(void (*fn)(const char* line));
  * thread of its own. */
 int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in);
 
+/* Research mode: one session's zip to the relay (blocks). 1 = kept; why says why not. */
+int relay_research_send(const uint8_t* data, size_t n, char* why, size_t wn);
+
 /* Open rooms: before relay_host_start, list this one for everyone (the host's
  * name and a short note); relay_unlist when the session starts. relay_rooms:
  * the list (malloc'd text, see tools/relay/worker.js /rooms) or NULL (why). */

@@ -38,6 +38,16 @@ echo If it asks for a workers.dev subdomain: pick a name that says nothing about
 echo ^(it becomes part of the relay's public address^), for example dqix-relay-7k2.
 call npx --yes wrangler@4 deploy
 if errorlevel 1 goto fail
+rem Research mode: the key that lets you download the sessions players send (made once, kept in
+rem research-key.txt next to this file; never upload that file anywhere)
+if exist research-key.txt goto keyok
+echo.
+echo == Making the key for downloading research sessions (one time)
+powershell -NoProfile -Command "$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join '' | Set-Content -NoNewline -Encoding ascii research-key.txt"
+if not exist research-key.txt goto fail
+type research-key.txt | npx --yes wrangler@4 secret put RESEARCH_KEY
+if errorlevel 1 ( del research-key.txt & goto fail )
+:keyok
 echo.
 echo Done. Copy the https://...workers.dev address shown above and send it to Claude:
 echo it goes into the game, so codes work for everyone.

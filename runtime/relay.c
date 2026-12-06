@@ -606,6 +606,27 @@ int relay_join_start(const char* code, int* port, char* why, size_t wn) {
  * day and number the relay gave last time (nothing else; no names, no saves).
  * The relay keeps only each day's totals: a new day, a new number (it makes
  * it), and the day before's numbers are deleted. */
+/* Research mode (research.c): one session's zip to the relay's /research, in pieces of 256 KB (the relay
+ * puts them together: it knows the size). 1 = the relay kept it. Blocks: from a thread, or at exit. */
+int relay_research_send(const uint8_t* data, size_t n, char* why, size_t wn) {
+    const char* base = relay_url();
+    if (!base || !base[0]) { snprintf(why, wn, "no relay"); return 0; }
+    size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
+    char url[800]; snprintf(url, sizeof url, "%.*s/research?app=dqix-enhanced&ver=%s&size=%lu", (int)bl, base, DQIX_VERSION, (unsigned long)n);
+    Ws* w = ws_open(url, why, wn);
+    if (!w) return 0;
+    int ok = 1;
+    for (size_t off = 0; off < n && ok; off += 262144) ok = ws_send(w, data + off, n - off < 262144 ? n - off : 262144);
+    uint8_t* m; size_t len; int kept = 0;
+    if (ok && ws_recv(w, &m, &len)) {                           /* "kept <id>", or why not */
+        kept = len >= 4 && !memcmp(m, "kept", 4);
+        if (!kept) snprintf(why, wn, "%.*s", (int)(len < 150 ? len : 150), (const char*)m);
+        free(m);
+    } else if (!kept) snprintf(why, wn, "the connection ended");
+    ws_close(w); ws_destroy(w);
+    return kept;
+}
+
 int relay_count(const char* sys, const char* region, char* day, size_t dn, char* id, size_t in) {
     const char* base = relay_url();
     if (!base || !base[0]) return 0;
