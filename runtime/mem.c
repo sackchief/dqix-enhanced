@@ -1,3 +1,4 @@
+#include "shadow.h"
 #include <stdio.h>
 #include <stdlib.h>
 /* ARM9 memory map. */
@@ -206,6 +207,7 @@ static inline int watching(uint32_t a) {
 }
 
 void mem_write8(uint32_t a, uint8_t v) {
+    if (__builtin_expect(g_mem_journal, 0)) shadow_note_write(a, 1);   /* (shadow.c: tests) */
     if (watching(a)) watch_hit(a, v, 1);
     if ((a >> 24) == 4) { io9_write(a, v, 1); return; }
     /* 8-bit writes to VRAM/palette/OAM are ignored on the DS */
@@ -215,6 +217,7 @@ void mem_write8(uint32_t a, uint8_t v) {
 }
 void mem_write16(uint32_t a, uint16_t v) {
     a &= ~1u;
+    if (__builtin_expect(g_mem_journal, 0)) shadow_note_write(a, 2);
     if (watching(a)) watch_hit(a, v, 2);
     if ((a >> 24) == 4) { io9_write(a, v, 2); return; }
     uint8_t* p = resolve(a, 1);
@@ -222,6 +225,7 @@ void mem_write16(uint32_t a, uint16_t v) {
 }
 void mem_write32(uint32_t a, uint32_t v) {
     a &= ~3u;
+    if (__builtin_expect(g_mem_journal, 0)) shadow_note_write(a, 4);
     if (watching(a)) watch_hit(a, v, 4);
     if ((a >> 24) == 4) { io9_write(a, v, 4); return; }
     uint8_t* p = resolve(a, 1);
