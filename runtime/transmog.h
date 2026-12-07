@@ -6,7 +6,6 @@ enum { TM_SLOTS = 8 };                        /* torso, legs, arms, feet, head, 
 enum { TM_EMPTY = -2 };                       /* a look: as if nothing were worn there ("empty") */
 extern const char* const g_tm_slot_names[TM_SLOTS];
 
-int  transmog_ignored(void);                 /* looks in it that don't fit their slot (ignored) */
 int  transmog_load(const char* path);        /* wearing.ini (NULL: the same file again, and the outfits); the number of looks.
                                               * The first time, an old transmog.ini next to it becomes outfits (transmog_old.ini). */
 int  transmog_save(void);
@@ -15,14 +14,12 @@ void transmog_refresh(void);                 /* the party's models are made agai
 void transmog_block(int blocked);            /* playing together: off */
 int  transmog_active(void);
 /* name: the character's name (text, as the game keeps it) */
-int  transmog_get(const uint8_t* name, int slot);          /* item number, TM_EMPTY, or -1: as worn */
-void transmog_set(const uint8_t* name, int slot, int item);
 
 /* Outfits (Mods > Transmog > Outfits): up to TM_OUTFITS looks, each in a text file of its own next to
  * wearing.ini (outfit_01.txt ... outfit_10.txt), so they can be shared, and put on any party member;
  * wearing.ini keeps who wears which. */
 enum { TM_OUTFITS = 10, TM_PARTY = 4 };
-typedef struct { char name[41]; int16_t look[TM_SLOTS]; } TmOutfit;   /* look: as transmog_get */
+typedef struct { char name[41]; int16_t look[TM_SLOTS]; } TmOutfit;   /* look: item number, TM_EMPTY, or -1: as worn */
 void transmog_outfit_path(int n, char* out, int size);     /* outfit n (1..TM_OUTFITS)'s file */
 int  transmog_outfit_read(const char* path, TmOutfit* o);  /* 1: an outfit file (anything else: 0, o empty) */
 int  transmog_outfit_write(const char* path, const TmOutfit* o);

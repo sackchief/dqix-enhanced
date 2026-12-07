@@ -65,8 +65,6 @@ static int usable(int slot, int look, int real) {
     if (look < 0 || !fits(slot, look)) return 0;
     return slot != SLOT_WEAPON || (fits(slot, real) && look / 100 == real / 100);
 }
-static int g_ignored;                /* looks that don't fit their slot */
-int transmog_ignored(void) { return g_ignored; }
 
 typedef struct { uint8_t name[NAME_LEN + 1]; int16_t look[TM_SLOTS], worn[TM_SLOTS]; int seen, outfit; } Entry;   /* look: -1 = as worn; outfit: 1..TM_OUTFITS worn, 0 none */
 static Entry g_tm[MAX_CHARS];
@@ -105,7 +103,6 @@ int transmog_load(const char* path) {
     int first_load = path != NULL;
     if (path) snprintf(g_path, sizeof g_path, "%s", path);
     for (int i = 0; i < g_ntm; i++) { for (int s = 0; s < TM_SLOTS; s++) g_tm[i].look[s] = -1; g_tm[i].outfit = 0; }   /* keep what was seen worn */
-    g_ignored = 0;
     if (first_load) from_transmog_ini();
     return parse_file(g_path);
 }
@@ -152,7 +149,7 @@ static int parse_file(const char* path) {
         if (!strcmp(key, "outfit")) { if (v >= 1 && v <= TM_OUTFITS) wear(cur, v); continue; }
         for (int s = 0; s < TM_SLOTS; s++) {
             if (strcmp(key, g_tm_slot_names[s])) continue;
-            if (v >= 0 && !fits(s, v)) { g_ignored++; v = -1; }
+            if (v >= 0 && !fits(s, v)) v = -1;                  /* (a number of another slot: ignored) */
             cur->look[s] = (int16_t)v;
         }
     }
@@ -199,15 +196,9 @@ int transmog_active(void) {
     return g_on && !g_blocked;
 }
 
-int transmog_get(const uint8_t* name, int slot) {
+static int transmog_get(const uint8_t* name, int slot) {
     Entry* e = find(name, 0);
     return e && slot >= 0 && slot < TM_SLOTS ? e->look[slot] : -1;
-}
-void transmog_set(const uint8_t* name, int slot, int item) {
-    if (slot < 0 || slot >= TM_SLOTS || (item >= 0 && !fits(slot, item))) return;
-    if (item < 0 && item != TM_EMPTY) item = -1;
-    Entry* e = find(name, item != -1);
-    if (e) e->look[slot] = (int16_t)item;
 }
 
 /* ---------------------------------------------------------------- the party, for the menu */
@@ -468,7 +459,7 @@ static uint32_t chardata_at(uint32_t base, uint32_t off) {
 }
 
 /* Tests: DQIX_TRANSMOG_RELOAD="frame:file,frame:file,..." reads each file
- * from its frame on, like Mods > Reload transmog.ini while playing. */
+ * from its frame on, like Mods > Reload the outfits while playing. */
 static void test_reload(void) {
     static int n = -1, next; static int at[64]; static char file[64][128];
     if (n < 0) {
@@ -497,7 +488,7 @@ static void test_reload(void) {
 /* func_02072afc: the 11 items a character's model is made from. The game
  * also fills the item cache from this list (and its numbers come from the
  * cache), so the list itself is left as it is; this only notes what each
- * character wears, for transmog.ini. */
+ * character wears (Save a party member's looks takes it). */
 void wrap_look_items_orig(Cpu* c);
 void wrap_look_items(Cpu* c) {
     int index = (int)c->r[0];
@@ -505,7 +496,7 @@ void wrap_look_items(Cpu* c) {
     wrap_look_items_orig(c);
     if (g_log < 0) {
         g_log = getenv("DQIX_TRANSMOGLOG") != NULL;
-        const char* t = getenv("DQIX_TRANSMOG");                /* tests: DQIX_TRANSMOG=transmog.ini (on) */
+        const char* t = getenv("DQIX_TRANSMOG");                /* tests: DQIX_TRANSMOG=file.ini (on; as wearing.ini) */
         if (t && *t) { transmog_load(t); g_on = 1; }
     }
     test_reload();
@@ -526,8 +517,8 @@ void wrap_look_items(Cpu* c) {
 
 /* func_020deef4(cache, item data, ?, item list, [sp] count): fills a party
  * member's item cache from a look list (when a save is loaded, and when a
- * model is made again: after an equipment change, or after Reload
- * transmog.ini, see wrap_party_frame). Afterwards, while the item data is at
+ * model is made again: after an equipment change, or after a change of
+ * outfit, see wrap_party_frame). Afterwards, while the item data is at
  * hand, the game is asked once more with the chosen looks not known yet, each
  * in its own slot, to learn what they look like; then the cache is filled
  * again from the real list, so it ends exactly as the game left it (the
@@ -686,8 +677,8 @@ void wrap_model_check(Cpu* c) {
 }
 
 /* func_ov017_0218f064's neighbour func_ov017_0218e8c8(field): the party on
- * the field, once a frame. After a change of looks (Reload transmog.ini,
- * Mods > Transmog), at its end the models of the party are made again: the
+ * the field, once a frame. After a change of looks (an outfit put on or
+ * taken off, Reload the outfits, Mods > Transmog), at its end the models of the party are made again: the
  * check above, forced, for each member, on the field the game checks on
  * itself; the game does the rest, as when the equipment changes. Not while
  * playing together or in replays (transmog_active). */
