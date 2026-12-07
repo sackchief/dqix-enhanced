@@ -55,12 +55,16 @@ typedef struct {
     int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
     int overlay;                                      /* draw the in-game menu's layer on top (gl_set_overlay) */
     float chat[4];                                    /* the chat box's layer (gl_set_chat) at x, y, w, h in window pixels; w 0: none */
+    float info[4];                                    /* the enemy info panel's layer (gl_set_info), the same way */
+    float log[4];                                     /* the battle log's layer (gl_set_log), the same way */
 } GlPresent;
 #define GL_MAX_PIECES 24
 /* The in-game menu's layer: RGBA, rows top-down, the window's size; drawn over
  * the picture when GlPresent.overlay is set. rgba NULL: none. */
 void gl_set_overlay(const uint8_t* rgba, int w, int h);
 void gl_set_chat(const uint8_t* rgba, int w, int h);   /* the chat box (RGBA, rows top-down), drawn at GlPresent.chat */
+void gl_set_info(const uint8_t* rgba, int w, int h);   /* the enemy info panel, drawn at GlPresent.info */
+void gl_set_log(const uint8_t* rgba, int w, int h);    /* the battle log, drawn at GlPresent.log */
 /* dynamic widescreen: the 3D screen's 2D windows moved right by px DS pixels (0: not); battle: only the battle messages */
 void gl_set_ui_shift(int px, int battle);
 int gl_ui_unshift(int* x, int y);
