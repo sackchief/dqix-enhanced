@@ -165,6 +165,8 @@ const MenuItem g_menu_items[] = {
         END,
         SEP,
         IT(MI_ANALOG, "Walk in any &direction with the left stick", NULL),
+        IT(MI_FREECAM, "&Free camera: L/R turn the camera everywhere, all the way round", NULL),
+        IT(MI_NOZOOM, "Camera at its usual dis&tance everywhere (no zoom-outs in special places)", NULL),
         IT(MI_DISCORD, "Show on D&iscord what I'm playing", NULL),
         SEP,
         IT(MI_MODERN_HELP, "&What is this?", NULL),
