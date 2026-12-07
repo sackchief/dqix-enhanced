@@ -42,6 +42,8 @@
 #include "discord.h"
 #include "music.h"
 #include "transmog.h"
+#include "enemy_info.h"
+#include "battle_log.h"
 #include "cheats.h"
 #define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
 #include "text_hd.h"
@@ -82,6 +84,22 @@ static int g_discord = 1;                                         /* Modern > Sh
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
+static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
+static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
+
+/* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
+ * folder of its own: mods/enemy_info/, mods/battle_log/ (mods_folder() makes them). */
+#define MODS_DIR "mods"
+#define EI_DIR MODS_DIR "/enemy_info"                              /* each mod in a folder of its own */
+#define BL_DIR MODS_DIR "/battle_log"
+static void make_dir(const char* d) {
+#ifdef _WIN32
+    _mkdir(d);
+#else
+    mkdir(d, 0755);
+#endif
+}
+static void mods_folder(void) { make_dir(MODS_DIR); make_dir(EI_DIR); make_dir(BL_DIR); }
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
@@ -781,6 +799,8 @@ static void settings_load(void) {
         else if (!strcmp(key, "texture_packs")) g_tex_pack = atoi(val) != 0;
         else if (!strcmp(key, "music_packs")) g_mus_pack = atoi(val) != 0;
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
+        else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
+        else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
@@ -863,6 +883,10 @@ static void settings_save(void) {
     fprintf(f, "music_packs = %d\n", g_mus_pack);
     fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in transmog.ini): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
+    fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info/enemy_info.ini): 0 or 1\n");
+    fprintf(f, "enemy_info = %d\n", g_enemy_info);
+    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
+    fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Mods: a notice with each song's name as it starts (to find which file replaces it): 0 or 1\n");
     fprintf(f, "music_song_names = %d\n", g_mus_names);
     fprintf(f, "# Mods: how loud the recordings are against the game's sounds, in %% (0 to 200)\n");
@@ -1175,6 +1199,9 @@ void frontend_init(int argc, char** argv) {
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    mods_folder();                                              /* the mods' folders: mods/<mod>/ */
+    enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
+    battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -1229,6 +1256,8 @@ void frontend_init(int argc, char** argv) {
         if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
         second_window_sync();
         atexit(settings_save);
+        atexit(enemy_info_save);                                   /* what was tried on each monster (enemy_info_learned.txt) */
+        atexit(battle_log_save);                                   /* (keep_file = 1: the battle that was going on) */
         research_start();
         session_lobby_hook = lobby_hook;
         air_idle_hook = idle_pump;
@@ -2322,6 +2351,27 @@ static void present_gl(void) {
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
     }
+    {   /* Mods: the enemy info panel during battles */
+        {   /* the panel stays right of a screen on the left of the window that isn't the whole width (the small
+             * screen in widescreen's top left corner, the left one side by side) */
+            int left = 0;
+            for (int i = 0; i < 2; i++) {
+                const float* q = i ? v.bot : v.top;
+                float x = v.ox + q[0] * v.sc, y = v.oy + q[1] * v.sc, qw = q[2] * v.sc;
+                if (qw > 1 && x < w * 0.25f && y < h * 0.5f && x + qw < w * 0.75f && (int)(x + qw) > left) left = (int)(x + qw);
+            }
+            enemy_info_left(left);
+        }
+        enemy_info_opacity((float)g_small_opacity / 100.0f);      /* (its background, if enemy_info.ini says so) */
+        battle_log_opacity((float)g_small_opacity / 100.0f);      /* (the same, if battle_log.ini says so) */
+        int r[4]; const uint8_t* e = enemy_info_draw(w, h, r);
+        if (e) { int lw, lh; enemy_info_layer_size(&lw, &lh); gl_set_info(e, lw, lh); }
+        for (int i = 0; i < 4; i++) v.info[i] = (float)r[i];
+        int lr[4] = { 0, 0, 0, 0 };                             /* the battle log in the same corner, unless the enemy info is up */
+        const uint8_t* lg = r[2] > 0 ? NULL : battle_log_draw(w, h, lr);
+        if (lg) { int lw, lh; battle_log_layer_size(&lw, &lh); gl_set_log(lg, lw, lh); }
+        for (int i = 0; i < 4; i++) v.log[i] = (float)lr[i];
+    }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
         if (c) { int lw, lh; chat_layer_size(&lw, &lh); gl_set_chat(c, lw, lh); }
@@ -2443,6 +2493,9 @@ static void menu_sync(void) {
     for (int i = MI_TEXPACK; i <= MI_TEXFOLDER; i++) menu_enable(i, g_gl != 0);
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
+    menu_check(MI_ENEMYINFO, g_enemy_info);
+    menu_check(MI_BATTLELOG, g_battle_log);
+    menu_check(MI_EIREVEAL, enemy_info_reveal_all());
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
     menu_check(MI_SOFT_SHADOWS, g_gl_soft_alpha != 0); menu_enable(MI_SOFT_SHADOWS, g_gl && !g_classic);
     menu_check(MI_SMOOTH_SHADE, g_gl_soft_shade != 0); menu_enable(MI_SMOOTH_SHADE, g_gl && !g_classic);
@@ -2542,6 +2595,18 @@ static int ingame_dialog_run(const char* title, const char* text, const char* co
     g_menu_release = 1;
     busy = 0;
     return r;
+}
+/* The mouse wheel over the battle log panel scrolls it (3 lines a notch, up: older); 1 if it was over it. */
+static int battle_log_wheel(int notches) {
+    int r[4];
+    if (!notches || !g_win || !battle_log_shown(r) || r[2] <= 0) return 0;
+    int mx, my, ww, wh, dw, dh;
+    SDL_GetMouseState(&mx, &my); SDL_GetWindowSize(g_win, &ww, &wh); SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+    if (ww <= 0 || wh <= 0) return 0;
+    mx = mx * dw / ww; my = my * dh / wh;                       /* (the panel's place is in the drawable's pixels) */
+    if (mx < r[0] || mx >= r[0] + r[2] || my < r[1] || my >= r[1] + r[3]) return 0;
+    battle_log_scroll(notches * 3);
+    return 1;
 }
 static int choice_any(const char* title, const char* text, const char* const* b, int n, int def, int cancel, const char* check, int* checked) {
     int r = ingame_dialog_run(title, text, b, n, def, cancel, check, checked);
@@ -3820,6 +3885,7 @@ static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
         if (cheats_action(id, &cmsg)) {
+            if (id == MI_CH_ALLOFF) enemy_info_set_reveal_all(0);  /* (the enemy info's cheat too) */
             if (id == MI_CH_HELP)
                 info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
                     "All cheats and codes... opens the big list: over a hundred cheats and the Action Replay codes that fit your ROM, "
@@ -3972,6 +4038,32 @@ static void do_action(int id) {
         transmog_refresh();
         notice(g_transmog ? "Transmog on" : "Transmog off");
         break;
+    case MI_ENEMYINFO:
+        g_enemy_info = !g_enemy_info;
+        mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);
+        notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (mods/enemy_info/enemy_info.ini: how it learns)" : "Enemy info off");
+        break;
+    case MI_EIREVEAL:                                            /* Cheats: the enemy info shows everything */
+        mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini");
+        enemy_info_set_reveal_all(!enemy_info_reveal_all());
+        notice(enemy_info_reveal_all() ? (g_enemy_info ? "Enemy info: everything about every monster shown (a cheat)"
+                                                       : "Enemy info: everything shown (a cheat; Mods > Enemy info turns the panel on)")
+                                       : "Enemy info: only what you learned");
+        break;
+    case MI_BATTLELOG:
+        g_battle_log = !g_battle_log;
+        mods_folder(); battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);
+        notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (mods/battle_log/battle_log.ini)" : "Battle log off");
+        break;
+    case MI_BLOGFILE: {
+        const char* p = battle_log_file();                       /* the newest battle's file (none yet: battle_log.ini) */
+#ifndef _WIN32
+        char full[1400], cwd[1024];                              /* (a file:// link needs the full path) */
+        if (p[0] != '/' && getcwd(cwd, sizeof cwd)) { snprintf(full, sizeof full, "%s/%s", cwd, p); p = full; }
+#endif
+        open_folder(p);
+        break;
+    }
     case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
         transmog_load(NULL);                                     /* what is in the file first: edits not reloaded yet stay */
         transmog_save();
@@ -4009,6 +4101,21 @@ static void do_action(int id) {
             "Export the game's songs writes each as a WAV file (with its loop) to music\\export, to hear which is which; "
             "a WAV with a loop works in the music folder too. "
             "music_pack_volume in settings.ini sets how loud they are. While playing together (Wireless) the game's own music plays.\n\n"
+            "Enemy info in battles: choose Examine in a battle, and a panel in the top right corner shows each enemy's HP and MP, its "
+            "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
+            "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted; an attack "
+            "under an Armamentalist's Fource counts for its element, a weapon's own extra effects count too; Eye for Trouble teaches more), for all "
+            "your save files (mods/enemy_info/enemy_info_learned.txt); the HP, MP, EXP and gold after 3 defeats; each of its two "
+            "drops once you got it (dropped or stolen) or used Eye for Trouble on it, with its chance (as your ROM has it). "
+            "mods/enemy_info/enemy_info.ini (in the mods folder next to the game) sets how "
+            "many defeats it takes and how many unknown weaknesses Eye for Trouble reveals, and show = always keeps the "
+            "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
+            "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
+            "(the enemy info takes its place while Examine is open): the party's lines light blue, the monsters' orange, numbers "
+            "yellow, a line between the turns. The whole battle is kept: the mouse wheel over the panel or Page Up / Page Down "
+            "scroll back, End follows the battle again. mods/battle_log/battle_log.ini sets how many lines the panel shows, and "
+            "keep_file = 1 also keeps the last 5 battles in mods/battle_log, each in a file named after the time it was saved "
+            "(battle_log_2026-12-03_13-34-22.txt).\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
             "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "
@@ -4393,6 +4500,9 @@ static void handle_events(void) {
         }
         switch (e.type) {
         case SDL_QUIT: quit_ask(); break;
+        case SDL_MOUSEWHEEL:                                     /* the battle log: the wheel over it scrolls back */
+            if (g_win && e.wheel.windowID == SDL_GetWindowID(g_win) && battle_log_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y)) break;
+            break;
         case SDL_KEYDOWN: {
             if (e.key.repeat || !g_win) break;
             SDL_Scancode k = e.key.keysym.scancode;
@@ -4407,6 +4517,10 @@ static void handle_events(void) {
             }
             if (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT)) { if (in2) { second_window_fullscreen(); settings_save(); } else do_action(MI_FULL); break; }
             int a = controls_key_action(k, e.key.keysym.mod);
+            if (a < 0 && battle_log_shown(NULL) && (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_END)) {
+                battle_log_scroll(k == SDL_SCANCODE_END ? 0 : k == SDL_SCANCODE_PAGEUP ? 5 : -5);   /* the battle log: back, forward, the newest */
+                break;
+            }
             if (a == CA_FULL && in2) { second_window_fullscreen(); settings_save(); break; }
             if (a >= 0) hotkey(a);
             break;
@@ -4513,6 +4627,8 @@ void frontend_frame(void) {
         music_export_poll();
         const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
         if (cm && g_win) notice("%s", cm);
+        battle_log_frame();                                    /* Mods: battle log (every frame, also when frames aren't drawn) */
+        enemy_info_frame();                                    /* Mods: enemy info (the drops of a battle just won) */
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);

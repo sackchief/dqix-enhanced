@@ -17,13 +17,14 @@
 #include <string.h>
 #include "nds.h"
 #include "transmog.h"
+#include "romfs.h"
 
 /* ---------------------------------------------------------------- the ROM's files */
 static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint32_t rd16(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 
 /* A file of the ROM's file system by its path, or NULL. */
-static const uint8_t* rom_file(const char* path, uint32_t* len) {
+const uint8_t* rom_file(const char* path, uint32_t* len) {
     if (!g_rom || g_rom_size < 0x200) return NULL;
     uint32_t fnt = rd32(g_rom + 0x40), fnt_len = rd32(g_rom + 0x44), fat = rd32(g_rom + 0x48), fat_len = rd32(g_rom + 0x4c);
     if (fnt + fnt_len > g_rom_size || fat + fat_len > g_rom_size || fnt_len < 8) return NULL;
@@ -140,7 +141,7 @@ static uint32_t crc32_of(const char* s) {
 }
 
 /* An inner file of a GPC archive, unpacked (free it), or NULL. */
-static uint8_t* gpc_file(const uint8_t* g, uint32_t glen, const char* name, uint32_t* outlen) {
+uint8_t* gpc_file(const uint8_t* g, uint32_t glen, const char* name, uint32_t* outlen) {
     if (glen < 20 || memcmp(g, "GPC2", 4)) return NULL;
     uint32_t count = rd16(g + 4) & 0xFFF, hl = rd16(g + 6) * 4u, il = rd16(g + 8) * 4u, first = rd16(g + 10) * 4u;
     if (hl + il > glen) return NULL;
@@ -152,7 +153,11 @@ static uint8_t* gpc_file(const uint8_t* g, uint32_t glen, const char* name, uint
     for (uint32_t k = 0; k < count && 12 * k + 12 <= infolen; k++) {
         if (rd32(info + 12 * k) != want) continue;
         uint32_t off = (rd32(info + 12 * k + 4) & 0xFFFFFF) * 4 + first, size = rd32(info + 12 * k + 8) & 0xFFFFFF;
-        if (off < glen && size <= glen - off) out = l5_unpack(g + off, size, outlen);
+        if (off >= glen || size > glen - off) break;
+        if (rd32(g + 16) & 0x10000000) {                       /* the archive's files stored as they are (actdt_a/b.gp2) */
+            out = malloc(size ? size : 1);
+            if (out) { memcpy(out, g + off, size); *outlen = size; }
+        } else out = l5_unpack(g + off, size, outlen);
         break;
     }
     free(info);
@@ -162,7 +167,7 @@ static uint8_t* gpc_file(const uint8_t* g, uint32_t glen, const char* name, uint
 /* ---------------------------------------------------------------- the names */
 /* One of the game's texts as UTF-8: <'e> é and the like, <1> an apostrophe,
  * [grammar] left out, the first letter a capital. */
-static void decode_name(const char* s, char* out, size_t cap) {
+void decode_name(const char* s, char* out, size_t cap) {
     static const struct { const char* tag; const char* lo; const char* up; } T[] = {
         { "'a", "\xc3\xa1", "\xc3\x81" }, { "'e", "\xc3\xa9", "\xc3\x89" }, { "'i", "\xc3\xad", "\xc3\x8d" },
         { "'o", "\xc3\xb3", "\xc3\x93" }, { "'u", "\xc3\xba", "\xc3\x9a" },
