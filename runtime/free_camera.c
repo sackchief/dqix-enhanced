@@ -108,10 +108,17 @@ static void zoom_set(double z) {
 static uint64_t g_cam_frame;                       /* the last frame the field camera ran */
 static uint64_t g_scene_frame;                     /* the last frame the bytes said scene */
 static int scene_bytes_now(void) { return g_main_ram[0x109DA4] == 2 && g_main_ram[0x109DA5] == 1; }
-/* A scene, or one less than a second ago: in some scenes the bytes say "walking" for a
- * frame or two in between, which let the zoom through (seen in the game). */
+/* A scene once the bytes have said so for 10 frames in a row (opening the field menu says so for
+ * about 5 frames on its way to 2/2, after a battle; held for a second that made the zoom jump in
+ * and out while the menu was open), and until a second after they stop: in some scenes they say
+ * "walking" for a frame or two in between, which let the zoom through (seen in the game). */
+static uint64_t g_run_frame;                       /* the last frame the bytes said scene */
+static int g_run;                                  /* ...and how many frames in a row */
 static int scene_bytes(void) {
-    if (scene_bytes_now()) { g_scene_frame = g_frame ? g_frame : 1; return 1; }
+    if (scene_bytes_now()) {
+        if (g_run_frame != g_frame) { g_run = g_run_frame && g_run_frame + 1 == g_frame ? g_run + 1 : 1; g_run_frame = g_frame; }
+        if (g_run >= 10) { g_scene_frame = g_frame ? g_frame : 1; return 1; }
+    }
     return g_scene_frame && g_frame - g_scene_frame < 60;
 }
 int free_camera_cutscene(void) { return scene_bytes() && g_frame - g_cam_frame > 20; }
