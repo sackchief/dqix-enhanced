@@ -70,6 +70,17 @@ typedef struct {
  * tag too. */
 int g_gx_tag;
 int g_gx_hide;
+
+/* Texture memory beyond the DS's (for mods: characters the DS has no room for). A second texture image
+ * memory (512 KB) and palette memory (96 KB), laid out like the DS's own. A polygon uses them when bit 15
+ * of its palette base (TEXPLTT_BASE: the DS reads only bits 0-12) is set; anything drawn under the tag
+ * GX_TAG_EXTRA_TEX gets that bit. Nothing changes until a mod asks for the memory (gpu3d_extra_tex). */
+static uint8_t g_tex_extra[0x80000], g_pltt_extra[0x18000];
+static int g_tex_extra_on;
+static u32 g_extra_pltt_from;                   /* under the tag, only palette bases from this one up (the mod's own) */
+uint8_t* gpu3d_extra_tex(int pltt) { g_tex_extra_on = 1; return pltt ? g_pltt_extra : g_tex_extra; }
+void gpu3d_extra_pltt_from(uint32_t base) { g_extra_pltt_from = base; }
+static inline int extra_pltt(u32 v) { return (v & GX_PLTT_EXTRA) || ((g_gx_tag & GX_TAG_EXTRA_TEX) && (v & 0x1FFF) >= g_extra_pltt_from); }
 #define GXQ_PTR 0x0210CF78u
 #define TAGTEX_MAX 16
 static u32 tagtex[TAGTEX_MAX]; static int tagtex_tag[TAGTEX_MAX], n_tagtex;
@@ -89,11 +100,14 @@ void gx_tag_end(int previous) {
     if (q && q == tag_q && g_gx_tag) {
         u32 end = mem_read32(q), i = end >= tag_count ? tag_count : 0;     /* emptied during the call: from the start */
         if (end > 192) end = 192;
+        int tag = g_gx_tag & ~GX_TAG_EXTRA_TEX;
         while (i < end) {
             u32 w = mem_read32(q + 4 + i * 4); i++;
             for (int k = 0; k < 4 && (w >> (8 * k)); k++) {
                 uint8_t cmd = (uint8_t)(w >> (8 * k));
-                if (cmd == 0x2A && i < end && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = mem_read32(q + 4 + i * 4); tagtex_tag[n_tagtex++] = g_gx_tag; }
+                if (cmd == 0x2A && i < end && tag && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = mem_read32(q + 4 + i * 4); tagtex_tag[n_tagtex++] = tag; }
+                /* drawn with the extra texture memory: its palette bases (still in the queue) say so */
+                if (cmd == 0x2B && i < end && (g_gx_tag & GX_TAG_EXTRA_TEX) && g_tex_extra_on) { u32 a = q + 4 + i * 4, v = mem_read32(a); if (extra_pltt(v)) mem_write32(a, v | GX_PLTT_EXTRA); }
                 i += param_count[cmd];
             }
         }
@@ -809,8 +823,11 @@ static void exec(uint8_t cmd, const u32* p) {
         cur_vtx[2] = (s16)(cur_vtx[2] + ((s16)((p[0] & 0x3FF00000) >> 14) >> 6));
         submit_vertex(); break;
     case 0x29: poly_attr = p[0]; break;
-    case 0x2A: tex_param = p[0]; if (g_gx_tag && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = p[0]; tagtex_tag[n_tagtex++] = g_gx_tag; } break;
-    case 0x2B: tex_pal = p[0] & 0x1FFF; break;
+    case 0x2A: tex_param = p[0]; if ((g_gx_tag & ~GX_TAG_EXTRA_TEX) && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = p[0]; tagtex_tag[n_tagtex++] = g_gx_tag & ~GX_TAG_EXTRA_TEX; } break;
+    case 0x2B:
+        tex_pal = p[0] & 0x1FFF;
+        if (g_tex_extra_on && extra_pltt(p[0])) tex_pal |= GX_PLTT_EXTRA;
+        break;
     case 0x30:
         for (int k = 0; k < 3; k++) { mat_dif[k] = (p[0] >> (5 * k)) & 0x1F; mat_amb[k] = (p[0] >> (16 + 5 * k)) & 0x1F; }
         if (p[0] & 0x8000) memcpy(vtx_color, mat_dif, 3);
@@ -1121,7 +1138,15 @@ static inline u16 pal16(u32 a) {
     u16 v; memcpy(&v, p + (a & 0x3FFE), 2); return v;
 }
 
+/* the extra texture memory (GX_PLTT_EXTRA) */
+static inline u8 xtex8(u32 a) { return g_tex_extra[a & 0x7FFFF]; }
+static inline u16 xpal16(u32 a) { if (a >= sizeof g_pltt_extra) return 0; u16 v; memcpy(&v, g_pltt_extra + (a & ~1u), 2); return v; }
+#define tex8(a)  (ex ? xtex8(a) : tex8(a))
+#define tex16(a) (ex ? (u16)(xtex8(a) | (xtex8((a) + 1) << 8)) : tex16(a))
+#define pal16(a) (ex ? xpal16(a) : pal16(a))
 static void texture_lookup(u32 texparam, u32 texpal, s32 s, s32 t, u16* color, u8* alpha) {
+    const int ex = (texpal & GX_PLTT_EXTRA) != 0;
+    texpal &= 0x1FFF;
     u32 vramaddr = (texparam & 0xFFFF) << 3;
     s32 width = 8 << ((texparam >> 20) & 7), height = 8 << ((texparam >> 23) & 7);
     s >>= 4; t >>= 4;
@@ -1205,6 +1230,9 @@ static void texture_lookup(u32 texparam, u32 texpal, s32 s, s32 t, u16* color, u
     default: *color = 0; *alpha = 0; break;
     }
 }
+#undef tex8
+#undef tex16
+#undef pal16
 
 /* ---------------------------------------------------------------- pixels */
 static inline int depth_test(int mode, s32 dstz, s32 z, u32 dstattr) {
@@ -2022,9 +2050,10 @@ void gpu3d_decode_texture(u32 ti, u32 pl, uint8_t* rgba) {
 
 /* Hash of everything a texture is made from: its texels, the 4x4 format's
  * index data, and its palette (with the current VRAM slot mapping). */
-static u64 hash_range(u64 h, u32 addr, u32 len, int pal) {
+static u64 hash_range(u64 h, u32 addr, u32 len, int pal, int ex) {
     while (len) {
-        uint8_t* base = pal ? g_texpal_slot[(addr >> 14) < 6 ? addr >> 14 : 0] : g_tex_slot[(addr >> 17) & 3];
+        uint8_t* base = ex ? (pal ? ((addr >> 14) < 6 ? g_pltt_extra + (addr & ~0x3FFFu) : NULL) : g_tex_extra + (addr & 0x60000))
+                           : pal ? g_texpal_slot[(addr >> 14) < 6 ? addr >> 14 : 0] : g_tex_slot[(addr >> 17) & 3];
         u32 span = pal ? 0x4000 - (addr & 0x3FFF) : 0x20000 - (addr & 0x1FFFF);
         if (span > len) span = len;
         h = (h ^ (u64)(uintptr_t)base) * 0x100000001B3ull;
@@ -2044,21 +2073,23 @@ u64 gpu3d_texture_hash(u32 ti, u32 pl) {
     int fmt = (ti >> 26) & 7;
     u32 base = (ti & 0xFFFF) * 8, n = (u32)(w * h);
     u64 hs = 0xCBF29CE484222325ull ^ ((u64)(ti & 0x3FF0FFFFu) << 16) ^ pl;
+    const int ex = (pl & GX_PLTT_EXTRA) != 0;
+    pl &= 0x1FFF;
     static const u32 bits[8] = { 0, 8, 2, 4, 8, 2, 8, 16 };
-    hs = hash_range(hs, base, n * bits[fmt] / 8, 0);
+    hs = hash_range(hs, base, n * bits[fmt] / 8, 0, ex);
     u32 pb = pl * 16;
     switch (fmt) {
-    case 1: hs = hash_range(hs, pb, 64, 1); break;
-    case 2: hs = hash_range(hs, pl * 8, 8, 1); break;
-    case 3: hs = hash_range(hs, pb, 32, 1); break;
-    case 4: hs = hash_range(hs, pb, 512, 1); break;
-    case 6: hs = hash_range(hs, pb, 16, 1); break;
+    case 1: hs = hash_range(hs, pb, 64, 1, ex); break;
+    case 2: hs = hash_range(hs, pl * 8, 8, 1, ex); break;
+    case 3: hs = hash_range(hs, pb, 32, 1, ex); break;
+    case 4: hs = hash_range(hs, pb, 512, 1, ex); break;
+    case 6: hs = hash_range(hs, pb, 16, 1, ex); break;
     case 5: {
         u32 ia = 0x20000 + ((base & 0x1FFFF) >> 1) + (base >= 0x40000 ? 0x10000 : 0);
-        hs = hash_range(hs, ia, n / 8, 0);
+        hs = hash_range(hs, ia, n / 8, 0, ex);
         u32 maxoff = 0;
-        for (u32 i = 0; i < n / 16; i++) { u32 o = (u32)(tex16(ia + i * 2) & 0x3FFF) * 4; if (o > maxoff) maxoff = o; }
-        hs = hash_range(hs, pb, maxoff + 8, 1);
+        for (u32 i = 0; i < n / 16; i++) { u32 o = (u32)((ex ? (u16)(g_tex_extra[(ia + i * 2) & 0x7FFFF] | g_tex_extra[(ia + i * 2 + 1) & 0x7FFFF] << 8) : tex16(ia + i * 2)) & 0x3FFF) * 4; if (o > maxoff) maxoff = o; }
+        hs = hash_range(hs, pb, maxoff + 8, 1, ex);
         break;
     }
     default: break;
