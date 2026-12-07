@@ -115,10 +115,12 @@ are.
 
 Before the outfits, the looks were chosen in `transmog.ini` (a section per
 character, a line per slot). The first time a version with outfits starts,
-it turns them into outfits: the first characters with looks become outfits
-1-4 (named after them; an outfit file with the same looks already there is
-used again) and wear them, and `transmog.ini` is renamed `transmog_old.ini`,
-which nothing reads. (One from before the `mods/transmog` folder, next to
+it turns them into outfits: the characters with looks, in the file's order,
+become outfits 1-10 (named after them; an outfit file with the same looks
+already there is used again; past 10, the rest stay only in the old file)
+and wear them, and `transmog.ini` is renamed `transmog_old.ini`, with a note
+at its top that it is deprecated. Nothing reads it anymore; it stays until
+you delete it. (One from before the `mods/transmog` folder, next to
 the game, is moved there first.)
 
 How it works and what it covers:

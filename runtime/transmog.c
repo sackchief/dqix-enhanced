@@ -343,8 +343,9 @@ void transmog_outfit_emptied(int n) {                           /* its file is g
 
 /* Before the outfits, each character's looks were in transmog.ini (next to wearing.ini). The first time
  * (no wearing.ini yet) they become outfits, the characters wear them, and transmog.ini is renamed
- * transmog_old.ini (the game doesn't read it anymore). The first characters with looks: outfits 1-4
- * (an outfit file with the same looks is used again; more characters take the next empty ones). */
+ * transmog_old.ini, with a note at its top that the game doesn't read it anymore (kept until the player
+ * deletes it). The characters with looks, in the file's order: outfits 1-10 (an outfit file with the
+ * same looks is used again; past 10, the rest only stay in transmog_old.ini). */
 static void sibling(const char* file, char* out, size_t size) {
     const char* sl = strrchr(g_path, '/'); const char* bs = strrchr(g_path, '\\'); if (bs > sl) sl = bs;
     int dir = sl ? (int)(sl - g_path + 1) : 0;
@@ -380,10 +381,24 @@ static void from_transmog_ini(void) {
         }
         e->outfit = n;
     }
+    for (int i = 0; i < g_ntm; i++)                              /* past 10: not worn (only in transmog_old.ini) */
+        if (!g_tm[i].outfit) for (int s = 0; s < TM_SLOTS; s++) g_tm[i].look[s] = -1;
     if (!transmog_save()) return;
-    sibling("transmog_old.ini", renamed, sizeof renamed);
-    remove(renamed);
-    rename(old, renamed);
+    sibling("transmog_old.ini", renamed, sizeof renamed);       /* transmog_old.ini: the note, then the file as it was */
+    FILE* in = fopen(old, "rb"); FILE* out = in ? fopen(renamed, "wb") : NULL;
+    int ok = out != NULL;
+    if (out) {
+        ok = fprintf(out, "# DEPRECATED: transmog.ini from before the transmog redesign (outfits). Not used anymore:\n"
+                          "# its looks became the outfits (mods/transmog/outfit_01.txt ...; Mods > Outfits) and\n"
+                          "# wearing.ini keeps who wears which. Kept only for you: delete it whenever you like.\n"
+                          "# README.txt here says how transmog works now.\n\n") > 0;
+        char buf[4096]; size_t n;
+        while (ok && (n = fread(buf, 1, sizeof buf, in)) > 0) ok = fwrite(buf, 1, n, out) == n;
+        ok = fclose(out) == 0 && ok;
+    }
+    if (in) fclose(in);
+    if (ok) remove(old);                                        /* (not written: transmog.ini stays as it is) */
+    else remove(renamed);
 }
 
 /* ---------------------------------------------------------------- the hooks

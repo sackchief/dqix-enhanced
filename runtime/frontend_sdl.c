@@ -4048,7 +4048,8 @@ static const char TM_README_TEXT[] =
     "- wearing.ini: who wears which outfit (the game writes it).\n"
     "- transmog_items.txt: the item numbers (Mods > Item numbers for transmog).\n"
     "- transmog_old.ini: the looks chosen before the outfits (transmog.ini). They became\n"
-    "  outfits 1-4, worn by the same characters; the game doesn't read this file anymore.\n"
+    "  outfits 1-10, worn by the same characters. The game doesn't read this file anymore;\n"
+    "  delete it whenever you like.\n"
     "- README.txt: this file.\n";
 static void transmog_readme_write(void) {
     char cur[sizeof TM_README_TEXT + 1] = { 0 };
