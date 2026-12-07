@@ -54,3 +54,5 @@ upload-to-github.bat
 tools/relay/research-key.txt
 /research-sessions/
 /research/
+# your own folder of work that stays on this PC (never uploaded)
+/private/

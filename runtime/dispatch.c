@@ -1,5 +1,6 @@
 /* Function lookup for indirect calls (both CPUs), overlay detection, the call
  * budget, and tracing. */
+#include "shadow.h"
 #include "research.h"
 #include <stdlib.h>
 #include <string.h>
@@ -140,6 +141,7 @@ static int g_cpi = -1;
 static uint32_t g_cyc_frac;
 
 static void arm9_sync(void) {
+    if (__builtin_expect(g_shadow, 0)) return;          /* shadow.c: no time passes for a function run on the side */
     if (g_cpi < 0) { const char* e = getenv("DQIX_CPI"); g_cpi = e ? atoi(e) : CPI_DEFAULT; }
     uint32_t total = g_cyc * (uint32_t)g_cpi + g_cyc_frac;
     g_cyc = 0;
@@ -213,7 +215,7 @@ void prof_report(FILE* f) {
 void threads_note_call(int arm7, uint32_t addr);
 static void trace_str(uint32_t addr);
 void recomp_trace_enter(uint32_t addr) {
-    if (__builtin_expect(g_cov_on, 0)) research_cov_add(addr, 0);   /* research mode, DQIX_COVER: which functions run */
+    if (__builtin_expect(g_cov_on, 0) && !g_shadow) research_cov_add(addr, 0);   /* research mode, DQIX_COVER: which functions run (not on the side: shadow.c) */
     prof_add(addr, 9);
     trace_str(addr);
     threads_note_call(0, addr);
