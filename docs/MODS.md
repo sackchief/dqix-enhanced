@@ -68,66 +68,58 @@ A character can look as if they wore other equipment, while what they
 really wear (and so every number: attack, defence, resistances) stays the
 same. Turned on and off with **Mods > Transmog**.
 
-1. Play until the characters you want to change have been on screen, then
-   choose **Mods > Choose the looks (transmog.ini)**. It opens
-   `transmog.ini` (in the `mods/transmog` folder next to the game; one from
-   an earlier version, next to the game, is moved there by itself) with a
-   section for each character the game has shown, a line for each slot, and what is worn there now:
-
-   ```
-   [Riastea]
-   torso     = worn    # wears 13619
-   legs      = worn    # wears 16214
-   head      = worn    # wears 12410
-   ...
-   ```
-
-2. Replace `worn` with the number of the item that slot should look like
-   (`torso = 13621`), and save the file. **Mods > Item numbers for
-   transmog** writes and opens `transmog_items.txt` (also in `mods/transmog`): every piece of
-   equipment's number, by slot, with its name in your game's language (read
-   from your ROM). The `# wears` numbers of your other characters work too. `worn` shows what is worn;
-   `empty` shows the slot as if nothing were worn there (`head = empty`: no
-   helmet, the hair shows). (`torso: 13621` works
-   too; what follows a `#` is only a note.) Each slot takes its own kind of
-   item: head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx, feet 17xxx,
-   accessory 18xxx, weapon 19xxx-20xxx, shield 21xxx; a number of another
-   kind is ignored (Reload says so), since the game would make a broken
-   model of it.
-3. Choose **Mods > Reload transmog.ini**. It says how many looks it found,
-   and the party is dressed again at once.
-
-Nothing in your save changes: take `transmog.ini` away (or turn Transmog
-off) and everyone looks as they are. Characters are found by name.
-
-### Outfits
-
-**Mods > Outfits** keeps up to 10 outfits, like the save slots keep saves.
-Each is a small text file of its own in `mods/transmog` (`outfit_01.txt` to
-`outfit_10.txt`): a name and the 8 slots, written as in `transmog.ini`
-(an item number, `worn` or `empty`):
+Looks are chosen as **outfits**: **Mods > Outfits** keeps up to 10, like
+the save slots keep saves. Each is a small text file of its own in
+`mods/transmog` (next to the game): `outfit_01.txt` to `outfit_10.txt`, a
+name and the 8 slots:
 
 ```
 name      = Knight
 torso     = 13003
-head      = 12404
+head      = empty
 legs      = worn
 ...
 ```
 
+Each slot: an item number, `worn` (what is really worn shows) or `empty`
+(as if nothing were worn there: `head = empty`, no helmet, the hair shows);
+a slot not listed is `worn`. Each slot takes its own kind of item: head
+12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx, feet 17xxx, accessory
+18xxx, weapon 19xxx-20xxx, shield 21xxx; a number of another kind is
+ignored, since the game would make a broken model of it. **Mods > Item
+numbers for transmog** writes and opens `transmog_items.txt` (also in
+`mods/transmog`): every piece of equipment's number, by slot, with its name
+in your game's language (read from your ROM).
+
 Choose an outfit, then:
-- **Put it on a party member**: party members 1-4, by name. Their slots in
-  `transmog.ini` take the outfit's, and they are dressed again at once.
+- **Put it on a party member**: party members 1-4, by name; they are
+  dressed again at once.
 - **Save a party member's looks here**: what they look like now, with the
   looks chosen for them and, in the other slots, what they really wear
-  (nothing worn: `empty`).
-- **Edit it** (opens the file), **Name it**, **Empty this outfit**.
+  (nothing worn: `empty`). The easiest way to start one.
+- **Edit it** (opens the file; afterwards **Mods > Reload the outfits**
+  dresses whoever wears it again), **Name it**, **Empty this outfit** (taken
+  off whoever wore it).
 - **Import an outfit file here**: any outfit file (`.txt`), e.g. one someone
   shared; a file that isn't one changes nothing.
 - **Export it to a folder**: writes it there as `<name>.txt`, to share.
 
-The first time (no outfit files yet), the first 4 characters in
-`transmog.ini` with a look chosen become outfits 1-4, named after them.
+The list shows who wears each outfit; its last row takes a party member's
+outfit off. `wearing.ini` (written by the game) keeps who wears which, by
+name. **Mods > How transmog works** shows `mods/transmog/README.txt`, which
+the game writes, inside the game a part at a time, or opens it in a text
+editor.
+
+Nothing in your save changes: turn Transmog off and everyone looks as they
+are.
+
+Before the outfits, the looks were chosen in `transmog.ini` (a section per
+character, a line per slot). The first time a version with outfits starts,
+it turns them into outfits: the first characters with looks become outfits
+1-4 (named after them; an outfit file with the same looks already there is
+used again) and wear them, and `transmog.ini` is renamed `transmog_old.ini`,
+which nothing reads. (One from before the `mods/transmog` folder, next to
+the game, is moved there first.)
 
 How it works and what it covers:
 - The game keeps a cache of each party member's equipment and adds up their

@@ -123,9 +123,10 @@ together; every part can still be changed on its own)
   directions (without the stylus's arrow on the screen).
 - **Single screen**: one screen as big as it gets, switched with a trigger.
 - **Transmog** (Mods menu): a character looks as if they wore other
-  equipment, chosen in `mods/transmog/transmog.ini`, while what they really wear and every
-  number stay the same (see [docs/MODS.md](docs/MODS.md)). Up to 10
-  outfits, each a text file to import and export, put on any party member.
+  equipment, while what they really wear and every number stay the same:
+  up to 10 outfits, each a text file in `mods/transmog` to import and
+  export, put on any party member (see [docs/MODS.md](docs/MODS.md), or
+  Mods > How transmog works in the game).
 - **Cheats** (Cheats menu): *All cheats and codes* has hundreds of cheats
   and Action Replay codes, each checked against your own ROM when the game
   is built: party, battle, items, alchemy, speed and the camera, battling any

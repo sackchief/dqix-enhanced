@@ -65,10 +65,10 @@ static int usable(int slot, int look, int real) {
     if (look < 0 || !fits(slot, look)) return 0;
     return slot != SLOT_WEAPON || (fits(slot, real) && look / 100 == real / 100);
 }
-static int g_ignored;                /* looks in transmog.ini that don't fit their slot */
+static int g_ignored;                /* looks that don't fit their slot */
 int transmog_ignored(void) { return g_ignored; }
 
-typedef struct { uint8_t name[NAME_LEN + 1]; int16_t look[TM_SLOTS], worn[TM_SLOTS]; int seen; } Entry;   /* look: -1 = as worn */
+typedef struct { uint8_t name[NAME_LEN + 1]; int16_t look[TM_SLOTS], worn[TM_SLOTS]; int seen, outfit; } Entry;   /* look: -1 = as worn; outfit: 1..TM_OUTFITS worn, 0 none */
 static Entry g_tm[MAX_CHARS];
 static int g_ntm;
 static int g_on;                     /* the player's switch (Mods > Transmog) */
@@ -86,24 +86,32 @@ static Entry* find(const uint8_t* name, int create) {
     memset(e->name, 0, sizeof e->name);
     strncpy((char*)e->name, (const char*)name, NAME_LEN);
     for (int s = 0; s < TM_SLOTS; s++) e->look[s] = e->worn[s] = -1;
-    e->seen = 0;
+    e->seen = 0; e->outfit = 0;
     return e;
 }
 
-/* ---------------------------------------------------------------- transmog.ini
+/* ---------------------------------------------------------------- wearing.ini
  *   [Riastea]
+ *   outfit    = 3
+ * Who wears which outfit (Mods > Transmog > Outfits writes it): one section per character, by name.
+ * The slots can be in a section too, as in the transmog.ini before the outfits (which tests still use):
  *   torso     = 13621   # wears 13619
- *   legs      = worn    # wears 16214
- * One section per character, by name; "worn" (or a slot not listed) shows
- * what is worn, "empty" shows the slot as if nothing were worn there. "torso: 13621" works too. Item numbers are the ones the DQIX
- * save editor shows. */
-static void outfits_first(void);
+ *   legs      = worn
+ * "worn" (or a slot not listed) shows what is worn, "empty" the slot as if nothing were worn there;
+ * "torso: 13621" works too. Item numbers are the ones the DQIX save editor shows. */
+static void from_transmog_ini(void);
+static int parse_file(const char* path);
 int transmog_load(const char* path) {
     int first_load = path != NULL;
     if (path) snprintf(g_path, sizeof g_path, "%s", path);
-    for (int i = 0; i < g_ntm; i++) for (int s = 0; s < TM_SLOTS; s++) g_tm[i].look[s] = -1;   /* keep what was seen worn */
+    for (int i = 0; i < g_ntm; i++) { for (int s = 0; s < TM_SLOTS; s++) g_tm[i].look[s] = -1; g_tm[i].outfit = 0; }   /* keep what was seen worn */
     g_ignored = 0;
-    FILE* f = g_path[0] ? fopen(g_path, "r") : NULL;
+    if (first_load) from_transmog_ini();
+    return parse_file(g_path);
+}
+static void wear(Entry* e, int n);
+static int parse_file(const char* path) {
+    FILE* f = path[0] ? fopen(path, "r") : NULL;
     if (!f) return 0;
     char line[256];
     Entry* cur = NULL;
@@ -141,6 +149,7 @@ int transmog_load(const char* path) {
         else if (tolower((unsigned char)p[0]) == 'e' && tolower((unsigned char)p[1]) == 'm' && tolower((unsigned char)p[2]) == 'p'
                  && tolower((unsigned char)p[3]) == 't' && tolower((unsigned char)p[4]) == 'y') v = TM_EMPTY;
         for (char* k = key; *k; k++) *k = (char)tolower((unsigned char)*k);
+        if (!strcmp(key, "outfit")) { if (v >= 1 && v <= TM_OUTFITS) wear(cur, v); continue; }
         for (int s = 0; s < TM_SLOTS; s++) {
             if (strcmp(key, g_tm_slot_names[s])) continue;
             if (v >= 0 && !fits(s, v)) { g_ignored++; v = -1; }
@@ -150,7 +159,6 @@ int transmog_load(const char* path) {
     fclose(f);
     int looks = 0;
     for (int i = 0; i < g_ntm; i++) for (int s = 0; s < TM_SLOTS; s++) looks += g_tm[i].look[s] != -1;
-    if (first_load) outfits_first();
     return looks;
 }
 
@@ -158,18 +166,11 @@ int transmog_save(void) {
     if (!g_path[0]) return 0;
     FILE* f = fopen(g_path, "w");
     if (!f) return 0;
-    fprintf(f, "# Transmog (Mods > Transmog): what each character looks like they wear.\n"
-               "# Replace \"worn\" with the number of the item it should look like, e.g. torso = 13621,\n"
-               "# save this file, then Mods > Reload transmog.ini (the party is dressed again at once).\n"
-               "# Each slot takes its own kind: head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx,\n"
-               "# feet 17xxx, accessory 18xxx, weapon 19xxx-20xxx, shield 21xxx. A slot nothing is worn in shows nothing.\n"
-               "# A weapon look is used only on a weapon of the same kind (the same hundreds: a whip, 203xx, for a whip).\n"
-               "# \"worn\": shows what is really worn; \"empty\": shows the slot as if nothing were worn there\n"
-               "# (no helmet: the hair; no armour: what is under it). What is really worn (and every number) doesn't change.\n"
-               "# Numbers: Mods > Item numbers for transmog (transmog_items.txt) lists them all, with names,\n"
-               "# or copy another character's \"# wears\" ones below.\n");
+    fprintf(f, "# Transmog: who wears which outfit (outfit_01.txt ... outfit_10.txt). The game writes this file\n"
+               "# when you put an outfit on (Mods > Outfits); README.txt here says how transmog works.\n");
     for (int i = 0; i < g_ntm; i++) {
-        int any = g_tm[i].seen;
+        if (g_tm[i].outfit) { fprintf(f, "\n[%s]\noutfit    = %d\n", (const char*)g_tm[i].name, g_tm[i].outfit); continue; }
+        int any = 0;                                             /* looks of no outfit (a test's file): kept as slots */
         for (int s = 0; s < TM_SLOTS; s++) any |= g_tm[i].look[s] != -1;
         if (!any) continue;
         fprintf(f, "\n[%s]\n", (const char*)g_tm[i].name);
@@ -240,8 +241,7 @@ int transmog_party_name(int k, uint8_t* name) {
  *   name      = Knight
  *   torso     = 13621
  *   legs      = worn
- * One file per outfit, next to transmog.ini: outfit_01.txt ... outfit_10.txt. The slots as in
- * transmog.ini; a slot not listed: as worn. */
+ * One file per outfit, next to wearing.ini: outfit_01.txt ... outfit_10.txt. A slot not listed: as worn. */
 void transmog_outfit_path(int n, char* out, int size) {
     const char* sl = strrchr(g_path, '/'); const char* bs = strrchr(g_path, '\\'); if (bs > sl) sl = bs;
     int dir = sl ? (int)(sl - g_path + 1) : 0;
@@ -314,25 +314,76 @@ void transmog_outfit_take(const uint8_t* name, TmOutfit* o) {
         o->look[s] = (int16_t)v;
     }
 }
-void transmog_outfit_put_on(const uint8_t* name, const TmOutfit* o) {
-    for (int s = 0; s < TM_SLOTS; s++) transmog_set(name, s, o->look[s]);
+static void wear(Entry* e, int n) {                            /* outfit n's looks on e (no file: as worn) */
+    TmOutfit o; char p[600];
+    transmog_outfit_path(n, p, sizeof p);
+    transmog_outfit_read(p, &o);
+    for (int s = 0; s < TM_SLOTS; s++) e->look[s] = o.look[s];
+    e->outfit = n;
+}
+void transmog_wear(const uint8_t* name, int n) {
+    Entry* e = find(name, n > 0);
+    if (!e) return;
+    if (n > 0 && n <= TM_OUTFITS) wear(e, n);
+    else { e->outfit = 0; for (int s = 0; s < TM_SLOTS; s++) e->look[s] = -1; }
     transmog_save();
     transmog_refresh();
 }
-/* The first time (no outfit file yet): the first characters in transmog.ini with a look become outfits 1-4. */
-static void outfits_first(void) {
-    char p[600];
-    for (int n = 1; n <= TM_OUTFITS; n++) { transmog_outfit_path(n, p, sizeof p); FILE* f = fopen(p, "r"); if (f) { fclose(f); return; } }
-    int n = 1;
-    for (int i = 0; i < g_ntm && n <= TM_PARTY; i++) {
-        int any = 0; for (int s = 0; s < TM_SLOTS; s++) any |= g_tm[i].look[s] != -1;
-        if (!any) continue;
-        TmOutfit o; memset(&o, 0, sizeof o);
-        snprintf(o.name, sizeof o.name, "%s", (const char*)g_tm[i].name);
-        for (int s = 0; s < TM_SLOTS; s++) o.look[s] = g_tm[i].look[s];
-        transmog_outfit_path(n++, p, sizeof p);
-        transmog_outfit_write(p, &o);
+int transmog_wearing(const uint8_t* name) { Entry* e = find(name, 0); return e ? e->outfit : 0; }
+void transmog_worn_by(int n, char* out, int size) {
+    int w = 0; out[0] = 0;
+    for (int i = 0; i < g_ntm && w < size; i++)
+        if (g_tm[i].outfit == n) w += snprintf(out + w, (size_t)(size - w), "%s%s", w ? ", " : "", (const char*)g_tm[i].name);
+}
+void transmog_outfit_emptied(int n) {                           /* its file is gone: no one wears it */
+    int any = 0;
+    for (int i = 0; i < g_ntm; i++) if (g_tm[i].outfit == n) { any = 1; g_tm[i].outfit = 0; for (int s = 0; s < TM_SLOTS; s++) g_tm[i].look[s] = -1; }
+    if (any) { transmog_save(); transmog_refresh(); }
+}
+
+/* Before the outfits, each character's looks were in transmog.ini (next to wearing.ini). The first time
+ * (no wearing.ini yet) they become outfits, the characters wear them, and transmog.ini is renamed
+ * transmog_old.ini (the game doesn't read it anymore). The first characters with looks: outfits 1-4
+ * (an outfit file with the same looks is used again; more characters take the next empty ones). */
+static void sibling(const char* file, char* out, size_t size) {
+    const char* sl = strrchr(g_path, '/'); const char* bs = strrchr(g_path, '\\'); if (bs > sl) sl = bs;
+    int dir = sl ? (int)(sl - g_path + 1) : 0;
+    snprintf(out, size, "%.*s%s", dir, g_path, file);
+}
+static void from_transmog_ini(void) {
+    char old[600], renamed[600];
+    FILE* w = fopen(g_path, "r");
+    if (w) { fclose(w); return; }                               /* wearing.ini there: done before */
+    sibling("transmog.ini", old, sizeof old);
+    FILE* f = fopen(old, "r");
+    if (!f) return;
+    fclose(f);
+    parse_file(old);
+    for (int i = 0; i < g_ntm; i++) {
+        Entry* e = &g_tm[i];
+        int any = 0; for (int s = 0; s < TM_SLOTS; s++) any |= e->look[s] != -1;
+        if (!any || e->outfit) continue;
+        int empty = 0, same = 0;
+        for (int n = 1; n <= TM_OUTFITS && !same; n++) {
+            char p[600]; TmOutfit o; transmog_outfit_path(n, p, sizeof p);
+            if (!transmog_outfit_read(p, &o)) { if (!empty) empty = n; continue; }
+            same = n; for (int s = 0; s < TM_SLOTS; s++) if (o.look[s] != e->look[s]) same = 0;
+        }
+        int n = same ? same : empty;
+        if (!n) continue;                                        /* (all 10 taken: stays in transmog_old.ini) */
+        if (!same) {
+            TmOutfit o; memset(&o, 0, sizeof o);
+            snprintf(o.name, sizeof o.name, "%s", (const char*)e->name);
+            for (int s = 0; s < TM_SLOTS; s++) o.look[s] = e->look[s];
+            char p[600]; transmog_outfit_path(n, p, sizeof p);
+            if (!transmog_outfit_write(p, &o)) continue;
+        }
+        e->outfit = n;
     }
+    if (!transmog_save()) return;
+    sibling("transmog_old.ini", renamed, sizeof renamed);
+    remove(renamed);
+    rename(old, renamed);
 }
 
 /* ---------------------------------------------------------------- the hooks
@@ -415,7 +466,7 @@ static void test_reload(void) {
         }
     }
     while (next < n && g_frame >= (unsigned long long)at[next]) {
-        if (!strncmp(file[next], "write=", 6)) {               /* "frame:write=file": as Choose the looks */
+        if (!strncmp(file[next], "write=", 6)) {               /* "frame:write=file": the file written again */
             snprintf(g_path, sizeof g_path, "%s", file[next] + 6);
             transmog_load(NULL); transmog_save();
             next++;
@@ -447,7 +498,7 @@ void wrap_look_items(Cpu* c) {
     if (!d) return;
     uint8_t name[NAME_LEN + 1];
     read_name(d, name);
-    Entry* e = find(name, 1);                                   /* remembers what they wear, for transmog.ini */
+    Entry* e = find(name, 1);                                   /* remembers what they wear (Save a party member's looks) */
     if (!e) return;
     e->seen = 1;
     for (int s = 0; s < TM_SLOTS; s++) e->worn[s] = (int16_t)mem_read16(out + 2u * (uint32_t)SLOT_INDEX[s]);
