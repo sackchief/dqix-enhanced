@@ -16,6 +16,7 @@
  * The ARM7 runs as a second CPU: arm7_run() switches from whichever ARM9
  * thread is running to the current ARM7 thread; arm7_yield() switches back.
  */
+#include "shadow.h"
 #include <string.h>
 #include "nds.h"
 #include "coro.h"
@@ -157,6 +158,7 @@ static void switch_to(ThreadSys* ts, uint32_t ctx) {
     Thread* t = find(ts, ctx);
     uint32_t resume = b->r32(ctx + 0x40);
     if (t == cur) { LOG_WARN("%s thread %08x switching to itself\n", k->name, ctx); return; }
+    if (g_shadow) shadow_stop("a thread switch");                 /* (shadow.c: can't be undone) */
     int resumable = t && (resume == ts->resume_saved || resume == RESUME_IRQ);
     cur->cpu = *k->cpu;
     g_thread_switches++;

@@ -30,6 +30,11 @@ most; the oldest go first, and sessions of versions older than the 6 newest).
 
 - **Download them** (Windows): `tools/research/fetch-research.bat` puts the
   new ones in `research-sessions/` (never committed).
+  `tools/research/schedule-fetch-research.bat` makes Windows do it every day
+  by itself (4 am, or when the PC is next on; `... remove` stops it). Each
+  run adds a line to `research-sessions/fetch-log.txt`. The relay drops the
+  oldest sessions when its storage is full, so the downloaded copies are the
+  permanent ones.
 - **Replay one:** `tools/research/replay.sh <session.zip> <game folder>`
   (a built game: `dqix`, `data/dqix.nds`, `data/code`). It says whether it
   reproduced: the same functions ran and the save at the end is the same.
