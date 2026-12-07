@@ -100,6 +100,35 @@ same. Turned on and off with **Mods > Transmog**.
 Nothing in your save changes: take `transmog.ini` away (or turn Transmog
 off) and everyone looks as they are. Characters are found by name.
 
+### Outfits
+
+**Mods > Outfits** keeps up to 10 outfits, like the save slots keep saves.
+Each is a small text file of its own in `mods/transmog` (`outfit_01.txt` to
+`outfit_10.txt`): a name and the 8 slots, written as in `transmog.ini`
+(an item number, `worn` or `empty`):
+
+```
+name      = Knight
+torso     = 13003
+head      = 12404
+legs      = worn
+...
+```
+
+Choose an outfit, then:
+- **Put it on a party member**: party members 1-4, by name. Their slots in
+  `transmog.ini` take the outfit's, and they are dressed again at once.
+- **Save a party member's looks here**: what they look like now, with the
+  looks chosen for them and, in the other slots, what they really wear
+  (nothing worn: `empty`).
+- **Edit it** (opens the file), **Name it**, **Empty this outfit**.
+- **Import an outfit file here**: any outfit file (`.txt`), e.g. one someone
+  shared; a file that isn't one changes nothing.
+- **Export it to a folder**: writes it there as `<name>.txt`, to share.
+
+The first time (no outfit files yet), the first 4 characters in
+`transmog.ini` with a look chosen become outfits 1-4, named after them.
+
 How it works and what it covers:
 - The game keeps a cache of each party member's equipment and adds up their
   numbers from it, so the cache always holds what is really worn. When the

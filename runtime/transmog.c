@@ -97,7 +97,9 @@ static Entry* find(const uint8_t* name, int create) {
  * One section per character, by name; "worn" (or a slot not listed) shows
  * what is worn, "empty" shows the slot as if nothing were worn there. "torso: 13621" works too. Item numbers are the ones the DQIX
  * save editor shows. */
+static void outfits_first(void);
 int transmog_load(const char* path) {
+    int first_load = path != NULL;
     if (path) snprintf(g_path, sizeof g_path, "%s", path);
     for (int i = 0; i < g_ntm; i++) for (int s = 0; s < TM_SLOTS; s++) g_tm[i].look[s] = -1;   /* keep what was seen worn */
     g_ignored = 0;
@@ -148,6 +150,7 @@ int transmog_load(const char* path) {
     fclose(f);
     int looks = 0;
     for (int i = 0; i < g_ntm; i++) for (int s = 0; s < TM_SLOTS; s++) looks += g_tm[i].look[s] != -1;
+    if (first_load) outfits_first();
     return looks;
 }
 
@@ -221,6 +224,115 @@ static uint32_t object_chardata(int i) {
 static void read_name(uint32_t d, uint8_t* name) {
     memset(name, 0, NAME_LEN + 1);
     for (int i = 0; i < NAME_LEN; i++) { name[i] = mem_read8(d + CHAR_NAME + (uint32_t)i); if (!name[i]) break; }
+}
+/* Party member k (0..3, the game objects' first four): its name, for the Outfits window. */
+int transmog_party_name(int k, uint8_t* name) {
+    memset(name, 0, NAME_LEN + 1);
+    if (k < 0 || k >= TM_PARTY) return 0;
+    uint32_t d = object_chardata(k);
+    if (!d) return 0;
+    read_name(d, name);
+    return name_ok(name);
+}
+
+/* ---------------------------------------------------------------- outfits
+ *   # ... (comments)
+ *   name      = Knight
+ *   torso     = 13621
+ *   legs      = worn
+ * One file per outfit, next to transmog.ini: outfit_01.txt ... outfit_10.txt. The slots as in
+ * transmog.ini; a slot not listed: as worn. */
+void transmog_outfit_path(int n, char* out, int size) {
+    const char* sl = strrchr(g_path, '/'); const char* bs = strrchr(g_path, '\\'); if (bs > sl) sl = bs;
+    int dir = sl ? (int)(sl - g_path + 1) : 0;
+    snprintf(out, (size_t)size, "%.*soutfit_%02d.txt", dir, g_path, n);
+}
+static int parse_look(const char* p) {                          /* a number, "empty", or -1 (worn) */
+    while (isspace((unsigned char)*p)) p++;
+    if (isdigit((unsigned char)*p)) return atoi(p);
+    if (!strncmp(p, "empty", 5) || !strncmp(p, "Empty", 5)) return TM_EMPTY;
+    return -1;
+}
+int transmog_outfit_read(const char* path, TmOutfit* o) {
+    memset(o, 0, sizeof *o);
+    for (int s = 0; s < TM_SLOTS; s++) o->look[s] = -1;
+    FILE* f = fopen(path, "r");
+    if (!f) return 0;
+    char line[256]; int keys = 0, first = 1;
+    while (fgets(line, sizeof line, f)) {
+        char* p = line;
+        if (first && (uint8_t)p[0] == 0xEF && (uint8_t)p[1] == 0xBB && (uint8_t)p[2] == 0xBF) p += 3;   /* UTF-8 BOM */
+        first = 0;
+        while (isspace((unsigned char)*p)) p++;
+        if (*p == '#' || *p == ';' || !*p) continue;
+        char key[32] = { 0 }; int n = 0;
+        if (sscanf(p, "%31[A-Za-z] %n", key, &n) != 1) continue;
+        p += n;
+        if (*p != '=' && *p != ':') continue;
+        p++;
+        for (char* k = key; *k; k++) *k = (char)tolower((unsigned char)*k);
+        if (!strcmp(key, "name")) {
+            while (*p == ' ' || *p == '\t') p++;
+            snprintf(o->name, sizeof o->name, "%s", p);
+            o->name[strcspn(o->name, "\r\n")] = 0;
+            keys++;
+            continue;
+        }
+        char* c = strpbrk(p, "#;"); if (c) *c = 0;
+        for (int s = 0; s < TM_SLOTS; s++) {
+            if (strcmp(key, g_tm_slot_names[s])) continue;
+            int v = parse_look(p);
+            if (v >= 0 && !fits(s, v)) v = -1;                  /* (a number of another kind: as worn) */
+            o->look[s] = (int16_t)v; keys++;
+        }
+    }
+    fclose(f);
+    return keys > 0;
+}
+int transmog_outfit_write(const char* path, const TmOutfit* o) {
+    FILE* f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, "# A transmog outfit (DQIX Enhanced: Mods > Transmog > Outfits). Share it as it is; Import there\n"
+               "# puts one into a slot. Each slot: an item number (transmog_items.txt lists them), \"worn\" (what is\n"
+               "# really worn) or \"empty\" (as if nothing were worn there). head 12xxx, torso 13xxx, arms 14xxx-15xxx,\n"
+               "# legs 16xxx, feet 17xxx, accessory 18xxx, weapon 19xxx-20xxx (only on a weapon of the same kind), shield 21xxx.\n");
+    fprintf(f, "name      = %s\n", o->name);
+    for (int s = 0; s < TM_SLOTS; s++) {
+        if (o->look[s] >= 0) fprintf(f, "%-9s = %d\n", g_tm_slot_names[s], o->look[s]);
+        else fprintf(f, "%-9s = %s\n", g_tm_slot_names[s], o->look[s] == TM_EMPTY ? "empty" : "worn");
+    }
+    fclose(f);
+    return 1;
+}
+void transmog_outfit_take(const uint8_t* name, TmOutfit* o) {
+    memset(o, 0, sizeof *o);
+    snprintf(o->name, sizeof o->name, "%s", (const char*)name);
+    Entry* e = find(name, 0);                                    /* what they look like now: a slot shown "worn" */
+    for (int s = 0; s < TM_SLOTS; s++) {                         /* takes what is really worn there (nothing: empty) */
+        int v = transmog_get(name, s);
+        if (v == -1 && e && e->seen) v = fits(s, e->worn[s]) ? e->worn[s] : TM_EMPTY;
+        o->look[s] = (int16_t)v;
+    }
+}
+void transmog_outfit_put_on(const uint8_t* name, const TmOutfit* o) {
+    for (int s = 0; s < TM_SLOTS; s++) transmog_set(name, s, o->look[s]);
+    transmog_save();
+    transmog_refresh();
+}
+/* The first time (no outfit file yet): the first characters in transmog.ini with a look become outfits 1-4. */
+static void outfits_first(void) {
+    char p[600];
+    for (int n = 1; n <= TM_OUTFITS; n++) { transmog_outfit_path(n, p, sizeof p); FILE* f = fopen(p, "r"); if (f) { fclose(f); return; } }
+    int n = 1;
+    for (int i = 0; i < g_ntm && n <= TM_PARTY; i++) {
+        int any = 0; for (int s = 0; s < TM_SLOTS; s++) any |= g_tm[i].look[s] != -1;
+        if (!any) continue;
+        TmOutfit o; memset(&o, 0, sizeof o);
+        snprintf(o.name, sizeof o.name, "%s", (const char*)g_tm[i].name);
+        for (int s = 0; s < TM_SLOTS; s++) o.look[s] = g_tm[i].look[s];
+        transmog_outfit_path(n++, p, sizeof p);
+        transmog_outfit_write(p, &o);
+    }
 }
 
 /* ---------------------------------------------------------------- the hooks

@@ -2623,6 +2623,15 @@ static int is_save_name(const char* n) {
     return !strcasecmp(e, ".sav") || !strcasecmp(e, ".dsv") || !strcasecmp(e, ".bin");
 #endif
 }
+/* The files browse() lists: saves, or (g_browse_ext set) files with that ending (".txt": outfits). */
+static const char* g_browse_ext;
+static int browse_wants(const char* name) {
+    if (!g_browse_ext) return is_save_name(name);
+    size_t l = strlen(name), e = strlen(g_browse_ext);
+    if (l <= e) return 0;
+    for (size_t i = 0; i < e; i++) if (tolower((unsigned char)name[l - e + i]) != tolower((unsigned char)g_browse_ext[i])) return 0;
+    return 1;
+}
 static int list_folder(const char* dir, DirEnt* out, int max, int folders_only) {
     int n = 0;
 #ifdef _WIN32
@@ -2632,7 +2641,7 @@ static int list_folder(const char* dir, DirEnt* out, int max, int folders_only) 
     do {
         if (fd.name[0] == '.' || (fd.attrib & (_A_HIDDEN | _A_SYSTEM))) continue;
         int d = (fd.attrib & _A_SUBDIR) != 0;
-        if (!d && (folders_only || !is_save_name(fd.name))) continue;
+        if (!d && (folders_only || !browse_wants(fd.name))) continue;
         if (n < max) { snprintf(out[n].name, sizeof out[n].name, "%s", fd.name); out[n].dir = d; out[n].size = (long long)fd.size; n++; }
     } while (_findnext(h, &fd) == 0);
     _findclose(h);
@@ -2645,7 +2654,7 @@ static int list_folder(const char* dir, DirEnt* out, int max, int folders_only) 
         char p[1300]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         struct stat st; if (stat(p, &st) != 0) continue;
         int isd = S_ISDIR(st.st_mode);
-        if (!isd && (folders_only || !is_save_name(e->d_name))) continue;
+        if (!isd && (folders_only || !browse_wants(e->d_name))) continue;
         if (n < max) { snprintf(out[n].name, sizeof out[n].name, "%s", e->d_name); out[n].dir = isd; out[n].size = (long long)st.st_size; n++; }
     }
     closedir(d);
@@ -2687,7 +2696,8 @@ static int browse(const char* title, int folder, char* out, size_t outn) {
         for (int i = 0; i < n; i++) { items[i] = itxt[i]; rights[i] = rtxt[i]; }
         char t[1200]; snprintf(t, sizeof t, "%s: %s", title, dir);
         int r = list_run(t, items, rights, n, folder ? 0 : (n > 5 ? 5 : 0), folder ? "A / Enter: open a folder, or Save it here     B / Esc: cancel"
-                                                                            : "A / Enter: open a folder or choose a save     B / Esc: cancel");
+                                                                            : g_browse_ext ? "A / Enter: open a folder or choose a file     B / Esc: cancel"
+                                                                                   : "A / Enter: open a folder or choose a save     B / Esc: cancel");
         if (r < 0) return 0;
         if (kind[r] == 4) { snprintf(out, outn, "%s", dir); return 1; }
         if (kind[r] == 1) { char* e = strrchr(dir, PATH_SEP); if (e && e > dir && !(e == dir + 2 && dir[1] == ':')) *e = 0; else if (e) e[1] = 0; continue; }
@@ -3836,6 +3846,133 @@ static void preset_apply(int id) {
                                         "Classic, the DS shown", "Classic, side by side", "Classic, small screen in the corner", "Classic, two monitors" };
     notice("%s", NAME[id - MI_P_BASIC]);
 }
+/* Mods > Transmog > Outfits: up to TM_OUTFITS looks, each in a file of its own (transmog.h), built like
+ * the save slots: choose one, then put it on a party member, save one's looks in it, edit, name, import,
+ * export or empty it. */
+static void outfit_label(int n, const TmOutfit* o, int exists, char* out, size_t sz) {
+    if (!exists) { snprintf(out, sz, "%d   (empty)", n); return; }
+    snprintf(out, sz, "%d   %s", n, o->name[0] ? o->name : "(no name)");
+}
+static void outfit_summary(const TmOutfit* o, char* out, size_t sz) {
+    out[0] = 0; size_t w = 0; int k = 0;
+    for (int s = 0; s < TM_SLOTS; s++) {
+        if (o->look[s] == -1) continue;
+        w += (size_t)snprintf(out + w, w < sz ? sz - w : 0, "%s%s", k++ ? ", " : "", g_tm_slot_names[s]);
+        if (w >= sz) break;
+    }
+    if (!k) snprintf(out, sz, "all as worn");
+    else if (k == TM_SLOTS) snprintf(out, sz, "every slot");
+}
+/* which party member (0..3), or -1; names: the party's, for the list */
+static int pick_member(const char* title, uint8_t names[TM_PARTY][17]) {
+    static char lab[TM_PARTY][40]; const char* items[TM_PARTY]; int idx[TM_PARTY], n = 0;
+    for (int k = 0; k < TM_PARTY; k++) {
+        if (!transmog_party_name(k, names[k])) continue;
+        snprintf(lab[n], sizeof lab[n], "%d   %s", k + 1, (const char*)names[k]);
+        items[n] = lab[n]; idx[n] = k; n++;
+    }
+    if (!n) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "There is no party yet: load your adventure first.", g_win); return -1; }
+    int r = list_run(title, items, NULL, n, 0, "A / Enter: choose     B / Esc: back");
+    return r < 0 ? -1 : idx[r];
+}
+static void transmog_outfits(void) {
+    if (session_requested()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Transmog is off while playing together.", g_win); return; }
+    if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Outfits are chosen inside the game window (Enhanced mode).", g_win); return; }
+    transmog_load(NULL);                                         /* (edits to transmog.ini not reloaded yet) */
+    int sel = 0;
+    for (;;) {
+        static char itxt[TM_OUTFITS][80], rtxt[TM_OUTFITS][100]; const char* items[TM_OUTFITS]; const char* rights[TM_OUTFITS];
+        TmOutfit all[TM_OUTFITS]; int have[TM_OUTFITS];
+        for (int i = 0; i < TM_OUTFITS; i++) {
+            char p[600]; transmog_outfit_path(i + 1, p, sizeof p);
+            have[i] = transmog_outfit_read(p, &all[i]);
+            outfit_label(i + 1, &all[i], have[i], itxt[i], sizeof itxt[i]);
+            if (have[i]) outfit_summary(&all[i], rtxt[i], sizeof rtxt[i]); else rtxt[i][0] = 0;
+            items[i] = itxt[i]; rights[i] = rtxt[i];
+        }
+        int r = list_run("Outfits: looks to put on any party member", items, rights, TM_OUTFITS, sel,
+                         "A / Enter: choose an outfit     B / Esc: back");
+        if (r < 0) return;
+        sel = r;
+        int n = r + 1; TmOutfit o = all[r]; int exists = have[r];
+        char path[600]; transmog_outfit_path(n, path, sizeof path);
+        char title[120]; outfit_label(n, &o, exists, title, sizeof title);
+        enum { A_PUT, A_TAKE, A_EDIT, A_NAME, A_IMPORT, A_EXPORT, A_EMPTY, A_BACK };
+        const char* opt[8]; int act[8], k = 0;
+#define OPT(a, t) do { opt[k] = t; act[k] = a; k++; } while (0)
+        if (exists) OPT(A_PUT, "Put it on a party member");
+        OPT(A_TAKE, exists ? "Save a party member's looks here (replaces it)" : "Save a party member's looks here");
+        if (exists) { OPT(A_EDIT, "Edit it (item numbers, in a text editor)"); OPT(A_NAME, "Name it"); }
+        OPT(A_IMPORT, "Import an outfit file here...");
+        if (exists) { OPT(A_EXPORT, "Export it to a folder..."); OPT(A_EMPTY, "Empty this outfit"); }
+        OPT(A_BACK, "Back");
+#undef OPT
+        int c = list_run(title, opt, NULL, k, 0, "A / Enter: choose     B / Esc: back");
+        if (c < 0 || act[c] == A_BACK) continue;
+        uint8_t names[TM_PARTY][17]; char text[400];
+        switch (act[c]) {
+        case A_PUT: {
+            int m = pick_member("Put it on", names);
+            if (m < 0) break;
+            transmog_outfit_put_on(names[m], &o);
+            notice(transmog_active() ? "%s wears outfit %d now" : "%s: outfit %d (Mods > Transmog is off: shown when it's on)", (const char*)names[m], n);
+            break;
+        }
+        case A_TAKE: {
+            int m = pick_member("Save the looks of", names);
+            if (m < 0) break;
+            if (exists) { snprintf(text, sizeof text, "Replace outfit %d (%s) with %s's looks?", n, o.name, (const char*)names[m]);
+                          if (!ask_yes("Outfits", text, "Replace it")) break; }
+            TmOutfit t; transmog_outfit_take(names[m], &t);
+            if (!transmog_outfit_write(path, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win); break; }
+            notice("Outfit %d: %s's looks", n, (const char*)names[m]);
+            break;
+        }
+        case A_EDIT:
+            open_folder(path);
+            notice("outfit_%02d.txt: change the numbers, save, then put it on again", n);
+            break;
+        case A_NAME: {
+            char* t = ask_text_any("Name this outfit", "A name for this outfit:", o.name, 40);
+            if (t) { snprintf(o.name, sizeof o.name, "%s", t); free(t); transmog_outfit_write(path, &o); }
+            break;
+        }
+        case A_IMPORT: {
+            char from[1024]; TmOutfit t;
+            g_browse_ext = ".txt";
+            int got = browse("Import an outfit from", 0, from, sizeof from);
+            g_browse_ext = NULL;
+            if (got != 1) break;
+            if (!transmog_outfit_read(from, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "That file isn't an outfit (no name or slots in it). Nothing was changed.", g_win); break; }
+            if (exists) { snprintf(text, sizeof text, "Replace outfit %d (%s) with the imported one?", n, o.name);
+                          if (!ask_yes("Outfits", text, "Replace it")) break; }
+            if (!t.name[0]) { const char* b = strrchr(from, PATH_SEP); snprintf(t.name, sizeof t.name, "%.*s", (int)strcspn(b ? b + 1 : from, "."), b ? b + 1 : from); }
+            if (!transmog_outfit_write(path, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win); break; }
+            notice("Outfit %d: %s (imported)", n, t.name);
+            break;
+        }
+        case A_EXPORT: {
+            char dir[1000];
+            if (browse("Export the outfit to", 1, dir, sizeof dir) != 1) break;
+            char base[48]; size_t w = 0;                         /* a file name from its name (letters, digits, - and _) */
+            for (const char* q = o.name; *q && w < sizeof base - 1; q++)
+                base[w++] = isalnum((unsigned char)*q) || *q == '-' || *q == '_' ? *q : '_';
+            base[w] = 0;
+            char to[1100]; snprintf(to, sizeof to, "%s%c%s.txt", dir, PATH_SEP, w ? base : "outfit");
+            if (!transmog_outfit_write(to, &o)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "That folder couldn't be written to.", g_win); break; }
+            notice("Exported: %s", to);
+            break;
+        }
+        case A_EMPTY:
+            snprintf(text, sizeof text, "Empty outfit %d (%s)?\n\nIts file is deleted; party members wearing it keep their looks.", n, o.name);
+            if (!ask_yes("Outfits", text, "Empty it")) break;
+            remove(path);
+            notice("Outfit %d is empty", n);
+            break;
+        }
+    }
+}
+
 static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
@@ -4033,6 +4170,8 @@ static void do_action(int id) {
             "Choose the looks opens transmog.ini (in mods/transmog next to the game) with each character you have met, a line per slot and what is worn there; "
             "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "
             "then Reload transmog.ini: the party is dressed again at once. "
+            "Outfits keeps up to 10 looks, each a text file (mods/transmog/outfit_01.txt ...): put one on any party member, "
+            "save a party member's looks in one, or import and export them to share. "
             "Your save isn't changed. While playing together (Wireless) everyone looks as they are.", g_win);
         break;
     case MI_HD_TEXT:
@@ -4052,6 +4191,7 @@ static void do_action(int id) {
     case MI_SAVE_EXPORT: save_export(); break;
     case MI_SAVE_IMPORT: save_import(); break;
     case MI_SAVE_SLOTS: save_slots(); break;
+    case MI_TMOUTFITS: transmog_outfits(); break;           /* Mods > Transmog > Outfits (like the save slots) */
     case MI_OUTLINE0: case MI_OUTLINE0 + 1: case MI_OUTLINE0 + 2:
         g_gl_outline = id == MI_OUTLINE0 ? 1 : id == MI_OUTLINE0 + 1 ? 2 : 0;
         notice("Outlines: %s", g_gl_outline == 1 ? "thin" : g_gl_outline == 2 ? "medium" : "like the DS");

@@ -185,6 +185,7 @@ const MenuItem g_menu_items[] = {
         SEP,
         IT(MI_TRANSMOG, "Tr&ansmog: characters look as if they wore other equipment", NULL),
         IT(MI_TMEDIT, "C&hoose the looks (transmog.ini)...", NULL),
+        IT(MI_TMOUTFITS, "Out&fits (up to 10, to put on any party member)...", NULL),
         IT(MI_TMRELOAD, "Reload transmog.in&i", NULL),
         IT(MI_TMITEMS, "Item &numbers for transmog (transmog_items.txt)...", NULL),
         SEP,
