@@ -272,12 +272,24 @@ static int battle_won(void) {
     char now[8][64];
     return g_nnames && enemy_info_battle_names(now, 8) == 0;
 }
+/* A line with the damage a hit did ("Does 86 points of damage to ...", "Dem Uri-Geier werden 86 Punkte
+ * Schaden zugefuegt", "Il Magigrifo ha subito 86 punti di danno!"): the hit's, so as the line before (who
+ * struck), whoever's name it starts with; the same in every language. */
+static int damage_line(const char* s) {
+    static const char* const W[] = { "damage", "d\xc3\xa9g\xc3\xa2ts", "Schaden", "danno", "da\xc3\xb1o" };
+    int digit = 0; for (const char* p = s; *p; p++) if (*p >= '0' && *p <= '9') { digit = 1; break; }
+    if (!digit) return 0;
+    for (size_t i = 0; i < sizeof W / sizeof W[0]; i++) if (strstr(s, W[i])) return 1;
+    return 0;
+}
 static int kind_of(const char* s) {
     char now[8][64]; int n = enemy_info_battle_names(now, 8);
-    for (int i = 0; i < n; i++) {
+    if (damage_line(s)) n = -n - 1;                             /* (the names still taken in below; the colour: as before) */
+    for (int i = 0; i < (n < 0 ? -n - 1 : n); i++) {
         int seen = 0; for (int j = 0; j < g_nnames; j++) if (!strcmp(g_names[j], now[i])) { seen = 1; break; }
         if (!seen && g_nnames < 16) snprintf(g_names[g_nnames++], 64, "%s", now[i]);
     }
+    if (n < 0) return -1;                                       /* a hit's damage: as the line before */
     for (int i = 0; i < g_nnames; i++) if (starts_with_name(s, g_names[i])) return K_MONSTER;
     if (!n && g_nnames) return K_PARTY;                         /* no monster left: the rewards are the party's */
     for (uint32_t i = 0; i < 4; i++) {                          /* the party: [object + 0x150] + 0x3C, its name */
@@ -329,18 +341,47 @@ static void add(const char* s) {
     if (log) fprintf(stderr, "battlelog f%llu [%s] %s\n", (unsigned long long)g_frame, g_kind == K_MONSTER ? "monster" : "party", s);
 }
 
-/* The game's codes in its text, written as "<DE99>" ... "<DE66>" (the German text's colour for an ability's
- * name, and back): hex digits between < and >, taken out (the game draws them as colours, not letters). */
+/* The game's punctuation written as codes in its text (as text_hd_glyphs.c names them): French's "<!>"
+ * (a space and !), Spanish's "<^!>" (¡), German's quotation marks "<DE99>" ... "<DE66>" (\u201e ... \u201c),
+ * and so on, made the letters they stand for; another code of hex digits (2-8) between < and > is left out. */
+static const struct { const char* code; const char* text; int fr_space; } CODES[] = {
+    { "<!>", "!", 1 }, { "<?>", "?", 1 }, { "<:>", ":", 1 }, { "<;>", ";", 1 }, { "<%>", "%", 1 },
+    { "<!_>", "!", 0 }, { "<?_>", "?", 0 }, { "<:_>", ":", 0 }, { "<;_>", ";", 0 }, { "<%_>", "%", 0 }, { "<_%_>", "%", 0 },
+    { "<,_>", ",", 0 }, { "<_,>", ",", 0 }, { "<,>", ",", 0 },
+    { "<^!>", "\xc2\xa1", 0 }, { "<^?>", "\xc2\xbf", 0 }, { "<_^!>", "\xc2\xa1", 0 }, { "<_^?>", "\xc2\xbf", 0 },
+    { "<^!_>", "\xc2\xa1", 0 }, { "<^?_>", "\xc2\xbf", 0 },
+    { "<DE99>", "\xe2\x80\x9e", 0 }, { "<DE66>", "\xe2\x80\x9c", 0 },
+    { "<,,>", "\xe2\x80\x9e", 0 }, { "<_,,>", "\xe2\x80\x9e", 0 }, { "<,,_>", "\xe2\x80\x9e", 0 },
+    { "<66>", "\xe2\x80\x9c", 0 }, { "<99>", "\xe2\x80\x9d", 0 }, { "<_66>", "\xe2\x80\x9c", 0 }, { "<_99>", "\xe2\x80\x9d", 0 },
+    { "<66_>", "\xe2\x80\x9c", 0 }, { "<99_>", "\xe2\x80\x9d", 0 },
+    { "<6>", "\xe2\x80\x98", 0 }, { "<9>", "\xe2\x80\x99", 0 }, { "<_6>", "\xe2\x80\x98", 0 }, { "<_9>", "\xe2\x80\x99", 0 },
+    { "<6_>", "\xe2\x80\x98", 0 }, { "<9_>", "\xe2\x80\x99", 0 }, { "<1>", "\xe2\x80\x99", 0 },
+    { "<...>", "\xe2\x80\xa6", 0 }, { "<..._>", "\xe2\x80\xa6", 0 }, { "<-->", "\xe2\x80\x94", 0 }, { "<->", "-", 0 },
+    { "<<<>", "\xc2\xab", 0 }, { "<>>>", "\xc2\xbb", 0 }, { "<x>", "\xc3\x97", 0 },
+};
+static int lang(void);
 static void strip_codes(char* s) {
-    char* w = s;
-    for (const char* r = s; *r; ) {
+    char out[MSG_MAX]; size_t w = 0;
+    int fr = lang() == 2;
+    for (const char* r = s; *r && w < sizeof out - 8; ) {
         if (*r == '<') {
+            size_t k = 0;
+            for (; k < sizeof CODES / sizeof CODES[0]; k++) {
+                size_t n = strlen(CODES[k].code);
+                if (!strncmp(r, CODES[k].code, n)) {
+                    if (fr && CODES[k].fr_space && w && out[w - 1] != ' ') out[w++] = ' ';
+                    for (const char* t = CODES[k].text; *t && w < sizeof out - 1; t++) out[w++] = *t;
+                    r += n; break;
+                }
+            }
+            if (k < sizeof CODES / sizeof CODES[0]) continue;
             const char* q = r + 1; while (isxdigit((unsigned char)*q)) q++;
             if (*q == '>' && q - r - 1 >= 2 && q - r - 1 <= 8) { r = q + 1; continue; }
         }
-        *w++ = *r++;
+        out[w++] = *r++;
     }
-    *w = 0;
+    out[w] = 0;
+    memcpy(s, out, w + 1);
 }
 
 /* A message's lines: ended by 01 FF (any byte under 32 before an FF) or a line break, the game's letters made
