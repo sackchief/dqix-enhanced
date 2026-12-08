@@ -91,7 +91,7 @@ static Entry* find(const uint8_t* name, int create) {
 /* ---------------------------------------------------------------- wearing.ini
  *   [Riastea]
  *   outfit    = 3
- * Who wears which outfit (Mods > Transmog > Outfits writes it): one section per character, by name.
+ * Who wears which outfit (Mods > Outfits writes it): one section per character, by name.
  * The slots can be in a section too, as in the transmog.ini before the outfits (which tests still use):
  *   torso     = 13621   # wears 13619
  *   legs      = worn
@@ -283,10 +283,11 @@ int transmog_outfit_read(const char* path, TmOutfit* o) {
 int transmog_outfit_write(const char* path, const TmOutfit* o) {
     FILE* f = fopen(path, "w");
     if (!f) return 0;
-    fprintf(f, "# A transmog outfit (DQIX Enhanced: Mods > Transmog > Outfits). Share it as it is; Import there\n"
-               "# puts one into a slot. Each slot: an item number (transmog_items.txt lists them), \"worn\" (what is\n"
-               "# really worn) or \"empty\" (as if nothing were worn there). head 12xxx, torso 13xxx, arms 14xxx-15xxx,\n"
-               "# legs 16xxx, feet 17xxx, accessory 18xxx, weapon 19xxx-20xxx (only on a weapon of the same kind), shield 21xxx.\n");
+    fprintf(f, "# A transmog outfit (DQIX Enhanced: Mods > Outfits). Share it as it is: Import there puts it into a slot.\n"
+               "# Each slot: an item number (transmog_items.txt lists them), \"worn\" (what is really worn shows)\n"
+               "# or \"empty\" (as if nothing were worn there). Saved changes show when you go back to the game.\n"
+               "# head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx, feet 17xxx, accessory 18xxx,\n"
+               "# weapon 19xxx-20xxx (only on the same kind of weapon), shield 21xxx.\n");
     fprintf(f, "name      = %s\n", o->name);
     for (int s = 0; s < TM_SLOTS; s++) {
         if (o->look[s] >= 0) fprintf(f, "%-9s = %d\n", g_tm_slot_names[s], o->look[s]);
@@ -342,6 +343,21 @@ static void sibling(const char* file, char* out, size_t size) {
     int dir = sl ? (int)(sl - g_path + 1) : 0;
     snprintf(out, size, "%.*s%s", dir, g_path, file);
 }
+static int g_converted; static char g_converted_to[600];       /* the conversion just done, for one message */
+int transmog_converted(char* where, int size) {
+    int n = g_converted; g_converted = 0;
+    if (n && where) snprintf(where, (size_t)size, "%s", g_converted_to);
+    return n;
+}
+int transmog_reload_if_changed(void) {                          /* (the files edited outside the game) */
+    int16_t before[MAX_CHARS][TM_SLOTS]; int was = g_ntm;
+    for (int i = 0; i < g_ntm; i++) memcpy(before[i], g_tm[i].look, sizeof before[i]);
+    transmog_load(NULL);
+    int changed = g_ntm != was;
+    for (int i = 0; i < was && i < g_ntm && !changed; i++) changed = memcmp(before[i], g_tm[i].look, sizeof before[i]) != 0;
+    if (changed) transmog_refresh();
+    return changed;
+}
 static void from_transmog_ini(void) {
     char old[600], renamed[600];
     FILE* w = fopen(g_path, "r");
@@ -389,7 +405,11 @@ static void from_transmog_ini(void) {
         ok = fclose(out) == 0 && ok;
     }
     if (in) fclose(in);
-    if (ok) remove(old);                                        /* (not written: transmog.ini stays as it is) */
+    if (ok) {                                                    /* (not written: transmog.ini stays as it is) */
+        remove(old);
+        for (int i = 0; i < g_ntm; i++) g_converted += g_tm[i].outfit != 0;
+        snprintf(g_converted_to, sizeof g_converted_to, "%s", renamed);
+    }
     else remove(renamed);
 }
 
@@ -460,7 +480,7 @@ static uint32_t chardata_at(uint32_t base, uint32_t off) {
 }
 
 /* Tests: DQIX_TRANSMOG_RELOAD="frame:file,frame:file,..." reads each file
- * from its frame on, like Mods > Reload the outfits while playing. */
+ * from its frame on, like an outfit file edited while playing. */
 static void test_reload(void) {
     static int n = -1, next; static int at[64]; static char file[64][128];
     if (n < 0) {
@@ -489,7 +509,7 @@ static void test_reload(void) {
 /* func_02072afc: the 11 items a character's model is made from. The game
  * also fills the item cache from this list (and its numbers come from the
  * cache), so the list itself is left as it is; this only notes what each
- * character wears (Save a party member's looks takes it). */
+ * character wears (Copy a party member's looks takes it). */
 void wrap_look_items_orig(Cpu* c);
 void wrap_look_items(Cpu* c) {
     int index = (int)c->r[0];
@@ -505,7 +525,7 @@ void wrap_look_items(Cpu* c) {
     if (!d) return;
     uint8_t name[NAME_LEN + 1];
     read_name(d, name);
-    Entry* e = find(name, 1);                                   /* remembers what they wear (Save a party member's looks) */
+    Entry* e = find(name, 1);                                   /* remembers what they wear (Copy a party member's looks) */
     if (!e) return;
     e->seen = 1;
     for (int s = 0; s < TM_SLOTS; s++) e->worn[s] = (int16_t)mem_read16(out + 2u * (uint32_t)SLOT_INDEX[s]);
@@ -679,7 +699,7 @@ void wrap_model_check(Cpu* c) {
 
 /* func_ov017_0218f064's neighbour func_ov017_0218e8c8(field): the party on
  * the field, once a frame. After a change of looks (an outfit put on or
- * taken off, Reload the outfits, Mods > Transmog), at its end the models of the party are made again: the
+ * taken off, an outfit file edited, Mods > Transmog), at its end the models of the party are made again: the
  * check above, forced, for each member, on the field the game checks on
  * itself; the game does the rest, as when the equipment changes. Not while
  * playing together or in replays (transmog_active). */

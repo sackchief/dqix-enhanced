@@ -29,6 +29,8 @@ void transmog_wear(const uint8_t* name, int n);            /* the character wear
 int  transmog_wearing(const uint8_t* name);                 /* the outfit they wear, or 0 */
 void transmog_worn_by(int n, char* out, int size);         /* the names of those wearing outfit n, with commas */
 void transmog_outfit_emptied(int n);                       /* outfit n's file is gone: taken off whoever wore it */
+int  transmog_converted(char* where, int size);            /* once: how many outfits an old transmog.ini became (where it is now) */
+int  transmog_reload_if_changed(void);                     /* the files again; the party dressed again if a look changed */
 
 /* Writes the item numbers of every piece of equipment, by slot, with their
  * names from the ROM in that language (1 English, 2 French, 3 German,

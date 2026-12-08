@@ -92,23 +92,28 @@ numbers for transmog** writes and opens `transmog_items.txt` (also in
 in your game's language (read from your ROM).
 
 To change one piece of equipment of one character (say, Riastea's hat):
-**Mods > Outfits**, an empty outfit, **Save a party member's looks here** >
-Riastea; that outfit again, **Put it on a party member** > Riastea; look up
-the hat's number with **Mods > Item numbers for transmog**; **Edit it**, change
-only the `head` line (`head = 12170`), save; **Mods > Reload the outfits**.
+**Mods > Outfits**, an empty outfit, **Make a new outfit** (everything in it
+"as worn"), **Put it on a party member** > Riastea, **Change a piece** >
+head > the hat, from the list of the game's items (by name, in your game's
+language). She wears it at once; the rest is what she really wears.
 
 Choose an outfit, then:
+- **Make a new outfit** (an empty one): every slot as worn.
 - **Put it on a party member**: party members 1-4, by name; they are
-  dressed again at once.
-- **Save a party member's looks here**: what they look like now, with the
+  dressed again at once (if Transmog is off, it offers to turn it on).
+  **Take it off** (when someone wears it).
+- **Change a piece**: a slot, then its look: *As worn*, *Nothing* or one of
+  the game's items of that slot.
+- **Copy a party member's looks into it**: what they look like now, with the
   looks chosen for them and, in the other slots, what they really wear
-  (nothing worn: `empty`). The easiest way to start one.
-- **Edit it** (opens the file; afterwards **Mods > Reload the outfits**
-  dresses whoever wears it again), **Name it**, **Empty this outfit** (taken
-  off whoever wore it).
+  (nothing worn: `empty`).
+- **Name it**, **Empty this outfit** (taken off whoever wore it).
+- **Edit its file** (in a text editor; saved changes show when you go back
+  to the game: the files are read again whenever the window gets the focus).
 - **Import an outfit file here**: any outfit file (`.txt`), e.g. one someone
   shared; a file that isn't one changes nothing.
-- **Export it to a folder**: writes it there as `<name>.txt`, to share.
+- **Export it to a folder**: writes it there as `<name>.txt` (asks before
+  replacing a file of that name), to share.
 
 The list shows who wears each outfit; its last row takes a party member's
 outfit off. `wearing.ini` (written by the game) keeps who wears which, by
@@ -118,6 +123,8 @@ editor.
 
 Nothing in your save changes: turn Transmog off and everyone looks as they
 are.
+
+A player whose `transmog.ini` became outfits is told so once, in the game.
 
 Before the outfits, the looks were chosen in `transmog.ini` next to the
 game (a section per character, a line per slot). The first time a version
@@ -136,9 +143,9 @@ How it works and what it covers:
   game fills it, it is asked once more with the chosen looks, to learn their
   model numbers, and then fills it again with the real equipment. Only while
   the file name of one model part is made does the cache say the chosen look.
-  Reload (and turning Transmog on or off) makes the party's models again the
+  A change of outfit (and turning Transmog on or off) makes the party's models again the
   way an equipment change does. A save made with and without transmog, also
-  after a Reload while playing, is identical byte for byte.
+  after outfits changed while playing, is identical byte for byte.
 - It changes the party's 3D models: on the field, in battles and in the
   cutscenes played with those models. Menus (the equipment preview) and
   cinematics that draw characters their own way still show what is worn.

@@ -285,7 +285,7 @@ DQIX_WATCH=addr                                log every ARM9 write to that word
 DQIX_WATCHREAD=addr[,len]                      log the code that reads those bytes (each place once, with the calls before it)
 DQIX_TRACESTR="addr:rN,addr:sN"                log the text an argument points to when a function is entered (rN register, sN stack word)
 DQIX_TRANSMOG=file.ini / DQIX_TRANSMOGLOG=1  transmog on with that file (headless tests: [name] sections with slots or outfit = n) / log each character's model items
-DQIX_TRANSMOG_RELOAD="frame:file,..."         read each such file at its frame, as Reload the outfits does ("frame:write=file": the file written again)
+DQIX_TRANSMOG_RELOAD="frame:file,..."         read each such file at its frame, as when an outfit file changes ("frame:write=file": the file written again)
 DQIX_DUMP=dir,30                               write every 30th frame as .ppm
 DQIX_RTC=1760000000                            fixed clock start (reproducible runs)
 DQIX_PROF=from,to                              function-entry profile for those frames
