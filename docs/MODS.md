@@ -86,6 +86,12 @@ shield    = worn
 accessory = worn
 ```
 
+A number that doesn't fit its slot (`head = 13621`, a torso piece) or isn't
+an item of the game (checked against the item list read from your ROM) is
+ignored: the slot shows what is really worn, and the game says which line it
+was, on import and when an edited file is read again (the file is then
+written again with that slot `worn`).
+
 Every slot is listed, always in this order; after a number the game writes
 the item's name (in your game's language) as a comment, which it doesn't
 read. Outfit files of another layout (written by hand, or by an earlier

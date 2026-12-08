@@ -53,6 +53,7 @@ const char* const g_tm_slot_names[TM_SLOTS] = { "torso", "legs", "arms", "feet",
 static const int SLOT_LO[TM_SLOTS] = { 13000, 16000, 14000, 17000, 12000, 19000, 21000, 18000 };
 static const int SLOT_HI[TM_SLOTS] = { 13999, 16999, 15999, 17999, 12999, 20999, 21999, 18999 };
 static int fits(int slot, int item) { return item >= SLOT_LO[slot] && item <= SLOT_HI[slot]; }
+int transmog_item_slot(int id) { for (int s = 0; s < TM_SLOTS; s++) if (fits(s, id)) return s; return -1; }
 /* A weapon's hundreds say its kind (190xx knives, 191xx hammers, 200xx
  * swords, 201xx fans, 202xx axes, 203xx whips, 204xx staves, 205xx spears,
  * 206xx clubs, 207xx boomerangs, 208xx claws, 209xx bows). In battle, how a
@@ -227,6 +228,9 @@ int transmog_party_name(int k, uint8_t* name) {
     return name_ok(name);
 }
 
+static const char* (*g_item_name)(int id);                      /* the frontend's names (the game's language), or NULL */
+void transmog_set_item_names(const char* (*fn)(int id)) { g_item_name = fn; }
+
 /* ---------------------------------------------------------------- outfits
  *   # ... (comments)
  *   name      = Knight
@@ -275,7 +279,10 @@ int transmog_outfit_read(const char* path, TmOutfit* o) {
         for (int s = 0; s < TM_SLOTS; s++) {
             if (strcmp(key, g_tm_slot_names[s])) continue;
             int v = parse_look(p);
-            if (v >= 0 && !fits(s, v)) v = -1;                  /* (a number of another kind: as worn) */
+            if (v >= 0) {                                        /* not of this slot, or not an item of the game: as worn */
+                const char* nm = fits(s, v) && g_item_name ? g_item_name(v) : NULL;
+                if (!fits(s, v) || (nm && !nm[0])) { o->bad[s] = (int16_t)(v > 32767 ? 32767 : v); v = -1; }
+            }
             o->look[s] = (int16_t)v; keys++;
         }
     }
@@ -288,8 +295,6 @@ int transmog_outfit_read(const char* path, TmOutfit* o) {
  *   head      = 12170   # Wonder helm
  *   legs      = empty   # nothing
  *   feet      = worn */
-static const char* (*g_item_name)(int id);                      /* the frontend's names (the game's language), or NULL */
-void transmog_set_item_names(const char* (*fn)(int id)) { g_item_name = fn; }
 static const int OUTFIT_ORDER[TM_SLOTS] = { 4, 0, 2, 1, 3, 5, 6, 7 };   /* head, torso, arms, legs, feet, weapon, shield, accessory */
 static int outfit_text(const TmOutfit* o, char* buf, int size) {
     int w = snprintf(buf, (size_t)size,

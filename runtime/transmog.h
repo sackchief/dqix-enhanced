@@ -19,12 +19,18 @@ int  transmog_active(void);
  * wearing.ini (outfit_01.txt ... outfit_10.txt), so they can be shared, and put on any party member;
  * wearing.ini keeps who wears which. */
 enum { TM_OUTFITS = 10, TM_PARTY = 4 };
-typedef struct { char name[41]; int16_t look[TM_SLOTS]; } TmOutfit;   /* look: item number, TM_EMPTY, or -1: as worn */
+typedef struct {
+    char name[41];
+    int16_t look[TM_SLOTS];          /* item number, TM_EMPTY, or -1: as worn */
+    int16_t bad[TM_SLOTS];           /* read: a number in the file that was ignored (not of that slot, or no such item); 0 none */
+} TmOutfit;
 void transmog_outfit_path(int n, char* out, int size);     /* outfit n (1..TM_OUTFITS)'s file */
 int  transmog_outfit_read(const char* path, TmOutfit* o);  /* 1: an outfit file (anything else: 0, o empty) */
 int  transmog_outfit_write(const char* path, const TmOutfit* o);   /* every slot in order, item names as comments */
 int  transmog_outfit_tidy(const char* path);                /* an outfit file written again the game's way, if it isn't */
-void transmog_set_item_names(const char* (*fn)(int id));    /* where the names in the files come from */
+void transmog_set_item_names(const char* (*fn)(int id));    /* where the names in the files come from: the name, "" (no such
+                                                              * item: ignored when read) or NULL (no list: every number of its slot) */
+int  transmog_item_slot(int id);                            /* the slot an item number belongs to, or -1 */
 int  transmog_party_name(int k, uint8_t* name);            /* party member k (0..3): 1 and its name (17 bytes), or 0 */
 void transmog_outfit_take(const uint8_t* name, TmOutfit* o);       /* a character's looks, as an outfit */
 void transmog_wear(const uint8_t* name, int n);            /* the character wears outfit n (0: none); wearing.ini written */

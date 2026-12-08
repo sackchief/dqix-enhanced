@@ -88,6 +88,7 @@ static int g_transmog = 1;                                        /* Mods: trans
  * it transmog_old.ini there. */
 #define TM_DIR "mods/transmog"
 static void transmog_readme_write(void);
+static void outfits_check(void);
 static const char* tm_name_for(int id);
 static void transmog_converted_message(void);
 static void transmog_folder(void) {
@@ -3926,7 +3927,42 @@ static const char* tm_item_name(int id) {
     for (int i = 0; i < g_tm_nitems; i++) if (g_tm_items[i].id == id) return g_tm_items[i].name;
     return "";
 }
-static const char* tm_name_for(int id) { tm_items_load(); return tm_item_name(id); }   /* for the outfit files */
+static const char* tm_name_for(int id) { return tm_items_load() ? tm_item_name(id) : NULL; }   /* for the outfit files */
+/* What was ignored in an outfit file: "head = 13621: Debora's dress is a torso piece, not a head piece". */
+static int outfit_bad_text(const TmOutfit* o, char* out, size_t sz) {
+    size_t w = 0; int k = 0; out[0] = 0;
+    for (int i = 0; i < TM_SLOTS && w < sz; i++) {
+        int s = TM_ORDER[i], v = o->bad[s];
+        if (!v) continue;
+        int is = transmog_item_slot(v); const char* nm = is >= 0 ? tm_item_name(v) : "";
+        if (is >= 0 && is != s && nm[0]) w += (size_t)snprintf(out + w, sz - w, "\n%s = %d: %s is a %s piece, not a %s piece",
+                                                        g_tm_slot_names[s], v, nm, g_tm_slot_names[is], g_tm_slot_names[s]);
+        else if (is >= 0 && is != s) w += (size_t)snprintf(out + w, sz - w, "\n%s = %d: a %s number, not a %s one",
+                                                        g_tm_slot_names[s], v, g_tm_slot_names[is], g_tm_slot_names[s]);
+        else w += (size_t)snprintf(out + w, sz - w, "\n%s = %d: there is no such %s piece in this game",
+                                   g_tm_slot_names[s], v, g_tm_slot_names[s]);
+        k++;
+    }
+    return k;
+}
+/* The outfit files edited outside the game: what in them was ignored is said once, then each is written
+ * again the game's way (the ignored lines: worn). */
+static void outfits_check(void) {
+    char msg[3000]; size_t w = 0; msg[0] = 0;
+    for (int n = 1; n <= TM_OUTFITS; n++) {
+        char p[600], bad[800]; TmOutfit o; transmog_outfit_path(n, p, sizeof p);
+        if (!transmog_outfit_read(p, &o)) continue;
+        if (outfit_bad_text(&o, bad, sizeof bad) && w < sizeof msg)
+            w += (size_t)snprintf(msg + w, sizeof msg - w, "%sOutfit %d (%s):%s", w ? "\n\n" : "", n, o.name, bad);
+        transmog_outfit_tidy(p);
+    }
+    if (w && g_gl && g_win && !g_hidden) {
+        char full[3300];
+        snprintf(full, sizeof full, "Some lines in your outfit files can't be used, so those slots show what is really worn:\n\n%s\n\n"
+                 "Mods > Outfits > Change a piece lists only what fits each slot.", msg);
+        info_box(SDL_MESSAGEBOX_WARNING, "Outfits", full, g_win);
+    }
+}
 static void look_text(int look, char* out, size_t sz) {
     if (look == -1) snprintf(out, sz, "as worn");
     else if (look == TM_EMPTY) snprintf(out, sz, "nothing");
@@ -3994,7 +4030,7 @@ static void transmog_turn_on(void) { g_transmog = 1; transmog_enable(1); transmo
 static void transmog_outfits(void) {
     if (session_requested()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Transmog is off while playing together.", g_win); return; }
     if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Outfits are chosen inside the game window (Enhanced mode).", g_win); return; }
-    for (int i = 1; i <= TM_OUTFITS; i++) { char p[600]; transmog_outfit_path(i, p, sizeof p); transmog_outfit_tidy(p); }   /* the game's layout, names */
+    outfits_check();                                             /* the game's layout, names; what can't be used, said */
     outfit_changed();                                            /* (outfit files edited since) */
     int sel = 0;
     for (;;) {
@@ -4108,7 +4144,11 @@ static void transmog_outfits(void) {
                 if (!t.name[0]) { const char* b = strrchr(from, PATH_SEP); snprintf(t.name, sizeof t.name, "%.*s", (int)strcspn(b ? b + 1 : from, "."), b ? b + 1 : from); }
                 if (!transmog_outfit_write(path, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win); break; }
                 outfit_changed();
-                notice("Outfit %d: %s (imported)", n, t.name);
+                char bad[800], said[1100];
+                if (outfit_bad_text(&t, bad, sizeof bad)) {
+                    snprintf(said, sizeof said, "Imported as outfit %d (%s), but some lines can't be used, so those slots show what is really worn:\n%s", n, t.name, bad);
+                    info_box(SDL_MESSAGEBOX_WARNING, "Import", said, g_win);
+                } else notice("Outfit %d: %s (imported)", n, t.name);
                 break;
             }
             case A_EXPORT: {
@@ -4200,6 +4240,10 @@ static const char TM_README_TEXT[] =
     "Numbers by slot: head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx,\n"
     "feet 17xxx, accessory 18xxx, weapon 19xxx-20xxx, shield 21xxx. A weapon look\n"
     "only shows on the same kind of weapon (a whip look only on a whip).\n"
+    "\n"
+    "A number that doesn't fit its slot (head = 13621 is a torso piece), or isn't an\n"
+    "item of the game, is ignored: that slot shows what is really worn, and the game\n"
+    "tells you which line it was (also when you import a file).\n"
     "\n"
     "## The files\n"
     "In mods/transmog (next to the game):\n"
@@ -4885,7 +4929,8 @@ static void handle_events(void) {
             }
             break;
         case SDL_WINDOWEVENT:
-            if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && !g_headless && !g_hidden) transmog_reload_if_changed();   /* (outfit files edited outside) */
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && !g_headless && !g_hidden && g_frame > 120)   /* (outfit files edited outside; */
+                { outfits_check(); transmog_reload_if_changed(); }                                                  /*  not at the start: read then) */
             if (e.window.event == SDL_WINDOWEVENT_CLOSE) {           /* two windows: closing the second one goes back to one */
                 if (g_win2 && e.window.windowID == SDL_GetWindowID(g_win2)) do_action(MI_STACKED);
                 else quit_ask();
