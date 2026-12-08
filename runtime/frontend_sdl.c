@@ -3861,8 +3861,8 @@ static void transmog_converted_message(void) {
     if (!n) return;
     if (n > 1) snprintf(range, sizeof range, "s 1-%d", n); else snprintf(range, sizeof range, " 1");
     snprintf(msg, sizeof msg, "Transmog has outfits now. The looks from your transmog.ini became outfit%s, worn by the same "
-             "characters (Mods > Outfits).\n\nThe old file was renamed %s and isn't used anymore: delete it whenever you like.\n\n"
-             "Mods > How transmog works explains the rest.", range, where);
+             "characters (Mods > Outfits).\n\nThe old file was renamed %s%s and isn't used anymore: delete it whenever you like.\n\n"
+             "Mods > How transmog works explains the rest.", range, where, strpbrk(where, "/\\") ? "" : " (next to the game)");
     info_box(SDL_MESSAGEBOX_INFORMATION, "Transmog outfits", msg, g_win);
 }
 /* Mods > Outfits: up to TM_OUTFITS looks, each in a file of its own (transmog.h), built like the save
