@@ -91,6 +91,12 @@ numbers for transmog** writes and opens `transmog_items.txt` (also in
 `mods/transmog`): every piece of equipment's number, by slot, with its name
 in your game's language (read from your ROM).
 
+To change one piece of equipment of one character (say, Riastea's hat):
+**Mods > Outfits**, an empty outfit, **Save a party member's looks here** >
+Riastea; that outfit again, **Put it on a party member** > Riastea; look up
+the hat's number with **Mods > Item numbers for transmog**; **Edit it**, change
+only the `head` line (`head = 12170`), save; **Mods > Reload the outfits**.
+
 Choose an outfit, then:
 - **Put it on a party member**: party members 1-4, by name; they are
   dressed again at once.
@@ -113,15 +119,16 @@ editor.
 Nothing in your save changes: turn Transmog off and everyone looks as they
 are.
 
-Before the outfits, the looks were chosen in `transmog.ini` (a section per
-character, a line per slot). The first time a version with outfits starts,
-it turns them into outfits: the characters with looks, in the file's order,
-become outfits 1-10 (named after them; an outfit file with the same looks
-already there is used again; past 10, the rest stay only in the old file)
-and wear them, and `transmog.ini` is renamed `transmog_old.ini`, with a note
-at its top that it is deprecated. Nothing reads it anymore; it stays until
-you delete it. (One from before the `mods/transmog` folder, next to
-the game, is moved there first.)
+Before the outfits, the looks were chosen in `transmog.ini` next to the
+game (a section per character, a line per slot). The first time a version
+with outfits starts, it turns them into outfits: the characters with looks,
+in the file's order, become outfits 1-10 (named after them; an outfit file
+with the same looks already there is used again; past 10, the rest stay only
+in the old file) and wear them, and `transmog.ini` is renamed
+`transmog_old.ini` where it is (next to the game), with a note at its top
+that it is deprecated. Nothing reads it anymore; it stays until you delete
+it. (A `transmog.ini` in `mods/transmog`, from test builds, is used instead
+if there is one.)
 
 How it works and what it covers:
 - The game keeps a cache of each party member's equipment and adds up their

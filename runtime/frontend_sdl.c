@@ -83,9 +83,9 @@ static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_r
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, mods/transmog: the outfits, wearing.ini) */
 /* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
- * makes it and moves the files of earlier versions, next to the game, into it (one that is already
- * there stays; the one next to the game is then left alone). An old transmog.ini only before the
- * outfits exist (no wearing.ini yet): transmog.c then makes it outfits and transmog_old.ini. */
+ * makes it and moves transmog_items.txt of earlier versions, next to the game, into it (one that is
+ * already there stays). An old transmog.ini stays where it is: transmog.c makes it outfits and renames
+ * it transmog_old.ini there. */
 #define TM_DIR "mods/transmog"
 static void transmog_readme_write(void);
 static void transmog_folder(void) {
@@ -94,14 +94,13 @@ static void transmog_folder(void) {
 #else
     mkdir("mods", 0755); mkdir(TM_DIR, 0755);
 #endif
-    static const char* const FILES[] = { "transmog.ini", "transmog_items.txt" };
+    static const char* const FILES[] = { "transmog_items.txt" };
     for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
         char to[64]; snprintf(to, sizeof to, TM_DIR "/%s", FILES[i]);
         FILE* f = fopen(FILES[i], "r");
         if (!f) continue;
         fclose(f);
         if ((f = fopen(to, "r"))) { fclose(f); continue; }
-        if (i == 0 && (f = fopen(TM_DIR "/wearing.ini", "r"))) { fclose(f); continue; }   /* (outfits already: left alone) */
         rename(FILES[i], to);
     }
 }
@@ -4001,28 +4000,38 @@ static void transmog_outfits(void) {
 static const char TM_README_TEXT[] =
     "TRANSMOG - READ ME\n"
     "==================\n"
-    "DQIX Enhanced: Mods > Transmog. The game writes this file. Read it inside the game with\n"
-    "Mods > How transmog works, or open it there in a text editor.\n"
+    "Transmog makes a character look as if they wore other equipment. What they\n"
+    "really wear, every number and your save stay the same. The game writes this\n"
+    "file; read it inside the game with Mods > How transmog works.\n"
     "\n"
-    "## What it does\n"
-    "A character looks as if they wore other equipment. What they really wear, every number\n"
-    "and your save stay the same. Mods > Transmog turns it on and off. While playing together\n"
-    "(Wireless) everyone looks as they are.\n"
+    "## Change one piece of equipment\n"
+    "Example: Riastea should wear another hat, the rest as she is.\n"
+    "1. Mods > Transmog: make sure it is ticked (on).\n"
+    "2. Mods > Outfits: choose an empty outfit > Save a party member's looks here\n"
+    "   > Riastea. The outfit now holds exactly what she wears.\n"
+    "3. Choose that outfit again > Put it on a party member > Riastea.\n"
+    "4. Mods > Item numbers for transmog: opens transmog_items.txt, every piece of\n"
+    "   equipment by slot, with its number and name. Find the hat: say 12170.\n"
+    "5. Choose the outfit > Edit it. Change only the head line, then save the file:\n"
+    "  head      = 12170\n"
+    "6. Mods > Reload the outfits: Riastea wears the new hat at once.\n"
+    "No hat at all (the hair shows): head = empty. Back to the real one: head = worn.\n"
     "\n"
     "## Outfits\n"
-    "Mods > Outfits keeps up to 10 outfits, like the save slots keep saves. Choose one, then:\n"
+    "Mods > Outfits keeps up to 10 outfits, like the save slots keep saves. The list\n"
+    "shows who wears each one. Choose one, then:\n"
     "- Put it on a party member (1-4): they look like it at once.\n"
-    "- Save a party member's looks here: what they look like now, with the real\n"
-    "  equipment in the slots no look is chosen for.\n"
-    "- Edit it: opens its file (see The outfit file).\n"
-    "- Name it, or Empty it.\n"
-    "Below the outfits: Take a party member's outfit off (they look as they are again).\n"
+    "- Save a party member's looks here: what they look like now.\n"
+    "- Edit it: opens its file in a text editor (see The outfit file).\n"
+    "- Name it, Empty it.\n"
+    "- Import or Export it (see Sharing outfits).\n"
+    "The last row, Take a party member's outfit off, shows them as they are again.\n"
     "\n"
     "## Sharing outfits\n"
     "Each outfit is a text file in this folder: outfit_01.txt ... outfit_10.txt.\n"
     "- Export it to a folder: writes <name>.txt there, to send to someone.\n"
-    "- Import an outfit file here: puts an outfit file (.txt) someone sent you into that slot.\n"
-    "  A file that isn't an outfit changes nothing.\n"
+    "- Import an outfit file here: puts an outfit file (.txt) someone sent you into\n"
+    "  that slot. A file that isn't an outfit changes nothing.\n"
     "\n"
     "## The outfit file\n"
     "  name      = Knight\n"
@@ -4030,29 +4039,26 @@ static const char TM_README_TEXT[] =
     "  head      = empty\n"
     "  legs      = worn\n"
     "\n"
-    "Each slot: an item number, \"worn\" (what is really worn shows) or \"empty\" (as if nothing\n"
-    "were worn there: no helmet shows the hair). A slot not listed: worn.\n"
+    "Each line is one slot. Write an item number, or \"worn\" (what is really worn\n"
+    "shows) or \"empty\" (as if nothing were worn there). A slot not listed: worn.\n"
     "\n"
-    "Numbers by slot: head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx, feet 17xxx,\n"
-    "accessory 18xxx, weapon 19xxx-20xxx, shield 21xxx. A number of another slot is ignored.\n"
-    "A weapon look shows only on a weapon of the same kind (the same hundreds: a whip, 203xx,\n"
-    "for a whip).\n"
+    "Numbers by slot: head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx,\n"
+    "feet 17xxx, accessory 18xxx, weapon 19xxx-20xxx, shield 21xxx. A number of\n"
+    "another slot is ignored. A weapon look shows only on a weapon of the same kind\n"
+    "(the same hundreds: a whip, 203xx, only on a whip).\n"
     "\n"
     "After changing a file: Mods > Reload the outfits.\n"
     "\n"
-    "## Item numbers\n"
-    "Mods > Item numbers for transmog writes transmog_items.txt here: every piece of\n"
-    "equipment with its number and name, from your game, in its language. Or save a party\n"
-    "member's looks in an outfit and read the numbers in its file.\n"
-    "\n"
-    "## The files here\n"
+    "## The files\n"
+    "In this folder (mods/transmog, next to the game):\n"
     "- outfit_01.txt ... outfit_10.txt: the outfits.\n"
     "- wearing.ini: who wears which outfit (the game writes it).\n"
     "- transmog_items.txt: the item numbers (Mods > Item numbers for transmog).\n"
-    "- transmog_old.ini: the looks chosen before the outfits (transmog.ini). They became\n"
-    "  outfits 1-10, worn by the same characters. The game doesn't read this file anymore;\n"
-    "  delete it whenever you like.\n"
-    "- README.txt: this file.\n";
+    "- README.txt: this file.\n"
+    "Next to the game, if you used transmog before the outfits:\n"
+    "- transmog_old.ini: your old transmog.ini. Its looks became outfits 1-10,\n"
+    "  worn by the same characters. The game doesn't read it anymore: delete it\n"
+    "  whenever you like.\n";
 static void transmog_readme_write(void) {
     char cur[sizeof TM_README_TEXT + 1] = { 0 };
     FILE* f = fopen(TM_README, "rb");
@@ -4076,8 +4082,9 @@ static void transmog_readme(void) {
         const char* last = strrchr(b, '\n'); last = last ? last + 1 : b;
         int example = line[0] == ' ' && strchr(line, '=') != NULL;          /* "  name = Knight" */
         int after_example = last[0] == ' ' && strchr(last, '=') != NULL;
-        int item = !strncmp(line, "- ", 2), more = line[0] == ' ' && !example;   /* a list item; its next line */
-        int after_item = !strncmp(last, "- ", 2);
+#define TM_ITEM(t) (!strncmp((t), "- ", 2) || (isdigit((unsigned char)(t)[0]) && (t)[1] == '.' && (t)[2] == ' '))   /* "- " or "1. " */
+        int item = TM_ITEM(line), more = line[0] == ' ' && !example;   /* a list item; its next line */
+        int after_item = TM_ITEM(last);
         const char* t = line; if (more) while (*t == ' ') t++;
         if (l == 0 || b[l - 1] == '\n') snprintf(b + l, sizeof body[0] - l, "%s", line);
         else if (item || example || after_example || (after_item && !more)) snprintf(b + l, sizeof body[0] - l, "\n%s", line);
