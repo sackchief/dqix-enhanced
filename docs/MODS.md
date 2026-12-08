@@ -74,12 +74,23 @@ the save slots keep saves. Each is a small text file of its own in
 name and the 8 slots:
 
 ```
+# DQIX transmog outfit (DQIX Enhanced: Mods > Outfits). Share this file as it is: ...
 name      = Knight
-torso     = 13003
-head      = empty
-legs      = worn
-...
+head      = 12170   # Wonder helm
+torso     = worn
+arms      = worn
+legs      = empty   # nothing
+feet      = worn
+weapon    = worn
+shield    = worn
+accessory = worn
 ```
+
+Every slot is listed, always in this order; after a number the game writes
+the item's name (in your game's language) as a comment, which it doesn't
+read. Outfit files of another layout (written by hand, or by an earlier
+version) are read as well and written again this way when Mods > Outfits
+opens.
 
 Each slot: an item number, `worn` (what is really worn shows) or `empty`
 (as if nothing were worn there: `head = empty`, no helmet, the hair shows);

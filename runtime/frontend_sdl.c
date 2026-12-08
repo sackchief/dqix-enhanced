@@ -88,6 +88,7 @@ static int g_transmog = 1;                                        /* Mods: trans
  * it transmog_old.ini there. */
 #define TM_DIR "mods/transmog"
 static void transmog_readme_write(void);
+static const char* tm_name_for(int id);
 static void transmog_converted_message(void);
 static void transmog_folder(void) {
 #ifdef _WIN32
@@ -1197,7 +1198,7 @@ void frontend_init(int argc, char** argv) {
     }
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
-    if (!g_headless) { transmog_folder(); transmog_readme_write(); transmog_load(TM_DIR "/wearing.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    if (!g_headless) { transmog_folder(); transmog_readme_write(); transmog_set_item_names(tm_name_for); transmog_load(TM_DIR "/wearing.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -3925,6 +3926,7 @@ static const char* tm_item_name(int id) {
     for (int i = 0; i < g_tm_nitems; i++) if (g_tm_items[i].id == id) return g_tm_items[i].name;
     return "";
 }
+static const char* tm_name_for(int id) { tm_items_load(); return tm_item_name(id); }   /* for the outfit files */
 static void look_text(int look, char* out, size_t sz) {
     if (look == -1) snprintf(out, sz, "as worn");
     else if (look == TM_EMPTY) snprintf(out, sz, "nothing");
@@ -3992,6 +3994,7 @@ static void transmog_turn_on(void) { g_transmog = 1; transmog_enable(1); transmo
 static void transmog_outfits(void) {
     if (session_requested()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Transmog is off while playing together.", g_win); return; }
     if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Outfits are chosen inside the game window (Enhanced mode).", g_win); return; }
+    for (int i = 1; i <= TM_OUTFITS; i++) { char p[600]; transmog_outfit_path(i, p, sizeof p); transmog_outfit_tidy(p); }   /* the game's layout, names */
     outfit_changed();                                            /* (outfit files edited since) */
     int sel = 0;
     for (;;) {
@@ -4180,14 +4183,17 @@ static const char TM_README_TEXT[] =
     "\n"
     "## Editing the files\n"
     "Optional; needs a text editor (not on Steam Deck in Game Mode: use Change a piece).\n"
-    "Choose an outfit > Edit its file. Each line is one slot:\n"
+    "Choose an outfit > Edit its file. Each line is one slot, always in this order:\n"
     "  name      = Knight\n"
-    "  head      = 12170\n"
+    "  head      = 12170   # Wonder helm\n"
     "  torso     = worn\n"
-    "  legs      = empty\n"
+    "  arms      = worn\n"
+    "  legs      = empty   # nothing\n"
+    "  ...\n"
     "\n"
     "Write an item number, \"worn\" (what is really worn shows) or \"empty\" (as if\n"
-    "nothing were worn there). Mods > Item numbers for transmog lists every\n"
+    "nothing were worn there). What comes after # is only for reading: the game\n"
+    "writes the item's name there. Mods > Item numbers for transmog lists every\n"
     "item's number and name. Save the file and go back to the game: it shows the\n"
     "change by itself.\n"
     "\n"
