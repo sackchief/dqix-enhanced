@@ -1562,6 +1562,31 @@ def write_monsters(root):
         f.write(text)
 
 
+def write_monster_names(root):
+    """game/cheats/monsters-lang.tsv for the battle overlay: "number<TAB>en<TAB>de<TAB>fr<TAB>es<TAB>it" for every species (the number the battle's fighter
+    list holds), so the overlay shows an enemy's name in the language the game is set to (settings.ini, language)"""
+    import rom_text
+    nds = rom_text.Nds(os.path.join(root, "game", "data", "dqix.nds"))
+    names = rom_text.monster_names_all(nds)
+    try:                                                   # the legacy bosses' level forms (600, 601 ...) have no name of their own: the base boss's
+        for base, bands, _lv in legacy_bosses(nds):
+            for mon in bands:
+                if mon not in names and base in names:
+                    names[mon] = dict(names[base])
+    except Exception:
+        pass
+    lines = ["%d\t%s" % (n, "\t".join(names[n].get(l, names[n].get("en", "")) for l in rom_text.LANGS)) for n in sorted(names)]
+    out = os.path.join(root, "game", "cheats", "monsters-lang.tsv")
+    text = "\n".join(lines) + "\n"
+    try:
+        if open(out, encoding="utf-8", newline="").read() == text:
+            return
+    except OSError:
+        pass
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     root = os.path.abspath(args[0] if args else os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -1573,6 +1598,7 @@ def main():
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         write_monsters(root)
+        write_monster_names(root)
     except Exception as ex:
         print(f"   (enemy names for the battle window: {ex})")
     n = {k: sum(1 for e in entries if e["kind"] == k) for k in ("live", "code", "blocked", "launch")}

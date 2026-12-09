@@ -642,6 +642,10 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
+static int g_battle_overlay = 1;                 /* Cheats > Battle overlay: life bars, status icons and the Effects button on the 3D picture in a battle (mod_hud.c) */
+int mod_overlay_on(void) { return g_battle_overlay; }
+/* the game's language as the columns of game/cheats/monsters-lang.tsv: 0 en, 1 de, 2 fr, 3 es, 4 it (g_fw_language: 1 en, 2 fr, 3 de, 4 it, 5 es) */
+int mod_hud_game_language(void) { static const int col[6] = { 0, 0, 2, 1, 4, 3 }; return col[g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language : 1]; }
 /* ---------------------------------------------------------------- the daily player count
  * (Help > Count me...; README "The player count"): once a day the relay counts this game.
  * Sent: the version, the system, the game's region, and the day and number the relay gave
@@ -747,6 +751,7 @@ static void settings_load(void) {
         }
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
+        if (!strcmp(key, "battle_overlay")) { g_battle_overlay = atoi(val) != 0; continue; }
         if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_mode")) { g_research = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_asked")) { g_research_asked = atoi(val) != 0; continue; }
@@ -932,6 +937,8 @@ static void settings_save(void) {
     fprintf(f, "player_name = %s\n", g_player_name);
     fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
     fprintf(f, "update_check = %d\n", g_update_auto);
+    fprintf(f, "# Cheats menu: the battle overlay (life bars under the enemies, their status icons, an Effects button): 0 or 1\n");
+    fprintf(f, "battle_overlay = %d\n", g_battle_overlay);
     fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
     fprintf(f, "player_count = %d\n", g_count_me);
     fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
@@ -2321,6 +2328,19 @@ static void present_gl(void) {
         const uint8_t* m = ingame_menu_draw(w, h, 0);
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
+        { void mod_hud_invalidate(void); mod_hud_invalidate(); }    /* (the layer is the menu's now: the overlay sends its own again afterwards) */
+    }
+    else {                                                        /* the battle overlay (mod_hud.c): life bars, status icons, the Effects button */
+        const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown);
+        int hmx = -1, hmy = -1, hww = 0, hwh = 0, hdown = 0, hside = 0, hshown = 0;
+        uint32_t hb = SDL_GetMouseState(&hmx, &hmy); SDL_GetWindowSize(g_win, &hww, &hwh);
+        if (SDL_GetMouseFocus() == g_win && hww > 0 && hwh > 0) { hmx = hmx * w / hww; hmy = hmy * h / hwh; hdown = (hb & SDL_BUTTON_LMASK) != 0; } else hmx = hmy = -1;
+        int hwhich = g_gl ? gl_wide_shown(&hside) : -1;
+        if (hwhich < 0) { uint16_t hpw; memcpy(&hpw, &g_io[0x304], 2); hwhich = (hpw >> 15) ? 0 : 1; hside = 0; }   /* (not composed wide: the screen with the 3D) */
+        float hlay[10] = { v.ox, v.oy, v.sc, v.top[0], v.top[1], v.top[2], v.top[3], v.topx[0], v.topx[1], hwhich == 0 ? (float)hside : -1.0f };
+        const uint8_t* hm = mod_hud_draw(w, h, hlay, hmx, hmy, hdown, &hshown);
+        if (hm) gl_set_overlay(hm, w, h);
+        if (hshown) v.overlay = 1;
     }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
@@ -2418,6 +2438,7 @@ static void menu_sync(void) {
     int wide = g_wide && g_gl && !g_side_by_side;
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
+    menu_check(MI_AR_OVERLAY, g_battle_overlay);
     menu_check(MI_COUNT_ME, g_count_me);
     menu_check(MI_RESEARCH, g_research);
     menu_check(MI_TURBO, g_turbo);
@@ -4171,6 +4192,7 @@ static void do_action(int id) {
         if (!ingame_menu_is_open()) ingame_menu_open();
         break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_AR_OVERLAY: g_battle_overlay = !g_battle_overlay; settings_save(); notice(g_battle_overlay ? "Battle overlay on" : "Battle overlay off"); break;
     case MI_RESEARCH: research_toggle(); break;
     case MI_RESEARCH_ABOUT: research_about(); break;
     case MI_COUNT_ME:

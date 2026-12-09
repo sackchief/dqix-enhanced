@@ -175,6 +175,7 @@ static int mod_in_party(int i) {
     return 0;
 }
 static uint16_t ram16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 2); return v; }
+static uint32_t ram32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
 void mod_roster(ModRoster* r) {
     static int hpseen[4], mpseen[4];                           /* the most HP / MP a member had in this battle (the record has no maximum to read) */
     memset(r, 0, sizeof *r);
@@ -209,6 +210,34 @@ void mod_roster(ModRoster* r) {
             r->enemy_hp[n] = hp; r->enemy[n] = hp > 0;
             r->enemy_max_hp[n] = ram16(e + 4); r->enemy_max_mp[n] = ram16(e + 6);         /* the enemy record: HP +0, MP +2, maximum HP +4, maximum MP +6 (+8 / +10 are the species' field values) */
         }
+}
+
+/* The battle overlay's data (mod_hud.h). An enemy's record (0x022A4638 + n * 0xA4): HP +0, maximum +4, status bits in the byte at +0x14 (0x10 asleep, 0x02 poisoned,
+ * 0x08 stunned, 0x20 confused), effect flags in the bytes +0x15 / +0x16 and their levels, 3 bits each, in the 24 bits at +0x58. Where it stands: the enemy's actor (0x023984F4
+ * + n * 0x70, the object its record points back to): world x at +4 and the depth at +0xC (fixed point, 4096 = 1; three monsters stand at x -6143 / 0 / +6143, depth -10240; the height is the ground, 0). */
+#include "mod_hud.h"
+void mod_hud_scan(ModHud* h) {
+    ModRoster r; mod_roster(&r);
+    memset(h, 0, sizeof *h);
+    h->inbattle = r.inbattle;
+    for (int i = 0; i < 4; i++) { h->p[i].here = r.party[i]; h->p[i].hp = r.hp[i]; h->p[i].hpmax = r.hpmax[i]; memcpy(h->p[i].name, r.name[i], 12); }
+    if (!r.inbattle) return;
+    /* the species of each enemy: the game's fighter list (object 020F33D8 + 8 + index * 4) has a monster's entry (flags with 0x480) whose +0x138 is the enemy's own record
+     * (0x022A4638 + n * 0xA4) and whose halfword at +2 is the species' number: the one of the Encounters cheat (3 = metal slime) */
+    int sp[6] = { 0, 0, 0, 0, 0, 0 };
+    for (uint32_t i = 0; i < 0xE9; i++) {
+        uint32_t f = ram32(0x020F33D8u + 8 + 4 * i);
+        if (f < 0x02000000u || f >= 0x02000000u + MAIN_RAM_SIZE - 0x200u || (ram16(f) & 0x480) != 0x480) continue;
+        uint32_t st = ram32(f + 0x138);
+        for (int n = 0; n < 6; n++) if (st == 0x022A4638u + (uint32_t)n * 0xA4u) sp[n] = ram16(f + 2);
+    }
+    for (int n = 0; n < 6; n++) {
+        uint32_t e = (0x022A4638u + (uint32_t)n * 0xA4u) & (MAIN_RAM_SIZE - 1), a = (0x023984F4u + (uint32_t)n * 0x70u) & (MAIN_RAM_SIZE - 1);
+        h->e[n].hp = r.enemy_hp[n]; h->e[n].hpmax = r.enemy_max_hp[n]; h->e[n].sp = sp[n]; h->e[n].alive = r.enemy[n];
+        int32_t x, z; memcpy(&x, &g_main_ram[a + 4], 4); memcpy(&z, &g_main_ram[a + 0xC], 4); h->e[n].x = x; h->e[n].z = z;
+        h->e[n].b14 = g_main_ram[e + 0x14]; h->e[n].b15 = g_main_ram[e + 0x15]; h->e[n].b16 = g_main_ram[e + 0x16];
+        h->e[n].lvl = (uint32_t)g_main_ram[e + 0x58] | (uint32_t)g_main_ram[e + 0x59] << 8 | (uint32_t)g_main_ram[e + 0x5A] << 16;
+    }
 }
 
 /* goes up whenever this console forgot every cheat (started, reset, a session began or ended): the window sends them again */
