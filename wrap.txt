@@ -90,3 +90,6 @@ ov000 02159dbc legacylevel
 main 0209c480 forcebgm
 ov024 021e6a90 toughdmg
 ov024 021eb5d0 actrecalc
+# The game's animation delta (every frame) and the battle's effect manager getter: challenges.c shows status effects at once.
+main 02010218 animdelta
+ov000 02163524 btlmgr
