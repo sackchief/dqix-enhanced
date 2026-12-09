@@ -323,7 +323,11 @@ int tx_is_shadow(const TxInst* a, int eng) {
         const TxInst* b = &g_inst[g_tx_list[eng][j]];
         if (b == a || b->serial <= a->serial || b->glyph != a->glyph || b->canvas != a->canvas || b->font != a->font) continue;
         int dx = b->x - a->x, dy = b->y - a->y;
-        if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && (dx || dy)) return 1;
+        if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && (dx || dy)
+            /* and shown that same pixel apart: the game draws several texts (each party member's name and level)
+             * one after the other into one canvas, all from the same x, so two of them can be a pixel apart in the
+             * canvas and far apart on the screen: those are not a letter and its shadow */
+            && b->ox[eng] - a->ox[eng] == dx && b->oy[eng] - a->oy[eng] == dy) return 1;
     }
     return 0;
 }
