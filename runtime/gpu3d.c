@@ -1770,7 +1770,7 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
             int need = g_ui_battle_left - gb[r][0], room = 255 + side - gb[r][2];
             if (need > sh) sh = need;
             if (sh > room) sh = room < g_ui_shift3d ? g_ui_shift3d : room;
-            if (mv && gb[r][0] + sh < g_ui_battle_left && g_ui_battle_top > 0 && gb[r][3] > g_ui_battle_top - 3) {   /* too wide to clear them (choosing commands): */
+            if (mv && gb[r][0] + sh + 4 < g_ui_battle_left && g_ui_battle_top > 0 && gb[r][3] > g_ui_battle_top - 3) {   /* too wide to clear them, even without the gap of 4 (choosing commands): */
                 dy = g_ui_battle_top - 3 - gb[r][3];                     /* above the panels instead, in the middle */
                 if (gb[r][1] + dy < 2) dy = 2 - gb[r][1];
                 sh = g_ui_shift3d;
