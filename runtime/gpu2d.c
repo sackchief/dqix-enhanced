@@ -898,6 +898,9 @@ static void compose_line(Engine* e, int eng, int y, uint32_t disp, uint32_t* lin
             }
             v2 = v3;                                                /* no blending with it: treat what is below as the partner */
         }
+        /* a 2D pixel alone: its fade is kept too. Widescreen's sides take the fade from the mirrored
+         * column, and one left from an earlier frame showed a text box there, mirrored (GitHub #39) */
+        if (gl3d) c2out[x] = (c2out[x] & 0xFFFFFFu) | mbbyte;
         line6[x] = color_composite(v1, v2, bldcnt, fx, eva, evb, evy);
         dst[x] = to_rgb6(master_bright(line6[x], mb));
     }
