@@ -609,7 +609,7 @@ int g_wide_cull;
  * until the next box test) are left out of the picture for that frame; the
  * game still draws it, so the next frame has it right. "Seen" = a box of the
  * same size passed a test in the last few frames near the same place. The
- * hiding lasts until the game's next box test (the next object). */
+ * hiding lasts until the game's next box test (the next object) or the end of the frame. */
 typedef struct { s16 b[6]; s32 x, y, w; uint64_t frame; } SeenBox;
 #define SEEN_MAX 1024
 static SeenBox g_seen[SEEN_MAX]; static int g_seen_next;      /* a ring of recent passes */
@@ -1941,6 +1941,8 @@ void gpu3d_vblank(void) {
         cur_vram = &vram_bank_v[cur_bank ? VTX_MAX : 0];
         cur_pram = &pram[cur_bank ? POLY_MAX : 0];
         n_vtx = 0; n_poly = 0; n_opaque = 0;
+        g_newobj_hide = 0;                                          /* (the last object's hiding ends with its frame: Battle Records draws Stella before the falling
+                                                                     * snow's box tests, and she was left out with the last flakes of the frame before, #36) */
         flush_request = 0;
     }
     /* the GPU renderer draws the new list at scanline 215 (gpu3d_render_start),
