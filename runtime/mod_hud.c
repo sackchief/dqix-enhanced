@@ -266,7 +266,12 @@ const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, in
     }
     g_was_down = down;
     g_target = pick_target(&d);
-    if (g_flash > 0) { g_flash--; if (!g_flash) g_flash_hit = -1; g_force = 1; }
+    if (g_flash > 0) {                                                  /* (a long code is still being sent: the button stays lit until it is through) */
+        extern int mod_cheats_pending(void);
+        if (g_flash <= 2 && g_flash_hit >= 0 && mod_cheats_pending()) g_flash = 2; else g_flash--;
+        if (!g_flash) g_flash_hit = -1;
+        g_force = 1;
+    }
     if (hover == -2) hover = -1;
     /* did anything change? */
     unsigned h = 2166136261u;

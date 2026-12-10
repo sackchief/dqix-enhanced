@@ -242,6 +242,8 @@ void mod_hud_scan(ModHud* h) {
 
 /* goes up whenever this console forgot every cheat (started, reset, a session began or ended): the window sends them again */
 uint32_t mod_cheats_gen(void) { return g_box ? g_box->gen : 0; }
+/* a cheat's words are still on their way to the console (one per frame: a long code like "All buffs" takes a few seconds) */
+int mod_cheats_pending(void) { return g_box && g_box->rd != g_box->wr; }
 
 /* ---- the DS's memory, for the code interpreter ---- */
 static int mc_read(void* u, uint32_t a, void* out, size_t n) {
