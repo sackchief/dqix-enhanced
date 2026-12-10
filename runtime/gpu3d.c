@@ -1756,7 +1756,8 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
     for (int a = 0; a < m; a++) {
         int r = parent[a], w = gb[r][2] - gb[r][0], hh = gb[r][3] - gb[r][1], mv;
         int dialogue = (w >= 224 && gb[r][1] >= 96) ||                   /* wide (nearly edge to edge) and low: the dialogue box stays in the middle, */
-                       (lb[r][2] - lb[r][0] >= 224 && lb[r][1] - gb[r][1] <= 60);   /* (also with its Yes/No touching it: their window starts higher) */
+                       (lb[r][2] - lb[r][0] >= 224 && lb[r][1] - gb[r][1] <= 60) ||   /* (also with its Yes/No touching it: their window starts higher) */
+                       (w >= 240 && hh <= 64);                           /* a message across the whole screen, higher up (the area's name when a room is entered): it stays too */
         for (int d = 0; d < m && !dialogue && w <= 100 && hh <= 56; d++) {   /* and so does a small window just above it (its Yes/No, its name tag) */
             int q = parent[d];
             if (q != d || gb[q][2] - gb[q][0] < 224 || gb[q][1] < 96) continue;
