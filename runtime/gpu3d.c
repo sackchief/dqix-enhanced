@@ -1704,7 +1704,7 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
     for (u32 i = 0; i < count; i++) {
         HPoly* h = list[i]; h->ui_moved = 0; h->ui_dy = 0;
         if (!ui_flat(h)) {                                               /* the 3D scene itself: where it is drawn */
-            if (h->n < 3 || h->degenerate) continue;
+            if (h->n < 3 || h->degenerate || h->translucent) continue;   /* (see-through ones don't count: snow and other effects go on behind Battle Records, as big as the screen) */
             int x0 = 1 << 30, x1 = -(1 << 30), y0 = 1 << 30, y1 = -(1 << 30);
             for (u32 k = 0; k < h->n; k++) {
                 int x = h->v[k]->hpos[0] / 16 - side, y = h->v[k]->hpos[1] / 16;
