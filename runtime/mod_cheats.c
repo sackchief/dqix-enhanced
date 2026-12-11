@@ -290,6 +290,16 @@ static void mc_track_hp(void) {                                    /* every fram
         if (bm) g_hpmax[i] = bm; else if (f > g_hpmax[i]) g_hpmax[i] = f;
     }
 }
+/* A fighter's battle copy (st) as the game's own main 02088f68 leaves it when the battle (ov024 021e05fc, 021e0d00, 021da670) brings one back: the
+ * status word 0 (its 0x1 is "down": with only the HP back the game went on counting the member as fallen, who neither acted nor could be healed),
+ * +0x18 = 0x2000, +0x21 and +0x24 (tension) 0, the low 15 bits of +0x22 and bits 2..7 of +0x3B (Coup de Grace) off, +0x32 / +0x34 = -1, and the
+ * effects cleared: their levels (+0x58, 4 bytes) and both round counters' blocks (+0x5C and +0x7F, 0x23 bytes each). */
+static void mc_status_reset(uint8_t* s) {
+    memset(s + 0x14, 0, 4); s[0x18] = 0x00; s[0x19] = 0x20; s[0x1A] = s[0x1B] = 0; s[0x21] = 0; s[0x24] = 0;
+    uint16_t h; memcpy(&h, s + 0x22, 2); h &= 0x8000; memcpy(s + 0x22, &h, 2);
+    s[0x3B] &= 0x03; s[0x32] = s[0x33] = s[0x34] = s[0x35] = 0xFF;
+    memset(s + 0x58, 0, 4); memset(s + 0x5C, 0, 0x23); memset(s + 0x7F, 0, 0x23);
+}
 static void mc_revive(uint32_t who) {
     for (int i = 0; i < 4; i++) {
         if (who && who != (uint32_t)i + 1) continue;
@@ -298,6 +308,8 @@ static void mc_revive(uint32_t who) {
         uint16_t bm, cur, f; memcpy(&bm, &g_main_ram[b + 0x5C], 2); memcpy(&cur, &g_main_ram[b + 0x58], 2); memcpy(&f, &g_main_ram[b + 0x30], 2);
         if (bm) {                                                   /* in a battle */
             if (cur) continue;
+            uint32_t sw; memcpy(&sw, &g_main_ram[b + 0x58 + 0x14], 4);
+            if (sw & 1) mc_status_reset(&g_main_ram[b + 0x58]);           /* the game's "down" with it, or it stays fallen */
             memcpy(&g_main_ram[b + 0x58], &bm, 2); memcpy(&g_main_ram[b + 0x30], &bm, 2);
         } else {
             if (f) continue;
