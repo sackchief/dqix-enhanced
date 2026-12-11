@@ -415,8 +415,10 @@ uint32_t g_mod_recalc[16]; int g_mod_nrecalc;
 /* The battle buttons that add to what a fighter is under (catalog.py battle_entries): 02F5A62C, the fighter's battle stats address (its low 24 bits) and in the top
  * byte what to do: 1 all buffs, 2 all debuffs (every effect's flag added to the status word, its level at +2 / -2, both round counters held for the whole battle,
  * the stats worked out again: as the Action Replay code did, which took 300 words, five seconds of frames, to get through), 3 asleep, 4 poisoned, 5 stunned,
- * 6 confused (the status bit added to the ones it is under: a plain write of the byte took the others away, so sleep cast on a poisoned enemy cured it). One
- * op, five words: it takes effect the moment it is clicked, on every console of a session alike. */
+ * 6 confused (the status bit added to the ones it is under: a plain write of the byte took the others away, so sleep cast on a poisoned enemy cured it),
+ * 7 effects last (sent every frame while it is on: a first round counter at 1..5 goes back to 6, so it never gets to 0 and the second stage never starts;
+ * 0 stays 0, 6 and up are left alone; the second counter is held at 0, so an effect already in the second stage stops rolling to end). One op, five
+ * words: it takes effect the moment it is clicked, on every console of a session alike. */
 #define MC_SWITCH_EFFECT 0x02F5A62Cu
 static void mc_effect(uint32_t w) {
     uint32_t st = 0x02000000u | (w & 0xFFFFFFu), kind = w >> 24;
@@ -434,6 +436,7 @@ static void mc_effect(uint32_t w) {
     else if (kind == 4) { s[0x14] |= 0x02; s[0x22] |= 0x02; }
     else if (kind == 5) s[0x14] |= 0x08;
     else if (kind == 6) s[0x14] |= 0x20;
+    else if (kind == 7) for (int j = 0; j < 8; j++) { if (s[0x6E + j] && s[0x6E + j] < 6) s[0x6E + j] = 6; s[0x91 + j] = 0; }
 }
 /* Code mods that run live (livepatch.c): a write to 02F60000 + 4n says "instruction site n is patched with this word" this frame. */
 int lp_set(uint32_t addr, uint32_t word);

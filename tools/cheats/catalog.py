@@ -235,12 +235,10 @@ def effect_ops(st):
       - st+0x91+j: from then on the end of each round (ov000 0215858c) takes one off it and ends the effect with a chance from table 02182AD4 (62.5% at 3,
         75% at 2, 87.5% at 1, certain at 0). At 0 that check is skipped altogether.
     So a cast lasts 5 rounds, then up to 4 more. Bounce (flag 0x200, counter st+0x61) is not one of them.  -> (lasting, all buffs, all debuffs)"""
-    lasting = []
-    for j in range(8):
-        pos = st + 0x6E + j
-        # the first counter 1..5: back to 6 (it never gets to 0, so the second stage never starts); 0 stays 0 (no effect, or one already in the second
-        # stage), 6 and up are left alone (our buttons' 255). The second counter is held at 0: an effect already in the second stage stops rolling to end.
-        lasting += [(0xA0000000 | pos, 0xFF000000), (0x70000000 | pos, 0xFF000006), (W8 | pos, 6), (0xD0000000, 0), (0xD0000000, 0), (W8 | st + 0x91 + j, 0)]
+    # effects last: every frame, the first counter 1..5 back to 6 (it never gets to 0, so the second stage never starts); 0 stays 0 (no effect, or one already in
+    # the second stage), 6 and up are left alone (our buttons' 255). The second counter is held at 0: an effect already in the second stage stops rolling to end.
+    # One switch (mod_cheats.c mc_effect): as Action Replay ops it was 48 of them, 193 words, three seconds of frames before it was on
+    lasting = [(EFFECT_SWITCH, 7 << 24 | st & 0xFFFFFF)]
     # all buffs / all debuffs: every flag added, every level at +2 / -2, both counters held for the whole battle (the first at 255, the second at 0: a dispel still
     # ends them) and the stats worked out again (RECALC_SWITCH), as one switch the game carries out at once (mod_cheats.c mc_effect); as Action Replay ops that was
     # 300 words, five seconds of frames in the input stream
