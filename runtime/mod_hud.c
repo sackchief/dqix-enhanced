@@ -119,27 +119,18 @@ static int enemy_w(const ModHud* d, int n) {
     if (w < (int)(70 * K)) w = (int)(70 * K);
     return w;
 }
-static int plate_h(void) {
+static int plate_h(int rows) {                                     /* a plate with `rows` rows of chips (at least one, so an empty plate keeps its size) */
     float fs = enemy_fs(); int bh = (int)(2.2f * K); if (bh < 4) bh = 4;
     int th = (int)fs + (int)(3 * K), pd = (int)(2 * K), rowh = (int)chip_fs() + 3;
-    return th + bh + pd * 3 + 1 + rowh;
+    if (rows < 1) rows = 1;
+    return th + bh + pd * 3 + 1 + rows * rowh + (rows - 1) * 2;
 }
+static int g_plates_h;                                             /* the tallest plate drawn this time (the panel goes below it) */
 static void draw_enemy(const ModHud* d, int n, int x0, int y, int plate_w) {
     const int hpmax = d->e[n].hpmax > 0 ? d->e[n].hpmax : 1;
     float fs = enemy_fs();
     char name[40], nums[24], tag[8]; enemy_text(d, n, name, sizeof name, nums, sizeof nums); snprintf(tag, sizeof tag, "E%d", n + 1);
     int bh = (int)(2.2f * K); if (bh < 4) bh = 4; int th = (int)fs + (int)(3 * K), pd = (int)(2 * K);
-    int ph = plate_h();
-    window(x0, y, plate_w, ph, 225);                                                    /* a small window of the menu's kind */
-    int tgw = tag_w(fs), mw = tw(fs, nums);
-    fill(x0 + pd, y + pd, tgw, th - pd, SEL, 255);                                      /* the tag */
-    ctxt(x0 + pd, y + pd, tgw, th - pd, fs, GOLD, tag);
-    txt(x0 + pd + tgw + (int)(2 * K), y + pd + (th - pd - (int)fs) / 2, fs, WHITE, name);
-    if (pd + tgw + (int)(2 * K) + tw(fs, name) + mw + (int)(4 * K) <= plate_w) txt(x0 + plate_w - pd - mw, y + pd + (th - pd - (int)fs) / 2, fs, DIM, nums);
-    int bx = x0 + pd, by = y + th + pd - 1, bww = plate_w - 2 * pd;
-    fill(bx, by, bww, bh, FIELD, 255); frame(bx, by, bww, bh, 1, GREY, 255);            /* the bar: a field like the menu's text box, filled from the left */
-    int fw = (int)((double)(bww - 2) * (d->e[n].hp > hpmax ? hpmax : d->e[n].hp) / hpmax); if (d->e[n].hp > 0 && fw < 2) fw = 2;
-    if (d->e[n].hp > 0) fill(bx + 1, by + 1, fw, bh - 2, hp_color(d->e[n].hp, hpmax), 255);
     /* chips: status first, then effects */
     struct { const char* t; uint32_t c; } ch[16]; int nc = 0;
     if (d->e[n].b14 & 0x10) { ch[nc].t = "Zz"; ch[nc++].c = 0x3A5CB8; }
@@ -154,19 +145,36 @@ static void draw_enemy(const ModHud* d, int n, int x0, int y, int plate_w) {
         ch[nc].t = el[j]; ch[nc++].c = up ? 0x2A7A44 : 0x9A3434;
     }
     float cs = chip_fs();
-    int cx = x0 + pd, cy = by + bh + pd, rowh = (int)cs + 3;
+    int cxo[16], cyo[16], cw[16], rows = 1;                                             /* laid out in rows, as many as they need: none is left out */
+    for (int c = 0, x = 0; c < nc; c++) {
+        cw[c] = tw(cs, ch[c].t) + 6;
+        if (x && x + cw[c] > plate_w - 2 * pd) { x = 0; rows++; }
+        cxo[c] = x; cyo[c] = rows - 1; x += cw[c] + 2;
+    }
+    int ph = plate_h(rows);
+    if (ph > g_plates_h) g_plates_h = ph;
+    window(x0, y, plate_w, ph, 225);                                                    /* a small window of the menu's kind */
+    int tgw = tag_w(fs), mw = tw(fs, nums);
+    fill(x0 + pd, y + pd, tgw, th - pd, SEL, 255);                                      /* the tag */
+    ctxt(x0 + pd, y + pd, tgw, th - pd, fs, GOLD, tag);
+    txt(x0 + pd + tgw + (int)(2 * K), y + pd + (th - pd - (int)fs) / 2, fs, WHITE, name);
+    if (pd + tgw + (int)(2 * K) + tw(fs, name) + mw + (int)(4 * K) <= plate_w) txt(x0 + plate_w - pd - mw, y + pd + (th - pd - (int)fs) / 2, fs, DIM, nums);
+    int bx = x0 + pd, by = y + th + pd - 1, bww = plate_w - 2 * pd;
+    fill(bx, by, bww, bh, FIELD, 255); frame(bx, by, bww, bh, 1, GREY, 255);            /* the bar: a field like the menu's text box, filled from the left */
+    int fw = (int)((double)(bww - 2) * (d->e[n].hp > hpmax ? hpmax : d->e[n].hp) / hpmax); if (d->e[n].hp > 0 && fw < 2) fw = 2;
+    if (d->e[n].hp > 0) fill(bx + 1, by + 1, fw, bh - 2, hp_color(d->e[n].hp, hpmax), 255);
+    int rowh = (int)cs + 3;
     for (int c = 0; c < nc; c++) {
-        int w = tw(cs, ch[c].t) + 6;
-        if (cx + w > x0 + plate_w - pd) break;                                          /* no room: the rest is left out */
-        fill(cx, cy, w, rowh, ch[c].c, 255); frame(cx, cy, w, rowh, 1, GREY, 255);
-        ctxt(cx, cy, w, rowh, cs, WHITE, ch[c].t);
-        cx += w + 2;
+        int cx = x0 + pd + cxo[c], cy = by + bh + pd + cyo[c] * (rowh + 2);
+        fill(cx, cy, cw[c], rowh, ch[c].c, 255); frame(cx, cy, cw[c], rowh, 1, GREY, 255);
+        ctxt(cx, cy, cw[c], rowh, cs, WHITE, ch[c].t);
     }
 }
 /* the row along the top of the top screen: one slot per enemy of the fight, slot n for enemy n (E1 left), as wide as the longest of them, so that nothing moves while the
  * enemies do; the slots shrink when there is not room for them all before the Effects button (the right edge, `limit`) */
 static void draw_enemies(const ModHud* d, int y, int left, int limit) {
     int total = 0, sw = 0, gap = (int)(2 * K);
+    g_plates_h = 0;
     for (int n = 0; n < 6; n++) if (present(d, n)) { total = n + 1; int w = enemy_w(d, n); if (w > sw) sw = w; }
     if (!total) return;
     if (total * sw + (total - 1) * gap > limit - left) sw = (limit - left - (total - 1) * gap) / total;
@@ -184,7 +192,7 @@ static void draw_panel(const ModHud* d) {
     if (!g_open) return;
     /* the panel: a window as the in-game menu draws one (the ground, the white edge, a gold title over a rule), its buttons as the menu's */
     int pw = (int)(150 * K), pad = (int)(3.2f * K), chw = (int)(22 * K), chh = (int)(11 * K), ew = (pw - 3 * pad) / 2, eh = (int)(12.5f * K);
-    int px = bx + bw - pw, py = by + (plate_h() > bh ? plate_h() : bh) + (int)(5 * K);          /* below the enemies' blocks and their status chips */
+    int px = bx + bw - pw, py = by + (g_plates_h > bh ? g_plates_h : bh) + (int)(5 * K);          /* below the enemies' blocks and their status chips */
     int nt = 0, tg[10]; for (int i = 0; i < 4; i++) if (d->p[i].here) tg[nt++] = i; for (int n = 0; n < 6; n++) if (d->e[n].alive) tg[nt++] = 4 + n;
     /* the targets: a button each, as wide as its whole name (the party members' names, E1 ... for the enemies), in rows as many as fit */
     char tl[10][16]; int tx[10], ty[10], twd[10], ntr = nt ? 1 : 0;
