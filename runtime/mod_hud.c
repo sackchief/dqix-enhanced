@@ -34,33 +34,19 @@ static void fill(int x, int y, int w, int h, uint32_t c, int a) {
         for (int i = x < 0 ? 0 : x; i < x + w && i < W; i++) { R[j * W + i] = c; A[j * W + i] = (uint8_t)a; }
 }
 static void frame(int x, int y, int w, int h, int t, uint32_t c, int a) { fill(x, y, w, t, c, a); fill(x, y + h - t, w, t, c, a); fill(x, y, t, h, c, a); fill(x + w - t, y, t, h, c, a); }
-/* is the pixel (i, j) of a w x h box with rounded corners of radius r inside it */
-static int in_round(int i, int j, int w, int h, int r) {
-    if (r <= 0) return 1;
-    int cx = i < r ? r - 1 - i : i >= w - r ? i - (w - r) : -1, cy = j < r ? r - 1 - j : j >= h - r ? j - (h - r) : -1;
-    if (cx < 0 || cy < 0) return 1;
-    return cx * cx + cy * cy <= r * r - r / 2;
-}
-static void rfill(int x, int y, int w, int h, int r, uint32_t c, int a) {
-    for (int j = 0; j < h; j++) {
-        int Y = y + j; if (Y < 0 || Y >= H) continue;
-        for (int i = 0; i < w; i++) { int X = x + i; if (X < 0 || X >= W || !in_round(i, j, w, h, r)) continue; R[Y * W + X] = c; A[Y * W + X] = (uint8_t)a; }
-    }
-}
-/* a one pixel rounded outline (the pixels of the box that are not in the box one pixel smaller) */
-static void rframe(int x, int y, int w, int h, int r, uint32_t c, int a) {
-    for (int j = 0; j < h; j++) {
-        int Y = y + j; if (Y < 0 || Y >= H) continue;
-        for (int i = 0; i < w; i++) {
-            int X = x + i; if (X < 0 || X >= W || !in_round(i, j, w, h, r)) continue;
-            if (i > 0 && j > 0 && i < w - 1 && j < h - 1 && in_round(i - 1, j - 1, w - 2, h - 2, r - 1)) continue;
-            R[Y * W + X] = c; A[Y * W + X] = (uint8_t)a;
-        }
-    }
-}
-/* a soft shadow: a few darker, fainter copies of the box a little below and to the right, drawn first so what comes after covers them */
-static void shadow(int x, int y, int w, int h, int r) {
-    for (int k = 3; k >= 1; k--) rfill(x + k, y + k + 1, w, h, r + 1, 0x000000, 26);
+/* the look of the in-game menu (menu_ingame.c): square windows, a dark blue ground, a white edge set in a little, gold titles, blue-grey rules; buttons are
+ * dark blue with a grey edge, the chosen one lighter blue with a white edge; a switch that is on shows the menu's gold tick */
+enum { BG = 0x101A3A, SEL = 0x2F4C8C, BTN = 0x1C2850, WHITE = 0xFFFFFF, GREY = 0x8A93AE, DIM = 0xC8D0E8, GOLD = 0xF8D860, RULE = 0x3A4670, FIELD = 0x060C22 };
+static int edge_t(void) { return K >= 5.0f ? 2 : 1; }
+/* a window: the ground, and the white edge one edge's width inside it */
+static void window(int x, int y, int w, int h, int a) { int t = edge_t(); fill(x, y, w, h, BG, a); frame(x + t, y + t, w - 2 * t, h - 2 * t, t, WHITE, 255); }
+/* a button: chosen (lighter, white edge) or not (dark, grey edge) */
+static void button(int x, int y, int w, int h, int chosen, uint32_t ground) { fill(x, y, w, h, ground, 255); frame(x, y, w, h, 1, chosen ? WHITE : GREY, 255); }
+static void tri_right(int x, int y, int s, uint32_t c) { for (int j = 0; j < s; j++) { int half = j < s / 2 ? j : s - 1 - j; fill(x, y + j, half + 1, 1, c, 255); } }
+static void tick(int x, int y, int s, uint32_t c) {
+    int t = s / 7 + 1;
+    for (int i = 0; i <= s / 3; i++) fill(x + i, y + s / 2 + i, t, t, c, 255);
+    for (int i = 0; i <= s * 2 / 3; i++) fill(x + s / 3 + i, y + s / 2 + s / 3 - i, t, t, c, 255);
 }
 static int tw(float px, const char* s) { return text_width(px, s); }
 /* text goes into the colour plane only (text.h); its pixels get made solid in the alpha plane so that it stays readable on a translucent plate */
@@ -141,39 +127,38 @@ static void draw_enemy(const ModHud* d, int n, int x0, int y, int plate_w) {
     const int hpmax = d->e[n].hpmax > 0 ? d->e[n].hpmax : 1;
     float fs = enemy_fs();
     char name[40], nums[24], tag[8]; enemy_text(d, n, name, sizeof name, nums, sizeof nums); snprintf(tag, sizeof tag, "E%d", n + 1);
-    int bh = (int)(2.2f * K); if (bh < 4) bh = 4; int th = (int)fs + (int)(3 * K), r = (int)(2.5f * K), pd = (int)(2 * K);
+    int bh = (int)(2.2f * K); if (bh < 4) bh = 4; int th = (int)fs + (int)(3 * K), pd = (int)(2 * K);
     int ph = plate_h();
-    shadow(x0, y, plate_w, ph, r);
-    rfill(x0, y, plate_w, ph, r, 0x0A1428, 150); rframe(x0, y, plate_w, ph, r, 0xA8C0F0, 110);
+    window(x0, y, plate_w, ph, 225);                                                    /* a small window of the menu's kind */
     int tgw = tag_w(fs), mw = tw(fs, nums);
-    rfill(x0 + pd, y + pd, tgw, th - pd, r - 1, 0x3A64C8, 215);                       /* the tag */
-    ctxt(x0 + pd, y + pd, tgw, th - pd, fs, 0xFFFFFF, tag);
-    txt(x0 + pd + tgw + (int)(2 * K), y + pd + (th - pd - (int)fs) / 2, fs, 0xF2F4FA, name);
-    if (pd + tgw + (int)(2 * K) + tw(fs, name) + mw + (int)(4 * K) <= plate_w) txt(x0 + plate_w - pd - mw, y + pd + (th - pd - (int)fs) / 2, fs, 0xC8D4F0, nums);
+    fill(x0 + pd, y + pd, tgw, th - pd, SEL, 255);                                      /* the tag */
+    ctxt(x0 + pd, y + pd, tgw, th - pd, fs, GOLD, tag);
+    txt(x0 + pd + tgw + (int)(2 * K), y + pd + (th - pd - (int)fs) / 2, fs, WHITE, name);
+    if (pd + tgw + (int)(2 * K) + tw(fs, name) + mw + (int)(4 * K) <= plate_w) txt(x0 + plate_w - pd - mw, y + pd + (th - pd - (int)fs) / 2, fs, DIM, nums);
     int bx = x0 + pd, by = y + th + pd - 1, bww = plate_w - 2 * pd;
-    rfill(bx, by, bww, bh, bh / 2, 0x141A2C, 200);
-    int fw = (int)((double)bww * (d->e[n].hp > hpmax ? hpmax : d->e[n].hp) / hpmax); if (d->e[n].hp > 0 && fw < bh) fw = bh;
-    if (d->e[n].hp > 0) rfill(bx, by, fw, bh, bh / 2, hp_color(d->e[n].hp, hpmax), 245);
+    fill(bx, by, bww, bh, FIELD, 255); frame(bx, by, bww, bh, 1, GREY, 255);            /* the bar: a field like the menu's text box, filled from the left */
+    int fw = (int)((double)(bww - 2) * (d->e[n].hp > hpmax ? hpmax : d->e[n].hp) / hpmax); if (d->e[n].hp > 0 && fw < 2) fw = 2;
+    if (d->e[n].hp > 0) fill(bx + 1, by + 1, fw, bh - 2, hp_color(d->e[n].hp, hpmax), 255);
     /* chips: status first, then effects */
     struct { const char* t; uint32_t c; } ch[16]; int nc = 0;
-    if (d->e[n].b14 & 0x10) { ch[nc].t = "Zz"; ch[nc++].c = 0x4A78D8; }
-    if (d->e[n].b14 & 0x02) { ch[nc].t = "Po"; ch[nc++].c = 0x9A4AC8; }
-    if (d->e[n].b14 & 0x08) { ch[nc].t = "St"; ch[nc++].c = 0xC8A82C; }
-    if (d->e[n].b14 & 0x20) { ch[nc].t = "Cf"; ch[nc++].c = 0xD8782C; }
+    if (d->e[n].b14 & 0x10) { ch[nc].t = "Zz"; ch[nc++].c = 0x3A5CB8; }
+    if (d->e[n].b14 & 0x02) { ch[nc].t = "Po"; ch[nc++].c = 0x7A3AA8; }
+    if (d->e[n].b14 & 0x08) { ch[nc].t = "St"; ch[nc++].c = 0xA8882C; }
+    if (d->e[n].b14 & 0x20) { ch[nc].t = "Cf"; ch[nc++].c = 0xB8602C; }
     char el[8][8];
     for (int j = 0; j < 8; j++) {
         int lv = (int)((d->e[n].lvl >> (3 * j)) & 7);
         if (!lv || lv == 4) continue;                                                  /* the effect's level (4 = none): the flag bit in +0x15 / +0x16 is not needed */
         int up = lv < 4; snprintf(el[j], sizeof el[j], "%s%s%d", EFF[j], up ? "+" : "-", up ? lv : 8 - lv);
-        ch[nc].t = el[j]; ch[nc++].c = up ? 0x2E9A4C : 0xB83A3A;
+        ch[nc].t = el[j]; ch[nc++].c = up ? 0x2A7A44 : 0x9A3434;
     }
     float cs = chip_fs();
     int cx = x0 + pd, cy = by + bh + pd, rowh = (int)cs + 3;
     for (int c = 0; c < nc; c++) {
         int w = tw(cs, ch[c].t) + 6;
         if (cx + w > x0 + plate_w - pd) break;                                          /* no room: the rest is left out */
-        rfill(cx, cy, w, rowh, 2, ch[c].c, 225); rframe(cx, cy, w, rowh, 2, 0xFFFFFF, 60);
-        ctxt(cx, cy, w, rowh, cs, 0xFFFFFF, ch[c].t);
+        fill(cx, cy, w, rowh, ch[c].c, 255); frame(cx, cy, w, rowh, 1, GREY, 255);
+        ctxt(cx, cy, w, rowh, cs, WHITE, ch[c].t);
         cx += w + 2;
     }
 }
@@ -190,33 +175,31 @@ static void draw_enemies(const ModHud* d, int y, int left, int limit) {
 static void draw_panel(const ModHud* d) {
     float fs = 6.4f * K; if (fs < 11) fs = 11;
     float X0, Y0, X1, Y1; to_win(L[7] + L[8], 0, &X1, &Y0); to_win(L[7], 192, &X0, &Y1);
-    int bw = (int)(40 * K), bh = (int)(12 * K), bx = (int)X1 - bw - (int)(4 * K), by = (int)Y0 + (int)(4 * K), r = (int)(3 * K);
+    int bw = (int)(40 * K), bh = (int)(12 * K), bx = (int)X1 - bw - (int)(4 * K), by = (int)Y0 + (int)(4 * K), t = edge_t();
     int hb = hit_add(bx, by, bw, bh, H_BUTTON, 0);
     int hov = g_hover == hb;
-    shadow(bx, by, bw, bh, r);
-    rfill(bx, by, bw, bh, r, g_open ? 0x2C4C90 : hov ? 0x2A4488 : 0x0A1428, g_open || hov ? 200 : 150); rframe(bx, by, bw, bh, r, g_open ? 0xF8D860 : 0xA8C0F0, g_open ? 230 : 120);
-    ctxt(bx, by, bw, bh, fs, g_open ? 0xF8D860 : 0xFFFFFF, "Effects");
+    fill(bx, by, bw, bh, g_open || hov ? SEL : BG, 235); frame(bx + t, by + t, bw - 2 * t, bh - 2 * t, t, WHITE, 255);
+    ctxt(bx, by, bw, bh, fs, g_open ? GOLD : WHITE, "Effects");
     if (!g_open) return;
-    /* the panel: dark glass (translucent, a light edge, a soft shadow), rounded buttons that light up under the mouse */
-    int pw = (int)(150 * K), pad = (int)(3.2f * K), chw = (int)(22 * K), chh = (int)(11 * K), ew = (pw - 3 * pad) / 2, eh = (int)(12.5f * K), pr = (int)(4 * K);
+    /* the panel: a window as the in-game menu draws one (the ground, the white edge, a gold title over a rule), its buttons as the menu's */
+    int pw = (int)(150 * K), pad = (int)(3.2f * K), chw = (int)(22 * K), chh = (int)(11 * K), ew = (pw - 3 * pad) / 2, eh = (int)(12.5f * K);
     int px = bx + bw - pw, py = by + (plate_h() > bh ? plate_h() : bh) + (int)(5 * K);          /* below the enemies' blocks and their status chips */
     int nt = 0, tg[10]; for (int i = 0; i < 4; i++) if (d->p[i].here) tg[nt++] = i; for (int n = 0; n < 6; n++) if (d->e[n].alive) tg[nt++] = 4 + n;
     int ntr = (nt + 5) / 6, ne = g_target >= 4 ? NE : NP, er = (ne + 1) / 2;
-    int head = (int)(9 * K);
+    int head = (int)(11 * K);
     int ph = pad + head + ntr * (chh + pad) + er * (eh + pad) + pad;
-    shadow(px, py, pw, ph, pr);
-    rfill(px, py, pw, ph, pr, 0x0A1224, 195); rframe(px, py, pw, ph, pr, 0xB4C8F4, 120);
-    rfill(px + pr, py + 1, pw - 2 * pr, 1, 0, 0xFFFFFF, 70);                              /* a light edge on top */
+    window(px, py, pw, ph, 240);
     hit_add(px, py, pw, ph, H_PANEL, 0);
     int y = py + pad;
-    txt(px + pad + 2, y + (head - (int)fs) / 2, fs, 0xF8D860, g_target >= 4 ? "Do to this enemy" : "Do to this party member"); y += head;
-    for (int t = 0; t < nt; t++) {
-        int x = px + pad + (t % 6) * (chw + pad / 2), yy = y + (t / 6) * (chh + pad);
-        int i = tg[t], sel = i == g_target; char lab[8];
+    txt(px + pad + 2, y + (head - (int)fs) / 2 - (int)(K), fs * 1.05f, GOLD, g_target >= 4 ? "Do to this enemy" : "Do to this party member");
+    fill(px + pad, y + head - t - (int)(1.5f * K), pw - 2 * pad, t, RULE, 255); y += head;
+    for (int k = 0; k < nt; k++) {
+        int x = px + pad + (k % 6) * (chw + pad / 2), yy = y + (k / 6) * (chh + pad);
+        int i = tg[k], sel = i == g_target; char lab[8];
         if (i < 4) { snprintf(lab, sizeof lab, "%.3s", d->p[i].name[0] ? d->p[i].name : "P"); } else snprintf(lab, sizeof lab, "E%d", i - 3);
         int hi = hit_add(x, yy, chw, chh, H_TARGET, i);
-        rfill(x, yy, chw, chh, r, sel ? 0x3A64C8 : 0x1C2A52, sel ? 225 : g_hover == hi ? 205 : 150); rframe(x, yy, chw, chh, r, sel ? 0xF8D860 : 0x8CA4DC, sel ? 230 : 90);
-        ctxt(x, yy, chw, chh, fs * 0.92f, i < 4 ? 0xD0F4D0 : 0xFFFFFF, lab);
+        button(x, yy, chw, chh, sel, sel || g_hover == hi ? SEL : BTN);
+        ctxt(x, yy, chw, chh, fs * 0.92f, sel ? GOLD : i < 4 ? WHITE : DIM, lab);
     }
     y += ntr * (chh + pad);
     const Eff* E = g_target >= 4 ? E_ENEMY : E_PARTY;
@@ -225,12 +208,12 @@ static void draw_panel(const ModHud* d) {
         char id[64]; eff_id(g_target, E[e].sfx, id, sizeof id);
         int on = E[e].toggle ? mod_hud_is_on(id) : 0, known = mod_hud_is_on(id) >= 0;
         int hi = hit_add(x, yy, ew, eh, H_EFFECT, e);
-        int flash = g_flash_hit == e && g_flash > 0;
-        uint32_t c = !known ? 0x181C28 : flash ? 0x3C9A5C : on ? 0x1E6A44 : g_hover == hi ? 0x2C4C90 : 0x1C2E5C;
-        int al = !known ? 110 : flash || on || g_hover == hi ? 225 : 160;
-        rfill(x, yy, ew, eh, r, c, al); rframe(x, yy, ew, eh, r, on ? 0x58E08A : 0x8CA4DC, on ? 220 : 90);
-        char lab[40]; snprintf(lab, sizeof lab, "%s%s", E[e].label, on ? "  ON" : "");
-        ctxt(x, yy, ew, eh, fs * 0.95f, known ? (on ? 0xC4FFD8 : 0xFFFFFF) : 0x808AA0, lab);
+        int flash = g_flash_hit == e && g_flash > 0, lit = known && (flash || g_hover == hi);
+        button(x, yy, ew, eh, flash, lit ? SEL : BTN);
+        float bp = fs * 0.95f; int ty = yy + (eh - (int)bp) / 2 - (int)(bp * 0.08f);
+        if (lit) tri_right(x + (int)(1.5f * K), yy + (eh - (int)(bp * 0.6f)) / 2, (int)(bp * 0.6f), WHITE);   /* the menu's pointer */
+        txt(x + (int)(5 * K), ty, bp, !known ? GREY : flash ? GOLD : lit ? WHITE : DIM, E[e].label);
+        if (on > 0) tick(x + ew - (int)(bp * 0.8f) - (int)(3 * K), yy + (eh - (int)(bp * 0.8f)) / 2 - (int)(bp * 0.1f), (int)(bp * 0.8f), GOLD);   /* a switch that is on: the menu's tick */
     }
 }
 
