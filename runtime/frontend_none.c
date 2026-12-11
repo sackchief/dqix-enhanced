@@ -111,3 +111,7 @@ void frontend_frame(void) {
 }
 
 void frontend_shutdown(void) { wav_close(); }
+
+/* no window here: the battle overlay (mod_hud.c, frontend_sdl.c) draws nothing */
+int mod_overlay_on(void) { return 0; }
+int mod_hud_game_language(void) { return 0; }

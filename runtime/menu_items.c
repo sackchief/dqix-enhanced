@@ -193,6 +193,7 @@ const MenuItem g_menu_items[] = {
     SUB("&Cheats"),                                       /* (cheats.c: the USA version; MI_AR_*: mod_cheatmenu.c, both) */
         IT(MI_AR_ALL, "&All cheats and codes (also while playing together)...", NULL),
         IT(MI_AR_BATTLE, "Battle c&heats (in a battle: heal, buff, defeat...)...", NULL),
+        IT(MI_AR_OVERLAY, "Battle &overlay (enemy life bars, status icons, an Effects button)", NULL),
         SEP,
         SUB("&Party"),
             IT(MI_CH_INF_HP, "Infinite &HP (in battles)", NULL),

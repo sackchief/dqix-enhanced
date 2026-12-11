@@ -736,6 +736,22 @@ static void proj_trace(uint8_t cmd, const u32* p) {
     trace_dump(stderr, 12);
 }
 
+/* The 3D scene's camera, for the battle overlay (mod_hud.c): the position and projection matrices most of the polygons of a frame are drawn with. */
+typedef struct { s32 pos[16], proj[16]; int n; } ModCam;
+static ModCam mc_cand[4], mc_pub; static int mc_ncand, mc_pub_ok; static uint64_t mc_frame, mc_pub_frame;
+static void mod_cam_note(void) {                      /* a batch of vertices begins: which position / projection matrices it is drawn with (the most used pair is the scene's camera) */
+    if (g_frame != mc_frame) {
+        int best = -1; for (int i = 0; i < mc_ncand; i++) if (best < 0 || mc_cand[i].n > mc_cand[best].n) best = i;
+        if (best >= 0) { mc_pub = mc_cand[best]; mc_pub_ok = 1; mc_pub_frame = mc_frame; }
+        mc_ncand = 0; mc_frame = g_frame;
+    }
+    for (int i = 0; i < mc_ncand; i++) if (!memcmp(mc_cand[i].pos, m_pos, 64) && !memcmp(mc_cand[i].proj, m_proj, 64)) { mc_cand[i].n++; return; }
+    if (mc_ncand < 4) { memcpy(mc_cand[mc_ncand].pos, m_pos, 64); memcpy(mc_cand[mc_ncand].proj, m_proj, 64); mc_cand[mc_ncand].n = 1; mc_ncand++; }
+}
+int gpu3d_camera(int32_t* pos, int32_t* proj) {       /* the last scene's matrices (0: none seen in the last frames) */
+    if (!mc_pub_ok || g_frame > mc_pub_frame + 3) return 0;
+    memcpy(pos, mc_pub.pos, 64); memcpy(proj, mc_pub.proj, 64); return 1;
+}
 static void exec(uint8_t cmd, const u32* p) {
     if (mtx_mode == 0 && cmd >= 0x16 && cmd <= 0x19) proj_trace(cmd, p);
     switch (cmd) {
@@ -832,6 +848,7 @@ static void exec(uint8_t cmd, const u32* p) {
     case 0x34: for (int i = 0; i < 128; i++) shine_table[i] = (u8)(p[i >> 2] >> (8 * (i & 3))); break;
     case 0x40:
         poly_mode = p[0] & 3; vtx_num = 0; vtx_in_poly = 0; consecutive = 0; last_strip = NULL;
+        mod_cam_note();
         cur_poly_attr = poly_attr;
         break;
     case 0x41: break;

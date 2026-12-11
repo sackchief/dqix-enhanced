@@ -314,6 +314,26 @@ def tagged_records(b):
     return out
 
 
+def monster_names_all(nds):
+    """{species number: {language: name}} of every species in data/prm/mon_list.gp2 (the number the battle's fighter list holds at +2), in the game's five languages"""
+    arc = gpc2(nds.read("data/prm/mon_list.gp2"))
+    out = {}
+    for lang in LANGS:
+        b = arc.get("mon_list_%s.nat" % lang)
+        if b is None:
+            continue
+        count = struct.unpack_from("<I", b, 0)[0] & 0xFFF
+        base = 4 + 32 * count
+        for i in range(count):
+            off = struct.unpack_from("<I", b, 4 + 32 * i + 8)[0]
+            num = struct.unpack_from("<H", b, 4 + 32 * i + 12)[0]
+            e = b.find(b"\0", base + off)
+            name = clean(b[base + off:e if e >= 0 else None].decode("latin1"))
+            if name:
+                out.setdefault(num, {}).setdefault(lang, name)
+    return out
+
+
 def monsters(nds, bosses=False):
     """[(monster number, English name)] of the ordinary monsters, the ones that roam the field (fld_mondata.bin:
     the tag 0x65 records; value 2, the margin by which the party's level must pass the monster's before it runs, is 0 on the bosses only).

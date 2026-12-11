@@ -74,6 +74,42 @@ static void no_abilities(Cpu* c) {
     if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: no abilities: party member %d's ability %d became Defend\n", who, id);
 }
 
+/* Status visuals in real time. The game plays a status' particles (poison bubbles, sleep Zs ...) from a table in the battle's effect manager
+ * ([battle + 0xEA4]); main 0x020D738C walks the 12 fighters and (re)starts the effect that matches each status word. The Effects button and
+ * the Battle cheats write the status bits directly, so the effect only appeared with the next action. Every frame (the game's animation
+ * delta, main 02010218) the status words are hashed and, when one changed, that same routine runs at once. The effect manager is remembered
+ * from the battle code's own getter ov000 02163524. */
+uint64_t overlays_loaded_mask(void);                       /* dispatch.c */
+static uint32_t g_btl_mgr;
+void wrap_btlmgr_orig(Cpu* c);
+void wrap_btlmgr(Cpu* c) { wrap_btlmgr_orig(c); if (in_ram(c->r[0])) g_btl_mgr = c->r[0]; }
+static uint32_t status_hash(void) {
+    uint32_t h = 0;
+    for (uint32_t i = 0; i < 0xE9; i++) {
+        uint32_t e = r32(0x020F33D8u + 8 + 4 * i);
+        if (!in_ram(e) || !(r16(e) & 0x80)) continue;
+        uint32_t st = r32(e + 0x138);
+        if (!in_ram(st)) continue;
+        h = h * 31u + r32(st + 0x14) + 7u * (r16(st + 0x22) & 0x3F) + i;
+    }
+    return h;
+}
+void wrap_animdelta_orig(Cpu* c);
+void wrap_animdelta(Cpu* c) {
+    static uint32_t last; static int armed;
+    wrap_animdelta_orig(c);
+    if (!g_btl_mgr || !(overlays_loaded_mask() & 1)) { armed = 0; return; }
+    uint32_t h = status_hash();
+    if (!armed) { armed = 1; last = h; return; }
+    if (h == last) return;
+    last = h;
+    Cpu save = *c;
+    c->r[0] = g_btl_mgr;
+    dispatch_call(c, 0x020D738Cu, 0x02010218u);
+    *c = save;
+    if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: status visuals refreshed (%08x, effect manager %08x)\n", h, g_btl_mgr);
+}
+
 void wrap_actrecalc(Cpu* c) {
     no_abilities(c);
     if (g_mod_nrecalc) {

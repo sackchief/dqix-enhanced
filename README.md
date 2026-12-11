@@ -131,7 +131,10 @@ together; every part can still be changed on its own)
   monster or boss you choose, and challenges that make the game harder. They
   switch while you play, work with the USA and European versions, and also
   while playing together. *Battle cheats* heals, buffs, revives or defeats
-  any fighter in a battle (by mogelpeter). Below them, quick cheats for the
+  any fighter in a battle, and *Battle overlay* puts a life bar and the
+  status icons under every enemy on the picture, with an *Effects* button
+  that opens the same buffs, debuffs, sleep and the rest for one fighter with
+  a click (by mogelpeter). Below them, quick cheats for the
   USA version: infinite HP and MP, every stat at 999, first strikes,
   critical hits, tension, metal battles, max gold, 99 of every item (by
   Duwang2). How the cheats work, and how to add your own:
