@@ -649,3 +649,47 @@ TxInst* tx_label_at(const uint8_t* t, int eng, int tsx, int tsy, int* dx, int* d
     return NULL;
 }
 
+
+/* snapshots (snapshot.h): the tags of the pages that have any, and the glyph instances they point to. Everything else about HD text
+ * (labels, atlases) is made again from the game's files and the pictures, as it is at start. */
+#include "snapshot.h"
+static int pages_snap(Snap* s, TxTag** pages, unsigned n) {
+    for (unsigned i = 0; i < n && !s->err; i++) {
+        uint8_t has = pages[i] != NULL; SNAP(s, has);
+        SNAP_OK(s, has <= 1);
+        if (!has) { if (s->loading && pages[i]) { free(pages[i]); pages[i] = NULL; } continue; }
+        if (s->loading && !pages[i]) { pages[i] = calloc(TX_PAGE * 2, sizeof(TxTag)); if (!pages[i]) { s->err = 1; return 0; } }
+        snap_bytes(s, pages[i], TX_PAGE * 2 * sizeof(TxTag));
+        if (s->loading) for (unsigned k = 0; k < TX_PAGE * 2; k++) SNAP_OK(s, pages[i][k].inst <= TX_INSTS);
+    }
+    return 1;
+}
+void text_snap(Snap* s) {
+    pages_snap(s, g_ram_pages, TX_RAM_PAGES); pages_snap(s, g_vram_pages, (unsigned)TX_VRAM_PAGES);
+    /* the instances any tag refers to (a ring of a quarter of a million: only those are written) */
+    static uint8_t used[TX_INSTS];
+    uint32_t n = 0;
+    if (!s->loading) {
+        memset(used, 0, sizeof used);
+        TxTag** all[2] = { g_ram_pages, g_vram_pages }; unsigned cnt[2] = { TX_RAM_PAGES, (unsigned)TX_VRAM_PAGES };
+        for (int a = 0; a < 2; a++) for (unsigned i = 0; i < cnt[a]; i++) if (all[a][i])
+            for (unsigned k = 0; k < TX_PAGE * 2; k++) { uint32_t t = all[a][i][k].inst; if (t && t <= TX_INSTS) used[t - 1] = 1; }
+        for (uint32_t i = 0; i < TX_INSTS; i++) n += used[i];
+    }
+    SNAP(s, n); SNAP(s, g_inst_next); SNAP(s, g_serial);
+    SNAP_OK(s, n <= TX_INSTS && g_inst_next < TX_INSTS);
+    if (s->err) return;
+    if (s->loading) { memset(g_inst, 0, sizeof g_inst); memset(g_hash, 0, sizeof g_hash); }
+    uint32_t done = 0;
+    for (uint32_t i = 0; i < TX_INSTS && done < n && !s->err; i++) {
+        if (!s->loading && !used[i]) continue;
+        uint32_t idx = i; SNAP(s, idx);
+        SNAP_OK(s, idx < TX_INSTS);
+        if (s->err) return;
+        snap_bytes(s, &g_inst[idx], sizeof(TxInst)); done++;
+        if (s->loading) i = idx;
+    }
+    if (s->loading) g_tx_any = 0;
+    if (s->loading) for (unsigned i = 0; i < TX_RAM_PAGES && !g_tx_any; i++) if (g_ram_pages[i]) g_tx_any = 1;
+    if (s->loading) for (unsigned i = 0; i < TX_VRAM_PAGES && !g_tx_any; i++) if (g_vram_pages[i]) g_tx_any = 1;
+}

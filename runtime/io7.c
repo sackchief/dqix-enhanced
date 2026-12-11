@@ -553,3 +553,16 @@ void io7_write(uint32_t a, uint32_t v, int size) {
     default: break;
     }
 }
+
+/* snapshots (snapshot.h): the ARM7's registers, SPI (power chip, touch, firmware bus) and the clock chip's bus */
+#include "snapshot.h"
+void io7_snap(Snap* s) {
+    snap_bytes(s, g_io7, sizeof g_io7);
+    SNAP(s, g_fw_status); snap_bytes(s, g_pm_regs, sizeof g_pm_regs); SNAP(s, g_spi_dev); SNAP(s, g_spi_pos); SNAP(s, g_spi_cmd); SNAP(s, g_spi_out);
+    SNAP(s, g_fw_addr); SNAP(s, g_tsc_cmd); SNAP(s, g_tsc_val);
+    SNAP_OK(s, g_spi_dev >= -1 && g_spi_dev <= 3 && g_fw_addr < 0x1000000u);
+    SNAP(s, g_rtc_bits); SNAP(s, g_rtc_nbits); SNAP(s, g_rtc_cmd); SNAP(s, g_rtc_len); SNAP(s, g_rtc_idx);
+    SNAP(s, g_rtc_have_cmd); SNAP(s, g_rtc_cs); SNAP(s, g_rtc_sck); snap_bytes(s, g_rtc_buf, sizeof g_rtc_buf);
+    SNAP(s, g_rtc_status1); SNAP(s, g_rtc_status2); SNAP(s, g_rtc_reg);
+    SNAP_OK(s, g_rtc_len <= sizeof g_rtc_buf && g_rtc_nbits < 8 && g_spi_pos >= 0);   /* (g_rtc_idx is only compared with g_rtc_len; the firmware and power chip addresses are taken modulo their arrays) */
+}

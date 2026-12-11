@@ -35,6 +35,7 @@
 #include "relay.h"
 #include "chat.h"
 #include "saveslots.h"
+#include "snapshot.h"
 #include "mod_ui.h"
 #include "research.h"
 #include "frontend.h"
@@ -642,6 +643,9 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
+static int g_snap_slot = 1;                      /* snapshots: the quick slot (Ctrl+F5 takes, Ctrl+F7 loads), 1..8 */
+static int g_snap_auto;                          /* snapshots: an automatic one every 5 minutes of play */
+static int sn_blocked(void);
 /* ---------------------------------------------------------------- the daily player count
  * (Help > Count me...; README "The player count"): once a day the relay counts this game.
  * Sent: the version, the system, the game's region, and the day and number the relay gave
@@ -784,6 +788,8 @@ static void settings_load(void) {
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
+        else if (!strcmp(key, "snapshot_slot")) { int v = atoi(val); if (v >= 1 && v <= 8) g_snap_slot = v; }
+        else if (!strcmp(key, "snapshot_auto")) g_snap_auto = atoi(val) != 0;
         else if (!strcmp(key, "discord_app_id")) discord_set_app_id(val);
         else if (!strcmp(key, "upscale_textures")) g_tex_up = atoi(val) != 0;
         else if (!strcmp(key, "hd_text_shadows")) g_tx_shadows = atoi(val) != 0;
@@ -898,6 +904,8 @@ static void settings_save(void) {
     fprintf(f, "# two windows: where the second one goes (x,y,width,height) and whether it is fullscreen\n");
     fprintf(f, "second_window = %d,%d,%d,%d\n", g_win2_rect[0], g_win2_rect[1], g_win2_rect[2], g_win2_rect[3]);
     fprintf(f, "second_window_fullscreen = %d\n", g_win2_full);
+    fprintf(f, "# snapshots (Game > Snapshots): the quick slot 1 to 8 (Ctrl+F5 takes, Ctrl+F7 loads), and an automatic one every 5 minutes of play (0 or 1)\n");
+    fprintf(f, "snapshot_slot = %d\nsnapshot_auto = %d\n", g_snap_slot, g_snap_auto);
     fprintf(f, "# Modern: the left stick walks in any direction, like the stylus (0 or 1)\n");
     fprintf(f, "walk_any_direction = %d\n", g_analog_walk);
     fprintf(f, "# 0 or 1 (F11)\n");
@@ -2321,6 +2329,10 @@ static void present_gl(void) {
         const uint8_t* m = ingame_menu_draw(w, h, 0);
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
+    } else {                                                      /* ...or a short message (a snapshot taken) */
+        int vis; const uint8_t* t = ingame_toast_draw(w, h, &vis);
+        if (t) gl_set_overlay(t, w, h);
+        v.overlay = vis;
     }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
@@ -2465,6 +2477,9 @@ static void menu_sync(void) {
     for (int i = 0; i < 3; i++) { menu_check(MI_SSIZE0 + i, g_small_size == i); menu_enable(MI_SSIZE0 + i, g_gl && !g_wide_dyn); }
     menu_check(MI_MUTE, g_mute);
     menu_enable(MI_RESET, !session_requested());
+    {   int ok = !sn_blocked();                                   /* Snapshots: not while playing with others (loading one would put the players out of step) */
+        menu_enable(MI_SNAP_SAVE, ok); menu_enable(MI_SNAP_LOAD, ok); menu_enable(MI_SNAPS, ok && g_gl); menu_enable(MI_SNAP_UNDO, ok);
+        menu_enable(MI_SNAP_AUTO, ok); menu_check(MI_SNAP_AUTO, g_snap_auto && ok); }
     menu_check(MI_TWO, g_two && !g_side_by_side && g_gl); menu_enable(MI_TWO, g_gl);
     menu_check(MI_SWAP, g_swap && !wide); menu_enable(MI_SWAP, !wide);
     for (int i = 0; i < 4; i++) { menu_check(MI_OPACITY1 + i, g_small_opacity == 100 - 25 * i); menu_enable(MI_OPACITY1 + i, g_gl); }
@@ -2495,6 +2510,7 @@ static const char* CONTROLS_TEXT =
     "Widescreen's small screen: K corner (right stick click)   I size   O opacity (left stick click)\n"
     "Tab fast forward (on/off)   P pause   Ctrl+R reset (controller: hold Start+Select+L+R)   - / = volume\n"
     "F5 Classic / Enhanced   F4 3D resolution   F6 DS Lite screen   F7 DS Lite console   F8 actual size   F3 window size\n"
+    "Ctrl+F5 take a snapshot   Ctrl+F7 load it   Ctrl+Shift+F5 all snapshots (Game > Snapshots)\n"
     "F11 or Alt+Enter fullscreen (mouse at the top: menu bar)   F12 screenshot   F10 bug report   ` in-game menu   Esc leave fullscreen (in a window: the in-game menu)\n"
     "In fullscreen, double-click outside the touch screen to go back to the window.";
 
@@ -2555,9 +2571,11 @@ static void shot_for_tests(const char* stem) {
     uint8_t* rgb = gl_read_window(w, h); char path[40]; snprintf(path, sizeof path, "%s%02d.ppm", stem, k++);
     FILE* f = fopen(path, "wb"); if (f) { fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 1, (size_t)w * h * 3, f); fclose(f); } free(rgb);
 }
+static const uint32_t* (*g_list_picture)(int row, int* w, int* h);   /* set by the caller: a picture beside the list */
 static int list_run(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) {
     if (!g_gl || !g_win || g_hidden) return -3;
     ingame_list_begin(title, items, rights, n, sel, foot);
+    if (g_list_picture) ingame_list_picture(g_list_picture);
     if (getenv("DQIX_MENU_TEST")) { int a = 0; shot_for_tests("list"); ingame_menu_key(SDL_SCANCODE_ESCAPE, &a); return -1; }   /* tests: seen, then back */
     int r;
     while ((r = ingame_list_result()) == -2) {
@@ -3388,6 +3406,177 @@ static int write_save_file(const char* path, const uint8_t* buf, uint32_t size) 
     int ok = fwrite(buf, 1, size, f) == size;
     return fclose(f) == 0 && ok;
 }
+/* ---------------------------------------------------------------- Snapshots (snapshot.h)
+ * <game folder>/snapshots/<save name>/slot1..8, auto1..3 and undo.dqxs: each save slot has its own, so a snapshot always goes with
+ * the adventure it was made in. Taken and loaded by the emulation at the next moment both CPUs wait (a few frames); this side asks,
+ * and says what came of it. The game's save file is never touched. */
+enum { SN_SLOTS = 8, SN_AUTOS = 3, SN_UNDO = SN_SLOTS + SN_AUTOS, SN_N };
+static SnapInfo* g_sn_info;                                   /* each one's header and preview (sn_scan) */
+static unsigned char g_sn_have[SN_N];
+static int g_sn_scanned;
+static int g_sn_quiet;                                        /* the take that was asked for is an automatic one: no message */
+static uint64_t g_sn_auto_at;                                 /* the frame the next automatic snapshot is due at */
+
+static int sn_blocked(void) { return session_requested() || session_running() || g_hidden; }
+static void sn_say(const char* title, const char* fmt, ...) {
+    char t[300]; va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof t, fmt, ap); va_end(ap);
+    notice("%s: %s", title, t);
+    if (g_win && g_gl) ingame_toast(title, t, 3000);
+}
+static void sn_stem(char* out, size_t n) {                    /* "dqix" for dqix.sav, "dqix-slot2" for the second adventure */
+    const char* p = slots_boot_path(); const char* a = strrchr(p, '/'); const char* b = strrchr(p, '\\');
+    if (b > a) a = b;
+    snprintf(out, n, "%s", a ? a + 1 : p);
+    char* d = strrchr(out, '.'); if (d) *d = 0;
+    if (!out[0]) snprintf(out, n, "dqix");
+}
+static void sn_path(int e, char* out, size_t n) {
+    char stem[200]; sn_stem(stem, sizeof stem);
+    if (e == SN_UNDO) snprintf(out, n, "snapshots/%s/undo.dqxs", stem);
+    else if (e >= SN_SLOTS) snprintf(out, n, "snapshots/%s/auto%d.dqxs", stem, e - SN_SLOTS + 1);
+    else snprintf(out, n, "snapshots/%s/slot%d.dqxs", stem, e + 1);
+}
+static void sn_mkdirs(void) {
+    char stem[200], d[400]; sn_stem(stem, sizeof stem); snprintf(d, sizeof d, "snapshots/%s", stem);
+#ifdef _WIN32
+    _mkdir("snapshots"); _mkdir(d);
+#else
+    mkdir("snapshots", 0755); mkdir(d, 0755);
+#endif
+}
+static const char* sn_name(int e) {
+    static char b[SN_N][40];
+    if (e == SN_UNDO) snprintf(b[e], sizeof b[e], "the undo snapshot");
+    else if (e >= SN_SLOTS) snprintf(b[e], sizeof b[e], "automatic snapshot %d", e - SN_SLOTS + 1);
+    else snprintf(b[e], sizeof b[e], "slot %d", e + 1);
+    return b[e];
+}
+static int sn_entry_of(const char* path) {                    /* the entry a file name is, or -1 */
+    const char* b = strrchr(path, '/'); const char* c = strrchr(path, '\\'); if (c > b) b = c; b = b ? b + 1 : path;
+    int n; if (sscanf(b, "slot%d.dqxs", &n) == 1 && n >= 1 && n <= SN_SLOTS) return n - 1;
+    if (sscanf(b, "auto%d.dqxs", &n) == 1 && n >= 1 && n <= SN_AUTOS) return SN_SLOTS + n - 1;
+    if (!strcmp(b, "undo.dqxs")) return SN_UNDO;
+    return -1;
+}
+static void sn_scan(void) {
+    if (g_sn_scanned) return;
+    if (!g_sn_info) g_sn_info = calloc(SN_N, sizeof *g_sn_info);
+    if (!g_sn_info) return;
+    for (int e = 0; e < SN_N; e++) { char p[1100]; sn_path(e, p, sizeof p); g_sn_have[e] = rt_snap_info(p, &g_sn_info[e]) == NULL; }
+    g_sn_scanned = 1;
+}
+static void sn_when(int e, char* out, size_t n) {
+    time_t t = (time_t)g_sn_info[e].when; struct tm* lt = localtime(&t);
+    if (lt) strftime(out, n, "%b %d, %H:%M", lt); else snprintf(out, n, "?");
+}
+static void sn_take(int e, int quiet) {
+    if (sn_blocked()) { sn_say("Snapshots", "not possible while playing with others"); return; }
+    char p[1100]; sn_mkdirs(); sn_path(e, p, sizeof p);
+    g_sn_quiet = quiet; snapshot_take(p);
+}
+static void sn_load(int e) {
+    if (sn_blocked()) { sn_say("Snapshots", "not possible while playing with others"); return; }
+    g_sn_scanned = 0; sn_scan();
+    if (!g_sn_info || !g_sn_have[e]) { sn_say("Snapshots", e == SN_UNDO ? "nothing to undo yet" : "%s is empty (Ctrl+F5 takes a snapshot)", sn_name(e)); return; }
+    char p[1100], u[1100]; sn_mkdirs(); sn_path(e, p, sizeof p); sn_path(SN_UNDO, u, sizeof u);
+    snapshot_load(p, e == SN_UNDO ? NULL : u);               /* (every load first keeps the game as it is: Undo goes back) */
+}
+/* once a frame: the answer to what was asked, the block while playing with others, and the automatic snapshots */
+static void sn_frame(void) {
+    snapshot_block(sn_blocked());
+    { static int was = -1; int b = sn_blocked(); if (b != was) { was = b; menu_sync(); } }   /* (the menu is made before a session is known: grey the items once it is) */
+    static unsigned seen; SnapResult r; unsigned seq = snapshot_result(&r);
+    if (seq != seen) {
+        seen = seq; g_sn_scanned = 0;
+        int e = sn_entry_of(r.path);
+        if (r.kind == 1 && r.ok) { if (!g_sn_quiet) sn_say("Snapshot taken", "the game as it is now is in %s", e >= 0 ? sn_name(e) : "a file"); g_sn_quiet = 0; }
+        else if (r.kind == 1) { g_sn_quiet = 0; sn_say("Snapshot not taken", "%s", r.msg); }
+        else if (r.kind == 2 && r.ok) {
+            sn_say("Snapshot loaded", "%s. %s", e >= 0 ? sn_name(e) : "a file", e == SN_UNDO ? "Back to before the last load." : "Game > Snapshots > Undo goes back.");
+            if (rom_is_eur()) settings_save();                /* (the snapshot's language is the game's now) */
+            g_sn_auto_at = g_frame + 5 * 60 * 60; menu_sync();
+        } else if (r.kind == 2 || r.kind == 0) {
+            if (g_win) { const char* ok[1] = { "OK" }; choose("Snapshot", r.msg, ok, 1, 0, 0); }
+            else LOG_WARN("snapshot: %s\n", r.msg);
+        }
+    }
+    if (g_snap_auto && g_win && !sn_blocked() && !snapshot_busy()) {
+        if (!g_sn_auto_at || g_sn_auto_at > g_frame + 5 * 60 * 60) g_sn_auto_at = g_frame + 5 * 60 * 60;
+        if (g_frame >= g_sn_auto_at) {
+            g_sn_auto_at = g_frame + 5 * 60 * 60;
+            g_sn_scanned = 0; sn_scan();
+            int pick = SN_SLOTS;                              /* an empty one, else the oldest of the three */
+            for (int i = SN_SLOTS; i < SN_SLOTS + SN_AUTOS; i++) {
+                if (!g_sn_have[i]) { pick = i; break; }
+                if (g_sn_have[pick] && g_sn_info[i].when < g_sn_info[pick].when) pick = i;
+            }
+            sn_take(pick, 1);
+        }
+    }
+}
+static const uint32_t* sn_picture(int row, int* w, int* h) {
+    if (!g_sn_info || row < 0 || row >= SN_N || !g_sn_have[row]) return NULL;
+    *w = SNAP_PREV_W; *h = SNAP_PREV_H; return g_sn_info[row].preview;
+}
+static void snapshots_window(void) {
+    if (sn_blocked()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", "Snapshots are not possible while playing with others (loading one would put the players out of step).", g_win); return; }
+    if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", "The list of snapshots is inside the game window (Enhanced mode). Ctrl+F5 and Ctrl+F7 take and load the quick snapshot anywhere.", g_win); return; }
+    int sel = g_snap_slot - 1;
+    for (;;) {
+        g_sn_scanned = 0; sn_scan();
+        static char itxt[SN_N][120], rtxt[SN_N][40]; const char* items[SN_N]; const char* rights[SN_N];
+        for (int e = 0; e < SN_N; e++) {
+            char when[40] = ""; if (g_sn_have[e]) sn_when(e, when, sizeof when);
+            if (e == SN_UNDO) snprintf(itxt[e], sizeof itxt[e], "Undo:  %s", g_sn_have[e] ? when : "nothing yet (the game as it was before the last load)");
+            else if (e >= SN_SLOTS) snprintf(itxt[e], sizeof itxt[e], "Automatic %d:  %s", e - SN_SLOTS + 1, g_sn_have[e] ? when : "empty");
+            else snprintf(itxt[e], sizeof itxt[e], "Slot %d:  %s", e + 1, g_sn_have[e] ? when : "empty");
+            snprintf(rtxt[e], sizeof rtxt[e], "%s", e == g_snap_slot - 1 ? "quick slot" : "");
+            items[e] = itxt[e]; rights[e] = rtxt[e];
+        }
+        g_list_picture = sn_picture;
+        int r = list_run("Snapshots: the game as it was at a moment", items, rights, SN_N, sel, "A / Enter: choose     B / Esc: back");
+        g_list_picture = NULL;
+        if (r < 0) return;
+        sel = r;
+        enum { A_LOAD, A_TAKE, A_QUICK, A_DELETE, A_BACK };
+        const char* opt[5]; int act[5], k = 0;
+#define OPT(a, t) do { opt[k] = t; act[k] = a; k++; } while (0)
+        if (g_sn_have[r]) OPT(A_LOAD, "Load it (the game as it is now is kept: Undo)");
+        if (r < SN_SLOTS) { OPT(A_TAKE, g_sn_have[r] ? "Replace it with the game as it is now" : "Take a snapshot here"); if (r != g_snap_slot - 1) OPT(A_QUICK, "Make this the quick slot (Ctrl+F5 / Ctrl+F7)"); }
+        if (g_sn_have[r]) OPT(A_DELETE, "Delete it");
+        OPT(A_BACK, "Back");
+#undef OPT
+        char title[100]; snprintf(title, sizeof title, "%s", itxt[r]);
+        g_list_picture = sn_picture;
+        int c = list_run(title, opt, NULL, k, 0, "A / Enter: choose     B / Esc: back");
+        g_list_picture = NULL;
+        if (c < 0 || act[c] == A_BACK) continue;
+        char text[300], p[1100]; sn_path(r, p, sizeof p);
+        switch (act[c]) {
+        case A_LOAD: sn_load(r); return;
+        case A_TAKE:
+            if (g_sn_have[r]) { snprintf(text, sizeof text, "Replace the snapshot in %s (made %s) with the game as it is now?", sn_name(r), itxt[r] + strcspn(itxt[r], ":") + 3);
+                                if (!ask_yes("Snapshots", text, "Replace")) break; }
+            sn_take(r, 0); return;
+        case A_QUICK: g_snap_slot = r + 1; settings_save(); sn_say("Snapshots", "the quick slot is %s", sn_name(r)); break;
+        case A_DELETE:
+            snprintf(text, sizeof text, "Delete the snapshot in %s? (Your save file is not touched.)", sn_name(r));
+            if (ask_yes("Snapshots", text, "Delete")) { remove(p); g_sn_scanned = 0; }
+            break;
+        }
+    }
+}
+static const char* SNAP_HELP =
+    "A snapshot is the whole game as it is at one moment, kept in a file (like an emulator's save state). Take one at any time, then come back to exactly that moment later: "
+    "the picture, the music, the battle, everything.\n\n"
+    "Ctrl+F5 takes a snapshot into the quick slot, Ctrl+F7 loads it again. Game > Snapshots > All snapshots (Ctrl+Shift+F5) shows 8 slots with a picture of each, "
+    "3 automatic ones (one every 5 minutes of play, when the automatic snapshot is on) and Undo: every load first keeps the game as it was.\n\n"
+    "Your save file is never part of a snapshot: loading one never changes it, and saving at a save point works as usual afterwards. A snapshot goes with the adventure "
+    "(save slot) it was made in, and only loads in the same version of the game and the same game (USA / Europe): then it also loads on another computer (copy the "
+    "folder snapshots\\<save name> from the game's folder).\n\n"
+    "A snapshot is taken at the next moment the game is idle (a fraction of a second), and not while the game uses the wireless connection. "
+    "Not possible while playing with others (Wireless > Play with friends far away): there everyone's game must be the same.";
+
 static void slot_label(int n, char* out, size_t sz) {
     SlotInfo si; slot_info(n, &si);
     const char* nm = slot_name(n);
@@ -4032,6 +4221,15 @@ static void do_action(int id) {
     case MI_SAVE_EXPORT: save_export(); break;
     case MI_SAVE_IMPORT: save_import(); break;
     case MI_SAVE_SLOTS: save_slots(); break;
+    case MI_SNAP_SAVE: sn_take(g_snap_slot - 1, 0); break;
+    case MI_SNAP_LOAD: sn_load(g_snap_slot - 1); break;
+    case MI_SNAPS: snapshots_window(); break;
+    case MI_SNAP_UNDO: sn_load(SN_UNDO); break;
+    case MI_SNAP_AUTO:
+        g_snap_auto = !g_snap_auto; g_sn_auto_at = 0; settings_save(); menu_sync();
+        sn_say("Snapshots", g_snap_auto ? "an automatic snapshot every 5 minutes of play" : "no automatic snapshots any more");
+        break;
+    case MI_SNAP_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", SNAP_HELP, g_win); break;
     case MI_OUTLINE0: case MI_OUTLINE0 + 1: case MI_OUTLINE0 + 2:
         g_gl_outline = id == MI_OUTLINE0 ? 1 : id == MI_OUTLINE0 + 1 ? 2 : 0;
         notice("Outlines: %s", g_gl_outline == 1 ? "thin" : g_gl_outline == 2 ? "medium" : "like the DS");
@@ -4243,6 +4441,9 @@ static void hotkey(int a) {
     case CA_SHOT: do_action(MI_SHOT); break;
     case CA_REPORT: do_action(MI_REPORT); break;
     case CA_HDTEXT: do_action(MI_HD_TEXT); break;
+    case CA_SNAP_TAKE: do_action(MI_SNAP_SAVE); break;
+    case CA_SNAP_LOAD: do_action(MI_SNAP_LOAD); break;
+    case CA_SNAPS: do_action(MI_SNAPS); break;
     case CA_MENU: if (g_gl) { if (ingame_menu_is_open()) ingame_menu_close(); else ingame_menu_open(); } break;
     }
 }
@@ -4504,6 +4705,7 @@ void frontend_frame(void) {
     { extern double g_t2d_ms; static double last; pr->d2 = (float)(g_t2d_ms - last); last = g_t2d_ms; }
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
+    sn_frame();
     if (!g_headless) {                                          /* music packs: not while playing together (each DS's memory must match) */
         static int was = -1; int want = g_mus_pack && !session_running();
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }

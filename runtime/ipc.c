@@ -75,3 +75,14 @@ void ipc_dump(FILE* f) {
     fprintf(f, "ipc: from ARM9 count %d, from ARM7 count %d (head word %08x), cnt9 %04x cnt7 %04x err %d/%d\n", g_fifo[0].count, g_fifo[1].count,
             g_fifo[1].count ? g_fifo[1].q[g_fifo[1].head] : 0, g_cnt[0], g_cnt[1], g_err[0], g_err[1]);
 }
+
+/* snapshots (snapshot.h) */
+#include "snapshot.h"
+void ipc_snap(Snap* s) {
+    for (int i = 0; i < 2; i++) {
+        Fifo* f = &g_fifo[i];
+        snap_bytes(s, f->q, sizeof f->q); SNAP(s, f->head); SNAP(s, f->count);
+        SNAP_OK(s, f->head >= 0 && f->head < 16 && f->count >= 0 && f->count <= 16);
+    }
+    SNAP(s, g_sync_out); SNAP(s, g_sync_irqen); SNAP(s, g_cnt); SNAP(s, g_err); SNAP(s, g_last);
+}

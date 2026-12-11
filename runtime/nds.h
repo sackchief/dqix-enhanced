@@ -147,6 +147,8 @@ typedef struct Core {
     uint8_t* io;                 /* register backing store */
     struct ThreadSys* threads;
     uint32_t tick;               /* function-call budget for forward progress */
+    int halted;                  /* waiting in a Halt (cp15 / swi): the instruction is in halt_at (a snapshot can be taken, snapshot.c) */
+    uint32_t halt_at;
 } Core;
 extern Core g_c9, g_c7;
 extern Cpu g_arm9, g_arm7;

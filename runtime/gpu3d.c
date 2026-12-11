@@ -2071,3 +2071,62 @@ void gpu3d_init(void) {
     clip_dirty = 1;
     cur_bank = 0; cur_vram = vram_bank_v; cur_pram = pram;
 }
+
+/* ---------------------------------------------------------------- snapshots (snapshot.h)
+ * The engine's state and the polygons collected since the last SWAP_BUFFERS (the next picture). The picture being shown, the list
+ * latched for it and the wide-screen copy of the polygons are not part of it: gx_after_load() leaves the 3D layer out for the
+ * first frame, the game's next picture is made from the polygons saved here. */
+#include "snapshot.h"
+static void hpoly_snap(Snap* s, HPoly* h, Vtx* base, u32 nv) {
+    int32_t idx[10];
+    if (!s->loading) for (int k = 0; k < 10; k++) idx[k] = h->v[k] >= base && h->v[k] < base + nv ? (int32_t)(h->v[k] - base) : -1;
+    snap_bytes(s, idx, sizeof idx);
+    SNAP(s, h->n); snap_bytes(s, h->z, sizeof h->z); snap_bytes(s, h->w, sizeof h->w);
+    SNAP(s, h->wbuf); SNAP(s, h->attr); SNAP(s, h->texparam); SNAP(s, h->texpal);
+    SNAP(s, h->degenerate); SNAP(s, h->facing); SNAP(s, h->translucent); SNAP(s, h->shadowmask); SNAP(s, h->shadow);
+    SNAP(s, h->vtop); SNAP(s, h->vbot); SNAP(s, h->ytop); SNAP(s, h->ybot); SNAP(s, h->xtop); SNAP(s, h->xbot);
+    SNAP(s, h->sortkey); SNAP(s, h->hidden); SNAP(s, h->ui_moved); SNAP(s, h->ui_dy);
+    SNAP_OK(s, h->n >= 3 && h->n <= 10 && h->vtop < h->n && h->vbot < h->n && h->ytop >= 0 && h->ytop <= 255 && h->ybot >= 0 && h->ybot <= 255 && h->xtop >= 0 && h->xtop <= 511 && h->xbot >= 0 && h->xbot <= 511);
+    if (s->loading) for (int k = 0; k < 10; k++) {
+        SNAP_OK(s, k >= (int)h->n || (idx[k] >= 0 && (u32)idx[k] < nv));
+        h->v[k] = idx[k] >= 0 && (u32)idx[k] < nv ? base + idx[k] : NULL;
+    }
+}
+void gx_snap(Snap* s) {
+    snap_bytes(s, m_proj, sizeof m_proj); snap_bytes(s, m_pos, sizeof m_pos); snap_bytes(s, m_vec, sizeof m_vec); snap_bytes(s, m_tex, sizeof m_tex);
+    snap_bytes(s, m_clip, sizeof m_clip); snap_bytes(s, st_proj, sizeof st_proj); snap_bytes(s, st_pos, sizeof st_pos); snap_bytes(s, st_vec, sizeof st_vec);
+    snap_bytes(s, st_tex, sizeof st_tex); SNAP(s, sp_proj); SNAP(s, sp_pos); SNAP(s, sp_tex);
+    SNAP(s, clip_dirty); SNAP(s, mtx_mode); SNAP(s, gxstat);
+    SNAP(s, poly_mode); SNAP(s, poly_attr); SNAP(s, cur_poly_attr); SNAP(s, tex_param); SNAP(s, tex_pal);
+    SNAP(s, cur_vtx); SNAP(s, vtx_color); SNAP(s, tex_coords); SNAP(s, raw_tex); SNAP(s, normal); SNAP(s, light_dir); SNAP(s, spec_recip); SNAP(s, light_col);
+    SNAP(s, mat_dif); SNAP(s, mat_amb); SNAP(s, mat_spe); SNAP(s, mat_emi); SNAP(s, use_shine); snap_bytes(s, shine_table, sizeof shine_table);
+    SNAP(s, viewport); SNAP(s, postest); SNAP(s, vectest); snap_bytes(s, tmp_vtx, sizeof tmp_vtx);
+    SNAP(s, vtx_num); SNAP(s, vtx_in_poly); SNAP(s, consecutive); SNAP(s, n_opaque); SNAP(s, flush_request); SNAP(s, flush_attr);
+    SNAP(s, r_disp); SNAP(s, r_clear1); SNAP(s, r_clear2); SNAP(s, r_fogcolor); SNAP(s, r_fogoffset); SNAP(s, r_fogshift); SNAP(s, r_alpharef);
+    SNAP(s, r_toon); SNAP(s, r_edge); SNAP(s, r_fogtab);
+    SNAP(s, fifo_cmds); SNAP(s, fifo_ncmd); SNAP(s, fifo_idx); snap_bytes(s, fifo_params, sizeof fifo_params); SNAP(s, fifo_np);
+    SNAP(s, port_cmd); snap_bytes(s, port_params, sizeof port_params); SNAP(s, port_np);
+    SNAP_OK(s, sp_proj >= 0 && sp_proj <= 1 && sp_pos >= 0 && sp_pos <= 63 && sp_tex >= 0 && sp_tex <= 1);
+    SNAP_OK(s, fifo_ncmd >= 0 && fifo_ncmd <= 4 && fifo_idx >= 0 && fifo_idx <= 4 && fifo_np >= 0 && fifo_np < 32 && port_np >= 0 && port_np < 32);
+    SNAP_OK(s, vtx_in_poly < 4 && poly_mode <= 3 && vtx_in_poly < ((poly_mode & 1) ? 4u : 3u) && (mtx_mode & ~3u) == 0 && flush_request <= 1 && flush_attr <= 3);
+    /* the polygons of the picture being collected: the part of the current bank that is in use */
+    u32 nv = n_vtx, np = n_poly, bank = cur_bank; int32_t strip = -1;
+    if (!s->loading && last_strip && last_strip >= cur_pram && last_strip < cur_pram + np) strip = (int32_t)(last_strip - cur_pram);
+    SNAP(s, nv); SNAP(s, np); SNAP(s, bank); SNAP(s, strip);
+    SNAP_OK(s, nv <= VTX_MAX && np <= POLY_MAX && bank <= 1 && strip >= -1 && strip < (int32_t)np + (np == 0));
+    if (s->err) return;
+    Vtx* vb = &vram_bank_v[bank ? VTX_MAX : 0]; HPoly* pb = &pram[bank ? POLY_MAX : 0];
+    if (s->loading) { cur_bank = bank; cur_vram = vb; cur_pram = pb; n_vtx = nv; n_poly = np; last_strip = strip >= 0 && (u32)strip < np ? pb + strip : NULL; }
+    snap_bytes(s, vb, nv * sizeof(Vtx));
+    for (u32 i = 0; i < nv; i++) SNAP_OK(s, vb[i].fpos[0] >= 0 && vb[i].fpos[0] <= 0x1FF && vb[i].fpos[1] >= 0 && vb[i].fpos[1] <= 0xFF &&
+                                             vb[i].hpos[0] >= 0 && vb[i].hpos[0] <= 0x1FFF && vb[i].hpos[1] >= 0 && vb[i].hpos[1] <= 0xFFF);
+    for (u32 i = 0; i < np && !s->err; i++) hpoly_snap(s, &pb[i], vb, nv);
+    if (s->loading) { n_opaque = 0; for (u32 i = 0; i < np; i++) if (!pb[i].translucent) n_opaque++; }   /* (made again from the polygons: it indexes them) */
+}
+void gx_after_load(void) {
+    g_3d_have_frame = 0;                       /* the picture shown was the old one's: none until the game's next SWAP_BUFFERS */
+    g_3d_present = 0; g_gl_pending = 0; g_render_pending = 0; g_soft_cap = 0;
+    render_n = 0; n_tagtex = 0; tag_q = 0; tag_count = 0; g_gx_tag = 0;
+    n_wpoly = n_wvtx = 0; wrender_n = 0; n_wopaque = 0; w_frame_side = -1; g_ui_nrect = 0;
+    wcur_pram = &wpram[wbank ? WPOLY_MAX : 0]; wcur_vram = &wvram[wbank ? WVTX_MAX : 0];
+}

@@ -236,3 +236,13 @@ void mem_write32(uint32_t a, uint32_t v) {
 uint8_t* vram_bank(int b) { return &g_vram[bank_off[b]]; }
 uint32_t vram_bank_size(int b) { return bank_size[b]; }
 uint8_t vram_bank_cnt(int b) { return g_io[0x240 + b + (b >= 7 ? 1 : 0)]; }
+
+/* snapshots (snapshot.h): all the memory. The mapping of VRAM follows from the registers: vram_remap() after the load. */
+#include "snapshot.h"
+void mem_snap(Snap* s) {
+    snap_bytes(s, g_main_ram, sizeof g_main_ram); snap_bytes(s, g_itcm, sizeof g_itcm); snap_bytes(s, g_dtcm, sizeof g_dtcm);
+    snap_bytes(s, g_swram, sizeof g_swram); snap_bytes(s, g_wram7, sizeof g_wram7);
+    snap_bytes(s, g_palette, sizeof g_palette); snap_bytes(s, g_oam, sizeof g_oam); snap_bytes(s, g_vram, sizeof g_vram);
+    SNAP(s, g_dtcm_base); SNAP(s, g_itcm_enabled); SNAP(s, g_dtcm_enabled);
+    SNAP_OK(s, (g_dtcm_base & 0xFFF) == 0 && (g_itcm_enabled & ~1) == 0 && (g_dtcm_enabled & ~1) == 0);
+}

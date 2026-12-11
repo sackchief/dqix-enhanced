@@ -29,8 +29,15 @@ int ingame_dialog_is_on(void);
 void ingame_dialog_cancel(void);
 /* A list to pick from (files, controls): rights: text at the right of each row
  * (NULL: none). Result: -2 still open, -1 back, else the row chosen. */
+/* A short message over the picture (not part of the menu: no input): a snapshot taken, loaded. Its layer (RGBA, rows top-down) for a window
+ * of w x h pixels when it changed (a transparent one when it just went away); *visible: it is on now. NULL: unchanged. */
+void ingame_toast(const char* title, const char* text, int ms);
+const uint8_t* ingame_toast_draw(int w, int h, int* visible);
 void ingame_list_begin(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot);
 int ingame_list_result(void);
+/* A picture beside the list for the row selected (the snapshots' previews): get gives 0xAARRGGBB pixels, w x h, or NULL for none. Call after
+ * ingame_list_begin (a new list forgets it). */
+void ingame_list_picture(const uint32_t* (*get)(int row, int* w, int* h));
 /* Typing: the keyboard types (pass SDL_TEXTINPUT to ingame_text_input), a
  * controller or the mouse uses the keyboard drawn on the screen. Result: -2
  * still typing, 0 cancelled, 1 done (the text in out). */

@@ -1098,3 +1098,18 @@ void wifi_write16(uint32_t addr, uint16_t val) {
     }
     IOPORT(addr & 0xFFF) = val;
 }
+
+/* snapshots (snapshot.h): the chip's registers. A snapshot is taken only while the radio is off (nothing in the air). */
+#include "snapshot.h"
+int wifi_snap_idle(void) { return !g_power_on && !g_com && g_tx_cur < 0; }
+void wifi_snap(Snap* s) {
+    snap_bytes(s, w_io, sizeof w_io); snap_bytes(s, g_ram, sizeof g_ram); snap_bytes(s, g_bb, sizeof g_bb); snap_bytes(s, g_bb_ro, sizeof g_bb_ro);
+    snap_bytes(s, g_rf, sizeof g_rf); snap_bytes(s, g_rf_chan_index, sizeof g_rf_chan_index); snap_bytes(s, g_rf_chan_data, sizeof g_rf_chan_data);
+    SNAP(s, g_rf_version); SNAP(s, g_channel); SNAP(s, g_enabled); SNAP(s, g_power_on); SNAP(s, g_random);
+    SNAP(s, g_us_timestamp); SNAP(s, g_us_counter); SNAP(s, g_us_compare); SNAP(s, g_block_beacon_irq14); SNAP(s, g_cmd_counter);
+    SNAP(s, g_mp_reply_timer); SNAP(s, g_mp_client_mask); SNAP(s, g_mp_client_fail); SNAP(s, g_mp_last_seqno);
+    SNAP(s, g_com); SNAP(s, g_tx_cur); SNAP(s, g_rx_counter); SNAP(s, g_us_until_power_on); SNAP(s, g_cycle_acc); SNAP(s, g_tick);
+    snap_bytes(s, g_tx, sizeof g_tx);
+    SNAP_OK(s, g_channel >= 0 && g_channel <= 14 && g_tx_cur == -1 && g_com == 0 && g_power_on == 0 && g_enabled <= 1);
+    for (int i = 0; i < 6; i++) SNAP_OK(s, g_tx[i].addr < sizeof g_ram && g_tx[i].length < sizeof g_ram && g_tx[i].valid <= 1 && g_tx[i].sent <= 1);
+}

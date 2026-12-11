@@ -360,6 +360,8 @@ static void start(int player, int song) {
 }
 
 static int g_prepared[16];
+/* a snapshot was loaded: the songs of the game as it was before it must not go on playing (the game starts its own again) */
+void music_stop_all(void) { for (int i = 0; i < NSTREAM; i++) if (g_st[i].on) stream_close(&g_st[i]); memset(g_prepared, 0, sizeof g_prepared); }
 static int lg_on(void) { static int l = -1; if (l < 0) l = getenv("DQIX_MUSICLOG") != NULL; return l; }
 static void seq_cmd(int player, uint32_t base, int prepare) {
     player &= 15;

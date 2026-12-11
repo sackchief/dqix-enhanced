@@ -18,6 +18,9 @@ typedef struct Cpu {
     uint32_t cpsr_ctl;
     /* Set when a recompiled function hits something it cannot handle. */
     uint32_t fault_addr;
+    /* Where the last swi / cache-or-halt cp15 write sits (address, bit 0 = Thumb): a snapshot taken while the CPU waits in a halt
+     * continues from there (snapshot.c). */
+    uint32_t at;
     /* Banked r13/r14/SPSR per CPU mode (index from cpu_mode_index()).
      * Only the runtime touches these; generated code never does. */
     uint32_t bank_r13[6], bank_r14[6], spsr[6];
