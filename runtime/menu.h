@@ -36,6 +36,7 @@ enum {
      * matches the settings is ticked */
     MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
     MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
+    MI_SNAP_SAVE = 380, MI_SNAP_LOAD, MI_SNAPS, MI_SNAP_UNDO, MI_SNAP_AUTO, MI_SNAP_HELP,   /* Game > Snapshots */
     /* the Cheats menu: 400.. (cheats.h) */
 };
 
