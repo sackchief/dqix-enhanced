@@ -37,7 +37,7 @@ static void frame(int x, int y, int w, int h, int t, uint32_t c, int a) { fill(x
 /* the look of the in-game menu (menu_ingame.c): square windows, a dark blue ground, a white edge set in a little, gold titles, blue-grey rules; buttons are
  * dark blue with a grey edge, the chosen one lighter blue with a white edge; a switch that is on shows the menu's gold tick */
 enum { BG = 0x101A3A, SEL = 0x2F4C8C, BTN = 0x1C2850, WHITE = 0xFFFFFF, GREY = 0x8A93AE, DIM = 0xC8D0E8, GOLD = 0xF8D860, RULE = 0x3A4670, FIELD = 0x060C22 };
-static int edge_t(void) { return K >= 5.0f ? 2 : 1; }
+static int edge_t(void) { return K >= 6.0f ? 3 : K >= 3.0f ? 2 : 1; }
 /* a window: the ground, and the white edge one edge's width inside it */
 static void window(int x, int y, int w, int h, int a) { int t = edge_t(); fill(x, y, w, h, BG, a); frame(x + t, y + t, w - 2 * t, h - 2 * t, t, WHITE, 255); }
 /* a button: chosen (lighter, white edge) or not (dark, grey edge) */
@@ -114,7 +114,8 @@ static void enemy_text(const ModHud* d, int n, char* name, size_t nn, char* nums
 static int tag_w(float fs) { return tw(fs, "E0") + (int)(4 * K); }
 static int enemy_w(const ModHud* d, int n) {
     char name[40], nums[24]; enemy_text(d, n, name, sizeof name, nums, sizeof nums);
-    float fs = enemy_fs(); int w = tag_w(fs) + tw(fs, name) + (int)(8 * K) + tw(fs, "000/000");
+    char most[24]; snprintf(most, sizeof most, "%d/%d", d->e[n].hpmax, d->e[n].hpmax);          /* (as wide as the full HP, so the plate stays as the HP go down) */
+    float fs = enemy_fs(); int w = tag_w(fs) + tw(fs, name) + (int)(8 * K) + (tw(fs, most) > tw(fs, "000/000") ? tw(fs, most) : tw(fs, "000/000"));
     if (w < (int)(70 * K)) w = (int)(70 * K);
     return w;
 }
