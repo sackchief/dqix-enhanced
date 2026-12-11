@@ -70,6 +70,13 @@ layer, so it is there in fullscreen too:
   the same *Battle cheats* entry does, so it works while playing together
   the same way.
 
+The panel is drawn the way the in-game menu is (its windows, colours,
+buttons, tick and pointer). A status is added to the ones the fighter is
+already under (sleep on a poisoned enemy keeps the poison). *All buffs*,
+*All debuffs*, the statuses and *Effects last* are one switch each
+(`02F5A62C`, `mc_effect` in `runtime/mod_cheats.c`), so they take effect the
+moment they are clicked instead of after seconds of cheat words.
+
 `runtime/mod_hud.c` draws it, `mod_hud_scan` (`runtime/mod_cheats.c`) reads
 what it shows from the console's RAM, `gpu3d_camera` (`runtime/gpu3d.c`) says
 where the enemies stand on the picture, and the names come from
