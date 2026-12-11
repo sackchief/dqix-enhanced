@@ -318,3 +318,8 @@ void dispatch_call(Cpu* c, uint32_t target, uint32_t from) { dispatch_any(&g_c9,
 void dispatch7_call(Cpu* c, uint32_t target, uint32_t from) { dispatch_any(&g_c7, c, target, from); }
 void interp_stub(Cpu* c, uint32_t addr) { interp_call(core_of(c), addr); }
 
+
+/* snapshots: the cycles the CPUs have not turned into time yet */
+#include "snapshot.h"
+void dispatch_snap(Snap* s) { SNAP(s, g_cyc); SNAP(s, g_cyc7); SNAP(s, g_cyc_frac); SNAP_OK(s, g_cyc_frac < 64); }
+void overlays_changed(void) { g_overlay_gen++; }   /* after a load: which overlays are in memory is looked at again */
