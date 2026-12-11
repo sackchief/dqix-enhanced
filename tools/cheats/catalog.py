@@ -147,6 +147,7 @@ TOUGH_SWITCH = 0x02F5A610                              # the Challenges page (mo
 NOSPELL_SWITCH = 0x02F5A614                            # the multiplier in halves; no spells; fully random encounters
 RANDENC_SWITCH = 0x02F5A618
 NOABIL_SWITCH = 0x02F5A628                             # no abilities (challenges.c no_abilities)
+EFFECT_SWITCH = 0x02F5A62C                             # all buffs / debuffs and the statuses, added to what a fighter is under, in one op (mod_cheats.c mc_effect)
 RANDBOSS_SWITCH = 0x02F5A61C                           # fully random boss encounters (forcebtl.c)
 COMBO_SWITCH = 0x02F5A624                              # "Always 4-hit combo": the party members of the value's bits 0..3 (mod_cheats.c MC_SWITCH_COMBO, challenges.c)
 COUP_SWITCH = 0x02F5A5BC                               # Coup de Grace ready for them: mod_cheats.c MC_SWITCH_COUP (the game's own flag, so the menu lights it)
@@ -240,21 +241,11 @@ def effect_ops(st):
         # the first counter 1..5: back to 6 (it never gets to 0, so the second stage never starts); 0 stays 0 (no effect, or one already in the second
         # stage), 6 and up are left alone (our buttons' 255). The second counter is held at 0: an effect already in the second stage stops rolling to end.
         lasting += [(0xA0000000 | pos, 0xFF000000), (0x70000000 | pos, 0xFF000006), (W8 | pos, 6), (0xD0000000, 0), (0xD0000000, 0), (W8 | st + 0x91 + j, 0)]
-    def flags():
-        out = []
-        for byte, bit in [(st + 0x15, 1 << k) for k in range(2, 8)] + [(st + 0x16, 1), (st + 0x16, 2)]:
-            # the bit is clear -> add it (there is no OR: read the byte, add the bit, write it back)
-            out += [(0x90000000 | byte, (~bit & 0xFFFF) << 16), (0xD3000000, byte), (0xDB000000, 0), (0xD4000000, bit), (0xD8000000, 0), (0xD3000000, 0), (0xD0000000, 0)]   # (D3 0: the offset is back to 0 for the plain writes after it)
-        return out
-    def recalc():
-        # and the switch that has the game work the fighter's stats out again from the new levels at once (mod_cheats.c MC_SWITCH_RECALC, challenges.c)
-        return [(RECALC_SWITCH, st)]
-
-    def counters():
-        # the whole battle: the first counter at 255 (a round each, so it never gets to 0), the second at 0 (no ending roll); a dispel still ends them
-        return [(W8 | st + 0x6E + j, 0xFF) for j in range(8)] + [(W8 | st + 0x91 + j, 0) for j in range(8)]
-    buffs = flags() + [(W16 | st + 0x58, 0x2492), (W8 | st + 0x5A, 0x49)] + counters() + recalc() + [(0xD2000000, 0)]
-    debuffs = flags() + [(W16 | st + 0x58, 0x6DB6), (W8 | st + 0x5A, 0xDB)] + counters() + recalc() + [(0xD2000000, 0)]
+    # all buffs / all debuffs: every flag added, every level at +2 / -2, both counters held for the whole battle (the first at 255, the second at 0: a dispel still
+    # ends them) and the stats worked out again (RECALC_SWITCH), as one switch the game carries out at once (mod_cheats.c mc_effect); as Action Replay ops that was
+    # 300 words, five seconds of frames in the input stream
+    buffs = [(EFFECT_SWITCH, 1 << 24 | st & 0xFFFFFF)]
+    debuffs = [(EFFECT_SWITCH, 2 << 24 | st & 0xFFFFFF)]
     return lasting, buffs, debuffs
 
 
@@ -292,8 +283,8 @@ def battle_entries():
                  "Every buff and debuff on them, cast or from the buttons, lasts the whole battle: none runs out, even one that was about to. Only a dispel like Disruptive Wave ends them. Bounce is not touched.")]
         out += buff_entries(who, bu, de, "")
         out.append(("live:battle:%s:invincible" % who, "Invincible", who, [(W8 | b + 0x70, 0x40)], "once", "The game's own \"invincible\" flag, as the R4 code sets it (the hero's too: the same flag \"Never go down\" sets)."))
-    status = [("sleep", "Sleep", [(0x14, 0x10)]), ("poison", "Poison", [(0x14, 0x02), (0x22, 0x02)]),
-              ("stun", "Stun", [(0x14, 0x08)]), ("confuse", "Confuse", [(0x14, 0x20)])]
+    # the statuses are added to the ones it is under (a plain write of the byte took the others away): mod_cheats.c mc_effect
+    status = [("sleep", "Sleep", 3), ("poison", "Poison", 4), ("stun", "Stun", 5), ("confuse", "Confuse", 6)]
     for n in range(6):
         b = ENEMY0 + n * ENEMY_STRIDE
         who = "e%d" % (n + 1)
@@ -308,8 +299,8 @@ def battle_entries():
         la, bu, de = effect_ops(b)
         out += [("live:battle:%s:lasting" % who, "Effects last all battle", who, la, "always", "Every buff and debuff on it, cast or from the buttons, lasts the whole battle: none runs out, even one that was about to. Only a dispel ends them. Untested on enemies.")]
         out += buff_entries(who, bu, de, " Untested on enemies.")
-        for sid, sname, writes in status:
-            out.append(("live:battle:%s:%s" % (who, sid), sname, who, [(W8 | b + off, v) for off, v in writes], "once", ""))
+        for sid, sname, kind in status:
+            out.append(("live:battle:%s:%s" % (who, sid), sname, who, [(EFFECT_SWITCH, kind << 24 | b & 0xFFFFFF)], "once", ""))
     return out
 
 

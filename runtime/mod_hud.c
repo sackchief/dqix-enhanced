@@ -186,7 +186,17 @@ static void draw_panel(const ModHud* d) {
     int pw = (int)(150 * K), pad = (int)(3.2f * K), chw = (int)(22 * K), chh = (int)(11 * K), ew = (pw - 3 * pad) / 2, eh = (int)(12.5f * K);
     int px = bx + bw - pw, py = by + (plate_h() > bh ? plate_h() : bh) + (int)(5 * K);          /* below the enemies' blocks and their status chips */
     int nt = 0, tg[10]; for (int i = 0; i < 4; i++) if (d->p[i].here) tg[nt++] = i; for (int n = 0; n < 6; n++) if (d->e[n].alive) tg[nt++] = 4 + n;
-    int ntr = (nt + 5) / 6, ne = g_target >= 4 ? NE : NP, er = (ne + 1) / 2;
+    /* the targets: a button each, as wide as its whole name (the party members' names, E1 ... for the enemies), in rows as many as fit */
+    char tl[10][16]; int tx[10], ty[10], twd[10], ntr = nt ? 1 : 0;
+    { int x = 0, gap = pad / 2, room = pw - 2 * pad;
+      for (int k = 0; k < nt; k++) {
+          int i = tg[k];
+          if (i < 4) snprintf(tl[k], sizeof tl[k], "%s", d->p[i].name[0] ? d->p[i].name : "?"); else snprintf(tl[k], sizeof tl[k], "E%d", i - 3);
+          int w = tw(fs * 0.92f, tl[k]) + (int)(6 * K); if (w < chw) w = chw; if (w > room) w = room;
+          if (x && x + w > room) { x = 0; ntr++; }
+          tx[k] = x; ty[k] = ntr - 1; twd[k] = w; x += w + gap;
+      } }
+    int ne = g_target >= 4 ? NE : NP, er = (ne + 1) / 2;
     int head = (int)(11 * K);
     int ph = pad + head + ntr * (chh + pad) + er * (eh + pad) + pad;
     window(px, py, pw, ph, 240);
@@ -195,12 +205,11 @@ static void draw_panel(const ModHud* d) {
     txt(px + pad + 2, y + (head - (int)fs) / 2 - (int)(K), fs * 1.05f, GOLD, g_target >= 4 ? "Do to this enemy" : "Do to this party member");
     fill(px + pad, y + head - t - (int)(1.5f * K), pw - 2 * pad, t, RULE, 255); y += head;
     for (int k = 0; k < nt; k++) {
-        int x = px + pad + (k % 6) * (chw + pad / 2), yy = y + (k / 6) * (chh + pad);
-        int i = tg[k], sel = i == g_target; char lab[8];
-        if (i < 4) { snprintf(lab, sizeof lab, "%.3s", d->p[i].name[0] ? d->p[i].name : "P"); } else snprintf(lab, sizeof lab, "E%d", i - 3);
-        int hi = hit_add(x, yy, chw, chh, H_TARGET, i);
-        button(x, yy, chw, chh, sel, sel || g_hover == hi ? SEL : BTN);
-        ctxt(x, yy, chw, chh, fs * 0.92f, sel ? GOLD : i < 4 ? WHITE : DIM, lab);
+        int x = px + pad + tx[k], yy = y + ty[k] * (chh + pad);
+        int i = tg[k], sel = i == g_target;
+        int hi = hit_add(x, yy, twd[k], chh, H_TARGET, i);
+        button(x, yy, twd[k], chh, sel, sel || g_hover == hi ? SEL : BTN);
+        ctxt(x, yy, twd[k], chh, fs * 0.92f, sel ? GOLD : i < 4 ? WHITE : DIM, tl[k]);
     }
     y += ntr * (chh + pad);
     const Eff* E = g_target >= 4 ? E_ENEMY : E_PARTY;

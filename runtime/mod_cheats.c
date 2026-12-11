@@ -412,6 +412,29 @@ static void mc_challenges(void) {
  * until challenges.c has the game work them out again, at the start of the next action. */
 uint32_t g_mod_recalc[16]; int g_mod_nrecalc;
 #define MC_SWITCH_RECALC 0x02F5A620u
+/* The battle buttons that add to what a fighter is under (catalog.py battle_entries): 02F5A62C, the fighter's battle stats address (its low 24 bits) and in the top
+ * byte what to do: 1 all buffs, 2 all debuffs (every effect's flag added to the status word, its level at +2 / -2, both round counters held for the whole battle,
+ * the stats worked out again: as the Action Replay code did, which took 300 words, five seconds of frames, to get through), 3 asleep, 4 poisoned, 5 stunned,
+ * 6 confused (the status bit added to the ones it is under: a plain write of the byte took the others away, so sleep cast on a poisoned enemy cured it). One
+ * op, five words: it takes effect the moment it is clicked, on every console of a session alike. */
+#define MC_SWITCH_EFFECT 0x02F5A62Cu
+static void mc_effect(uint32_t w) {
+    uint32_t st = 0x02000000u | (w & 0xFFFFFFu), kind = w >> 24;
+    if (st < 0x02000000u || st + 0xA0 >= 0x02000000u + MAIN_RAM_SIZE) return;
+    uint8_t* s = &g_main_ram[st & (MAIN_RAM_SIZE - 1)];
+    if (kind == 1 || kind == 2) {
+        s[0x15] |= 0xFC; s[0x16] |= 0x03;                                         /* the eight effects' flags (0x400 << j of the status word) */
+        uint32_t lv = kind == 1 ? 0x492492u : 0xDB6DB6u;                           /* every level +2 (2) or -2 (6), 3 bits each */
+        s[0x58] = (uint8_t)lv; s[0x59] = (uint8_t)(lv >> 8); s[0x5A] = (uint8_t)(lv >> 16);
+        for (int j = 0; j < 8; j++) { s[0x6E + j] = 0xFF; s[0x91 + j] = 0; }     /* the whole battle (only a dispel ends them) */
+        int k = 0; while (k < g_mod_nrecalc && g_mod_recalc[k] != st) k++;
+        if (k == g_mod_nrecalc && g_mod_nrecalc < 16) g_mod_recalc[g_mod_nrecalc++] = st;
+    }
+    else if (kind == 3) s[0x14] |= 0x10;
+    else if (kind == 4) { s[0x14] |= 0x02; s[0x22] |= 0x02; }
+    else if (kind == 5) s[0x14] |= 0x08;
+    else if (kind == 6) s[0x14] |= 0x20;
+}
 /* Code mods that run live (livepatch.c): a write to 02F60000 + 4n says "instruction site n is patched with this word" this frame. */
 int lp_set(uint32_t addr, uint32_t word);
 void lp_clear(void);
@@ -484,6 +507,7 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
         if ((a & 0x0FFFFFFFu) == MC_SWITCH_TENSION) mc_lock_members(w & 0xF, 0); else mc_lock_members(0, w & 0xF);
         return 1;
     }
+    if ((a & 0x0FFFFFFFu) == MC_SWITCH_EFFECT) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mc_effect(w); return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_REVIVE) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mc_revive(w); return 1; }
     if (n == 4 && (a & 0x0FFFFFFFu) >= MC_LP_BASE && (a & 0x0FFFFFFFu) < MC_LP_BASE + 0x10000u) { uint32_t w; memcpy(&w, in, 4);
         if (w == 0xE3A00FFFu) w = (g_frame & 1) ? 0xE3A00003u : 0xE3A00002u;     /* movement speed x1.25: the game's speed is a whole number of half steps (x1 = 2, x1.5 = 3), so it alternates 2 and 3 every frame: 2.5 on average = x1.25 */
