@@ -549,3 +549,58 @@ static void launch_env_clear(void) {
     for (int i = 0; i < g_ne; i++)
         if (!strcmp(g_e[i].kind, "launch") && strchr(g_e[i].env, '=')) { char nm[128]; snprintf(nm, sizeof nm, "%s", g_e[i].env); *strchr(nm, '=') = 0; CORE_UNSETENV(nm); }
 }
+
+/* ---- the battle overlay (mod_hud.c, drawn by the game's own frame): its buttons do what the Battle cheats do ---- */
+#include "mod_hud.h"
+static int hud_find(const char* id) { for (int i = 0; i < g_ne; i++) if (!strcmp(g_e[i].id, id)) return i; return -1; }
+int mod_hud_press(const char* id) {
+    if (!g_cs_init || !g_loaded) return 0;
+    EnterCriticalSection(&g_cs);
+    int i = hud_find(id), done = 0;
+    if (i >= 0 && !locked(&g_e[i]) && !strcmp(g_e[i].kind, "live")) {
+        if (!strcmp(g_e[i].mode, "once")) { send_run(i); done = 1; }
+        else { LeaveCriticalSection(&g_cs); apply(i, !ent_on(&g_e[i])); return 1; }
+    }
+    LeaveCriticalSection(&g_cs);
+    return done;
+}
+int mod_hud_is_on(const char* id) {
+    if (!g_cs_init || !g_loaded) return -1;
+    EnterCriticalSection(&g_cs);
+    int i = hud_find(id), r = i < 0 ? -1 : ent_on(&g_e[i]) ? 1 : 0;
+    LeaveCriticalSection(&g_cs);
+    return r;
+}
+/* The enemy overlay's names: game/cheats/monsters-lang.tsv ("number en de fr es it" per species, made by catalog.py from the ROM) in the language the game is set to
+ * (settings.ini "language = german", the USA version has English only); the species number is what the battle's fighter list holds. A name the table doesn't have: the
+ * English name of the cheat list (the Encounters choice of that number), else NULL. */
+#define HUD_NAMES 700
+static struct { int num; char name[5][40]; } *g_hn; static int g_nhn, g_hlang = -1, g_hn_tried;
+static int hud_lang(void) { return mod_hud_game_language(); }
+static void hud_load_names(void) {
+    if (g_hn_tried) return;
+    g_hn_tried = 1;
+    char path[MAX_PATH * 2 + 48]; snprintf(path, sizeof path, "%s/monsters-lang.tsv", g_root);
+    FILE* f = fopen(path, "r"); if (!f) return;
+    g_hn = calloc(HUD_NAMES, sizeof *g_hn); if (!g_hn) { fclose(f); return; }
+    char ln[400];
+    while (g_nhn < HUD_NAMES && fgets(ln, sizeof ln, f)) {
+        char* c = ln; g_hn[g_nhn].num = atoi(c); int k = 0;
+        while (k < 5 && (c = strchr(c, '\t'))) { c++; size_t n = strcspn(c, "\t\r\n"); if (n >= sizeof g_hn[0].name[0]) n = sizeof g_hn[0].name[0] - 1; memcpy(g_hn[g_nhn].name[k], c, n); g_hn[g_nhn].name[k][n] = 0; k++; }
+        if (k == 5) g_nhn++;
+    }
+    fclose(f);
+    g_hlang = hud_lang();
+}
+const char* mod_hud_enemy_name(int species) {
+    if (!g_cs_init || !g_loaded || species <= 0) return NULL;
+    EnterCriticalSection(&g_cs);
+    hud_load_names();
+    { static time_t last; time_t now = time(NULL); if (now != last) { last = now; g_hlang = hud_lang(); } }     /* the game's language can change while it runs: look again every second */
+    const char* r = NULL;
+    for (int i = 0; i < g_nhn && !r; i++)
+        if (g_hn[i].num == species) { const char* n = g_hn[i].name[g_hlang >= 0 ? g_hlang : 0]; r = *n ? n : g_hn[i].name[0]; }
+    if (!r) { char id[40]; snprintf(id, sizeof id, "live:monster:%d", species); int i = hud_find(id); if (i >= 0) r = g_e[i].name; }
+    LeaveCriticalSection(&g_cs);
+    return r && *r ? r : NULL;
+}

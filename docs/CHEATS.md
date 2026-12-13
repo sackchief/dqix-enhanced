@@ -54,6 +54,35 @@ A text file in `cheats/codes/`, then build the game again:
   instruction> <the new one>` (USA addresses; the European ROM's are worked
   out). The catalog checks the ROM has that instruction there.
 
+## The battle overlay
+
+*Cheats > Battle overlay* (on by default, `battle_overlay` in `settings.ini`)
+draws on the 3D picture in a battle (Enhanced mode), in the window's own
+layer, so it is there in fullscreen too:
+
+- a plate for every enemy with its name (in the game's language), its HP and
+  a bar that goes green, yellow, red; under it a chip for every status it is
+  under (asleep, poisoned, stunned, confused) and for each of the eight
+  effects that is up (green) or down (red): attack, defence, agility, charm,
+  magical might, magical mending, magic and breath resistance;
+- an *Effects* button in the picture's top right corner. It opens a panel:
+  pick a party member or an enemy, then what to do to it. A click does what
+  the same *Battle cheats* entry does, so it works while playing together
+  the same way.
+
+The panel is drawn the way the in-game menu is (its windows, colours,
+buttons, tick and pointer). A status is added to the ones the fighter is
+already under (sleep on a poisoned enemy keeps the poison). *All buffs*,
+*All debuffs*, the statuses and *Effects last* are one switch each
+(`02F5A62C`, `mc_effect` in `runtime/mod_cheats.c`), so they take effect the
+moment they are clicked instead of after seconds of cheat words.
+
+`runtime/mod_hud.c` draws it, `mod_hud_scan` (`runtime/mod_cheats.c`) reads
+what it shows from the console's RAM, `gpu3d_camera` (`runtime/gpu3d.c`) says
+where the enemies stand on the picture, and the names come from
+`game/cheats/monsters-lang.tsv`, which the build makes from your ROM
+(`tools/cheats/catalog.py`).
+
 ## Playing together
 
 Each player's cheats work on their own console, on every PC. A guest takes

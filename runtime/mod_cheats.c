@@ -175,6 +175,7 @@ static int mod_in_party(int i) {
     return 0;
 }
 static uint16_t ram16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 2); return v; }
+static uint32_t ram32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
 void mod_roster(ModRoster* r) {
     static int hpseen[4], mpseen[4];                           /* the most HP / MP a member had in this battle (the record has no maximum to read) */
     memset(r, 0, sizeof *r);
@@ -211,8 +212,38 @@ void mod_roster(ModRoster* r) {
         }
 }
 
+/* The battle overlay's data (mod_hud.h). An enemy's record (0x022A4638 + n * 0xA4): HP +0, maximum +4, status bits in the byte at +0x14 (0x10 asleep, 0x02 poisoned,
+ * 0x08 stunned, 0x20 confused), effect flags in the bytes +0x15 / +0x16 and their levels, 3 bits each, in the 24 bits at +0x58. Where it stands: the enemy's actor (0x023984F4
+ * + n * 0x70, the object its record points back to): world x at +4 and the depth at +0xC (fixed point, 4096 = 1; three monsters stand at x -6143 / 0 / +6143, depth -10240; the height is the ground, 0). */
+#include "mod_hud.h"
+void mod_hud_scan(ModHud* h) {
+    ModRoster r; mod_roster(&r);
+    memset(h, 0, sizeof *h);
+    h->inbattle = r.inbattle;
+    for (int i = 0; i < 4; i++) { h->p[i].here = r.party[i]; h->p[i].hp = r.hp[i]; h->p[i].hpmax = r.hpmax[i]; memcpy(h->p[i].name, r.name[i], 12); }
+    if (!r.inbattle) return;
+    /* the species of each enemy: the game's fighter list (object 020F33D8 + 8 + index * 4) has a monster's entry (flags with 0x480) whose +0x138 is the enemy's own record
+     * (0x022A4638 + n * 0xA4) and whose halfword at +2 is the species' number: the one of the Encounters cheat (3 = metal slime) */
+    int sp[6] = { 0, 0, 0, 0, 0, 0 };
+    for (uint32_t i = 0; i < 0xE9; i++) {
+        uint32_t f = ram32(0x020F33D8u + 8 + 4 * i);
+        if (f < 0x02000000u || f >= 0x02000000u + MAIN_RAM_SIZE - 0x200u || (ram16(f) & 0x480) != 0x480) continue;
+        uint32_t st = ram32(f + 0x138);
+        for (int n = 0; n < 6; n++) if (st == 0x022A4638u + (uint32_t)n * 0xA4u) sp[n] = ram16(f + 2);
+    }
+    for (int n = 0; n < 6; n++) {
+        uint32_t e = (0x022A4638u + (uint32_t)n * 0xA4u) & (MAIN_RAM_SIZE - 1), a = (0x023984F4u + (uint32_t)n * 0x70u) & (MAIN_RAM_SIZE - 1);
+        h->e[n].hp = r.enemy_hp[n]; h->e[n].hpmax = r.enemy_max_hp[n]; h->e[n].sp = sp[n]; h->e[n].alive = r.enemy[n];
+        int32_t x, z; memcpy(&x, &g_main_ram[a + 4], 4); memcpy(&z, &g_main_ram[a + 0xC], 4); h->e[n].x = x; h->e[n].z = z;
+        h->e[n].b14 = g_main_ram[e + 0x14]; h->e[n].b15 = g_main_ram[e + 0x15]; h->e[n].b16 = g_main_ram[e + 0x16];
+        h->e[n].lvl = (uint32_t)g_main_ram[e + 0x58] | (uint32_t)g_main_ram[e + 0x59] << 8 | (uint32_t)g_main_ram[e + 0x5A] << 16;
+    }
+}
+
 /* goes up whenever this console forgot every cheat (started, reset, a session began or ended): the window sends them again */
 uint32_t mod_cheats_gen(void) { return g_box ? g_box->gen : 0; }
+/* a cheat's words are still on their way to the console (one per frame: a long code like "All buffs" takes a few seconds) */
+int mod_cheats_pending(void) { return g_box && g_box->rd != g_box->wr; }
 
 /* ---- the DS's memory, for the code interpreter ---- */
 static int mc_read(void* u, uint32_t a, void* out, size_t n) {
@@ -259,6 +290,16 @@ static void mc_track_hp(void) {                                    /* every fram
         if (bm) g_hpmax[i] = bm; else if (f > g_hpmax[i]) g_hpmax[i] = f;
     }
 }
+/* A fallen member brought back the way the battle's own revival does it (Zing, Kazing, a Yggdrasil leaf: ov024 021dd278): main 0208902c puts the
+ * status word to 0 (its 0x1 is "down"; 0x4 is kept) and +0x18 to 0 and sets the HP; then the member is marked +0x3B |= 1 and +0x3A = 1 (a party
+ * member). With only the HP back the game went on counting them as fallen; with the status word cleared but not the marks they were up again but
+ * left out of every round after (no action of theirs). st = the member's battle copy, record + 0x58. */
+static void mc_revive_battle(uint8_t* st, uint16_t hp) {
+    uint32_t sw; memcpy(&sw, st + 0x14, 4); sw &= 4; memcpy(st + 0x14, &sw, 4);
+    memset(st + 0x18, 0, 4);
+    memcpy(st, &hp, 2);
+    st[0x3B] |= 1; st[0x3A] = 1;
+}
 static void mc_revive(uint32_t who) {
     for (int i = 0; i < 4; i++) {
         if (who && who != (uint32_t)i + 1) continue;
@@ -267,7 +308,7 @@ static void mc_revive(uint32_t who) {
         uint16_t bm, cur, f; memcpy(&bm, &g_main_ram[b + 0x5C], 2); memcpy(&cur, &g_main_ram[b + 0x58], 2); memcpy(&f, &g_main_ram[b + 0x30], 2);
         if (bm) {                                                   /* in a battle */
             if (cur) continue;
-            memcpy(&g_main_ram[b + 0x58], &bm, 2); memcpy(&g_main_ram[b + 0x30], &bm, 2);
+            mc_revive_battle(&g_main_ram[b + 0x58], bm); memcpy(&g_main_ram[b + 0x30], &bm, 2);
         } else {
             if (f) continue;
             uint16_t v = g_hpmax[i] ? g_hpmax[i] : 1; memcpy(&g_main_ram[b + 0x30], &v, 2);
@@ -381,6 +422,32 @@ static void mc_challenges(void) {
  * until challenges.c has the game work them out again, at the start of the next action. */
 uint32_t g_mod_recalc[16]; int g_mod_nrecalc;
 #define MC_SWITCH_RECALC 0x02F5A620u
+/* The battle buttons that add to what a fighter is under (catalog.py battle_entries): 02F5A62C, the fighter's battle stats address (its low 24 bits) and in the top
+ * byte what to do: 1 all buffs, 2 all debuffs (every effect's flag added to the status word, its level at +2 / -2, both round counters held for the whole battle,
+ * the stats worked out again: as the Action Replay code did, which took 300 words, five seconds of frames, to get through), 3 asleep, 4 poisoned, 5 stunned,
+ * 6 confused (the status bit added to the ones it is under: a plain write of the byte took the others away, so sleep cast on a poisoned enemy cured it),
+ * 7 effects last (sent every frame while it is on: a first round counter at 1..5 goes back to 6, so it never gets to 0 and the second stage never starts;
+ * 0 stays 0, 6 and up are left alone; the second counter is held at 0, so an effect already in the second stage stops rolling to end). One op, five
+ * words: it takes effect the moment it is clicked, on every console of a session alike. */
+#define MC_SWITCH_EFFECT 0x02F5A62Cu
+static void mc_effect(uint32_t w) {
+    uint32_t st = 0x02000000u | (w & 0xFFFFFFu), kind = w >> 24;
+    if (st < 0x02000000u || st + 0xA0 >= 0x02000000u + MAIN_RAM_SIZE) return;
+    uint8_t* s = &g_main_ram[st & (MAIN_RAM_SIZE - 1)];
+    if (kind == 1 || kind == 2) {
+        s[0x15] |= 0xFC; s[0x16] |= 0x03;                                         /* the eight effects' flags (0x400 << j of the status word) */
+        uint32_t lv = kind == 1 ? 0x492492u : 0xDB6DB6u;                           /* every level +2 (2) or -2 (6), 3 bits each */
+        s[0x58] = (uint8_t)lv; s[0x59] = (uint8_t)(lv >> 8); s[0x5A] = (uint8_t)(lv >> 16);
+        for (int j = 0; j < 8; j++) { s[0x6E + j] = 0xFF; s[0x91 + j] = 0; }     /* the whole battle (only a dispel ends them) */
+        int k = 0; while (k < g_mod_nrecalc && g_mod_recalc[k] != st) k++;
+        if (k == g_mod_nrecalc && g_mod_nrecalc < 16) g_mod_recalc[g_mod_nrecalc++] = st;
+    }
+    else if (kind == 3) s[0x14] |= 0x10;
+    else if (kind == 4) { s[0x14] |= 0x02; s[0x22] |= 0x02; }
+    else if (kind == 5) s[0x14] |= 0x08;
+    else if (kind == 6) s[0x14] |= 0x20;
+    else if (kind == 7) for (int j = 0; j < 8; j++) { if (s[0x6E + j] && s[0x6E + j] < 6) s[0x6E + j] = 6; s[0x91 + j] = 0; }
+}
 /* Code mods that run live (livepatch.c): a write to 02F60000 + 4n says "instruction site n is patched with this word" this frame. */
 int lp_set(uint32_t addr, uint32_t word);
 void lp_clear(void);
@@ -453,6 +520,7 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
         if ((a & 0x0FFFFFFFu) == MC_SWITCH_TENSION) mc_lock_members(w & 0xF, 0); else mc_lock_members(0, w & 0xF);
         return 1;
     }
+    if ((a & 0x0FFFFFFFu) == MC_SWITCH_EFFECT) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mc_effect(w); return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_REVIVE) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mc_revive(w); return 1; }
     if (n == 4 && (a & 0x0FFFFFFFu) >= MC_LP_BASE && (a & 0x0FFFFFFFu) < MC_LP_BASE + 0x10000u) { uint32_t w; memcpy(&w, in, 4);
         if (w == 0xE3A00FFFu) w = (g_frame & 1) ? 0xE3A00003u : 0xE3A00002u;     /* movement speed x1.25: the game's speed is a whole number of half steps (x1 = 2, x1.5 = 3), so it alternates 2 and 3 every frame: 2.5 on average = x1.25 */
