@@ -331,11 +331,10 @@ Questions, or stuck? Ask on the [Discord](https://discord.gg/CczgRv36NK).
 
 ## How this relates to the DQIX decompilation project
 
-The [Dragon Quest IX decompilation project](https://github.com/DQIX/dqix-decomp)
-(DQIX/dqix-decomp) is a separate project by other people. Its goal is to
-rebuild the game's code as C that compiles back into the exact same game.
-DQIX Enhanced is a port: it runs the game's own code on PC, with
-improvements on top.
+A big thank you to the [Dragon Quest IX decompilation project](https://github.com/DQIX/dqix-decomp)
+(DQIX/dqix-decomp) and everyone who works on it. Its goal is to rebuild the
+game's code as C that compiles back into the exact same game. DQIX Enhanced
+is a port: it runs the game's own code on PC, with improvements on top.
 
 **What we use from it:** its map of the game's code, the `symbols.txt` and
 `relocs.txt` files in `config/usa/arm9`. They say where each of the main
