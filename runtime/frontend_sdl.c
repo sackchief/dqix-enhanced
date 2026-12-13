@@ -686,7 +686,7 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
-static int g_battle_overlay = 1;                 /* Cheats > Battle overlay: life bars, status icons and the Effects button on the 3D picture in a battle (mod_hud.c) */
+static int g_battle_overlay = 0;                 /* Cheats > Battle overlay: life bars, status icons and the Effects button on the 3D picture in a battle (mod_hud.c) */
 int mod_overlay_on(void) { return g_battle_overlay; }
 /* the game's language as the columns of game/cheats/monsters-lang.tsv: 0 en, 1 de, 2 fr, 3 es, 4 it (g_fw_language: 1 en, 2 fr, 3 de, 4 it, 5 es) */
 int mod_hud_game_language(void) { static const int col[6] = { 0, 0, 2, 1, 4, 3 }; return col[g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language : 1]; }

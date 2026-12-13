@@ -56,7 +56,7 @@ A text file in `cheats/codes/`, then build the game again:
 
 ## The battle overlay
 
-*Cheats > Battle overlay* (on by default, `battle_overlay` in `settings.ini`)
+*Cheats > Battle overlay* (off by default, `battle_overlay` in `settings.ini`)
 draws on the 3D picture in a battle (Enhanced mode), in the window's own
 layer, so it is there in fullscreen too:
 
