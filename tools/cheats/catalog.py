@@ -33,6 +33,7 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import apply_code_mods as acm
+import usrcheat
 
 KEY_NAMES = ["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L", "X", "Y"]
 BUDGET = 400000
@@ -1101,6 +1102,27 @@ def build(root):
     if os.path.isfile(db):
         game, crc, title, folders = read_database(db)
         info.update(title=title, database=os.path.basename(db), exact="1" if crc == rom.crc else "0")
+    # the player's own R4 database (usrcheat.dat, from an R4 card, TWiLight Menu++ or the like): its codes
+    # for this game after the list's; the ones the list has already are left out
+    for own in (os.path.join(root, "game", "cheats", "usrcheat.dat"), os.path.join(root, "cheats", "usrcheat.dat")):
+        if not os.path.isfile(own):
+            continue
+        try:
+            r = usrcheat.read(own, rom.game, rom.crc)
+        except (OSError, ValueError, struct.error) as ex:
+            print(f"usrcheat.dat: {own}: {ex}", file=sys.stderr)
+            r = None
+        if r is None:
+            print(f"usrcheat.dat: {own} has no codes for {rom.game}", file=sys.stderr)
+            continue
+        have = {tuple(c["ops"]) for f in folders for c in f["codes"]}
+        for f in r[3]:
+            f["codes"] = [dict(c, own=True) for c in f["codes"] if tuple(c["ops"]) not in have]
+        folders = folders + [f for f in r[3] if f["codes"]]
+        info.update(own=os.path.basename(own), own_exact="1" if r[1] == rom.crc else "0")
+        if not info["title"]:
+            info["title"] = r[2]
+        break
     for folder in folders:
         page, prefix = page_of(folder["name"]) if folder["name"] else ("System", "")
         if page == "System":
@@ -1125,6 +1147,8 @@ def build(root):
                 cut = re.split(r", | - |\. |: ", shown, maxsplit=1)[0]
                 if 10 <= len(cut) < len(shown):
                     note, shown = note if len(note) >= len(c["name"]) else clean(c["name"] + ". " + note).rstrip(". ") , cut
+            if c.get("own"):
+                note = clean(note + (" " if note else "") + "(From your usrcheat.dat.)")
             continuous = any(a >> 28 == 0xA for a, b in c["ops"])      # "A" ops copy one value to another all the time
             one_shot = len(r["keys"]) <= 1 and not continuous and not re.search(KEEP_SWITCH, c["name"], re.I)
             base = dict(id=db_id(folder["name"], c["name"], c["ops"]), name=prefix + shown, prefix=prefix,
@@ -1175,6 +1199,10 @@ def build(root):
             for e in choice:
                 e["group"] = gid
         entries += made
+
+    # ---- the same code in the list and in the player's usrcheat.dat (one that can't work here, so not left out above): once
+    ids = set()
+    entries = [e for e in entries if not (e["id"] in ids or ids.add(e["id"]))]
 
     # ---- the files no database code matched
     for e in files:

@@ -35,6 +35,19 @@ mogelpeter. *Cheats* below them in the menu are the quick cheats by Duwang2
 - **The menu** (`runtime/mod_cheatmenu.c`, `mod_cheatcore.h`): made of the
   in-game menu's lists. What is on is kept in `game/cheats/on.txt`.
 
+## Your own R4 cheat database (usrcheat.dat)
+
+If you have an R4 cheat database of your own (`usrcheat.dat`, as R4 cards,
+TWiLight Menu++ and nds-bootstrap use), put it in the game's `cheats` folder
+(`game\cheats\usrcheat.dat`) and build the game again (BUILD.bat or the
+launcher's rebuild). Its codes for your ROM (found by its game code, USA or
+European) are added to the Cheats window after the list that comes with the
+game, each sorted and checked like the others; the ones the list has already
+are left out, and each added one says *(From your usrcheat.dat.)*. Folders
+the window doesn't know get a page of their own. `tools/cheats/usrcheat.py`
+reads the file (`usrcheat.py <usrcheat.dat> YDQE` prints the USA game's codes
+as text).
+
 ## A cheat of your own
 
 A text file in `cheats/codes/`, then build the game again:
