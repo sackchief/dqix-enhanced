@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nds.h"
+#include "research.h"                                      /* research_places_tick: where the player is */
 #include "text_hd.h"
 /* DQIX_RAMDUMP=dir,frame,frame...: main RAM at those frames (debugging) */
 static void ram_dump_check(void) {
@@ -187,7 +188,7 @@ void time_advance_lines(uint32_t lines) {
     while (lines--) {
         g_subline = 0;
         if (++g_vcount >= LINES_PER_FRAME) {
-            g_vcount = 0; g_frame++; wfc_frame(); ram_dump_check();
+            g_vcount = 0; g_frame++; wfc_frame(); ram_dump_check(); research_places_tick();
             if (g_frame_limit && g_frame >= g_frame_limit) rt_exit(0);
         }
         if (g_vcount < 192) gpu_render_line((int)g_vcount);

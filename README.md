@@ -305,7 +305,9 @@ behaves. "Research mode" shows in the window's title while it's on.
 **What's sent:** your button presses, and the save you started from and
 ended with, with every character's name and every tag-mode guest's name
 replaced. Also the settings a replay needs (like the language and the mode,
-never your name) and a list of the game's functions that ran. Nothing else
+never your name), a list of the game's functions that ran, and which map
+you were on and when you were in a battle, frame by frame (the same as a
+replay of the session shows, without replaying it). Nothing else
 from your PC: no screenshots, no files, nothing about you. It's anonymous,
 so sessions can't be traced back to you, or deleted later one by one.
 Short sessions, sessions with cheats on and sessions with friends aren't

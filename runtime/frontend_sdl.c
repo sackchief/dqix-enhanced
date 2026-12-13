@@ -3342,8 +3342,9 @@ static const char RESEARCH_TEXT[] =
     "You can help just by playing. With research mode on, each time you close the game it sends us a recording of your "
     "session, so we can replay it and see how the game's code behaves. Every place you visit and everything you do helps us "
     "map more of the game, especially rare events, the post-game and anything off the beaten path.\n\n"
-    "What's sent: your button presses, and the save you started from (with your characters' names removed). Nothing else "
-    "from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
+    "What's sent: your button presses, the save you started from and ended with (with your characters' names removed), the game's "
+    "settings, which parts of the game's code ran, and which map you were on and when you were in a battle (the same as "
+    "replaying your session would show). Nothing else from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
     "You can turn research mode on or off at any time in Help > Research mode.";
 
 static int research_can_run(void) {                  /* a normal play: not a replay, a test or another player's console */
