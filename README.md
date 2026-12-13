@@ -329,11 +329,44 @@ to describe what happened. For multiplayer problems, also include
 
 Questions, or stuck? Ask on the [Discord](https://discord.gg/CczgRv36NK).
 
+## How this relates to the DQIX decompilation project
+
+The [Dragon Quest IX decompilation project](https://github.com/DQIX/dqix-decomp)
+(DQIX/dqix-decomp) is a separate project by other people. Its goal is to
+rebuild the game's code as C that compiles back into the exact same game.
+DQIX Enhanced is a port: it runs the game's own code on PC, with
+improvements on top.
+
+**What we use from it:** its map of the game's code, the `symbols.txt` and
+`relocs.txt` files in `config/usa/arm9`. They say where each of the main
+processor's ~14,800 functions starts and ends, how it's encoded, and, for
+every call, which part of the game's swappable code (its overlays) it goes
+to. Our recompiler reads that map to cut the game into functions it can
+turn into C. About 1,300 of those functions have names there, which makes
+our research much faster. Without it, this project would have taken far
+longer to get running.
+
+**What we don't use:** any of its decompiled C. Everything else here, the
+recompiler, the runtime that stands in for the DS, the renderers,
+multiplayer, the mods and the tools, is this project's own (with parts
+translated from melonDS, see below). Its files are public domain; we keep
+its notice in `config/LICENSE-dqix-decomp.txt`.
+
+**What doesn't depend on it:** a copy of the map lives in this repository,
+so nothing downloads anything from their project. The second processor's
+code (ARM7) isn't in their map; our recompiler finds its functions itself.
+
+The decompilation that research mode helps with is our own study of the
+game's code, separate from theirs: sessions are sent to this project's
+relay, not to them. If you'd like to help decompile the game in the open,
+their project welcomes contributors.
+
 ## About this project
 
-The function names and boundaries come from the public-domain Dragon Quest
-IX decompilation project. The wireless chip, the 3D renderer and the sound
-follow the melonDS emulator's research. How everything fits together, and
+The function names and boundaries come from the public-domain [Dragon Quest
+IX decompilation project](https://github.com/DQIX/dqix-decomp) (see above).
+The wireless chip, the 3D renderer and the sound follow the melonDS
+emulator's research. How everything fits together, and
 the tools for testing, are in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 Dragon Quest IX is © Square Enix / Level-5 / Armor Project / Bird Studio /
