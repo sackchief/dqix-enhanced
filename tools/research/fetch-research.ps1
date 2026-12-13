@@ -11,14 +11,26 @@ if (-not $m.Success) { throw 'No relay address in runtime\relay_url.h' }
 $relay = $m.Groups[1].Value.TrimEnd('/')
 New-Item -ItemType Directory -Force 'research-sessions' | Out-Null
 $list = @((Invoke-WebRequest -UseBasicParsing "$relay/research/list?key=$key").Content -split "`n" | Where-Object { $_.Trim() })
-$new = 0
+# a session the game sent twice (before the relay knew a repeat, v36.5) is the same bytes: one copy is kept,
+# the other goes to research-sessions\duplicates (so it isn't downloaded again, nor replayed twice)
+New-Item -ItemType Directory -Force 'research-sessions\duplicates' | Out-Null
+$seen = @{}
+foreach ($z in Get-ChildItem 'research-sessions\*.zip' | Sort-Object { [int]($_.Name -split '-')[0] }) {
+    $h = (Get-FileHash -Algorithm SHA256 $z.FullName).Hash
+    if ($seen.ContainsKey($h)) { Move-Item -Force $z.FullName 'research-sessions\duplicates\' } else { $seen[$h] = $z.Name }
+}
+$new = 0; $dup = 0
 foreach ($line in $list) {
     $f = $line.Trim() -split "`t"
-    $out = "research-sessions\$($f[0])-$($f[2]).zip"
-    if (Test-Path $out) { continue }
+    $name = "$($f[0])-$($f[2]).zip"
+    $out = "research-sessions\$name"
+    if ((Test-Path $out) -or (Test-Path "research-sessions\duplicates\$name")) { continue }
     Invoke-WebRequest -UseBasicParsing "$relay/research/get?id=$($f[0])&key=$key" -OutFile $out
+    $h = (Get-FileHash -Algorithm SHA256 $out).Hash
+    if ($seen.ContainsKey($h)) { Move-Item -Force $out 'research-sessions\duplicates\'; $dup++; continue }
+    $seen[$h] = $name
     $new++
 }
-$msg = "$($list.Count) sessions on the relay, $new new: in research-sessions"
+$msg = "$($list.Count) sessions on the relay, $new new" + $(if ($dup) { ", $dup sent twice (in duplicates)" } else { "" }) + ": in research-sessions"
 Write-Host $msg
 Add-Content 'research-sessions\fetch-log.txt' "$(Get-Date -Format 'yyyy-MM-dd HH:mm')  $msg"
