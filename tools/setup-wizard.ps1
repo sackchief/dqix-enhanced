@@ -104,7 +104,10 @@ function Copy-Project([string]$Dest) {
     $dst = [IO.Path]::GetFullPath($Dest).TrimEnd('\')
     if ($src -ieq $dst) { return }
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
-    & robocopy.exe $src $dst /E /XD .git build game update /XF last-rom.txt /NFL /NDL /NJH /NJS /NP | Out-Null
+    # an install folder inside this folder (#96) is left out of the copy, or robocopy would copy it into itself again and again
+    $skip = @('.git', 'build', 'game', 'update')
+    if ($dst.StartsWith($src + '\', [StringComparison]::OrdinalIgnoreCase)) { $skip += $dst }
+    & robocopy.exe $src $dst /E /XD @skip /XF last-rom.txt /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying the files to $dst failed (robocopy $LASTEXITCODE)." }
 }
 
