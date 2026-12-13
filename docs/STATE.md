@@ -143,10 +143,11 @@ The ones before: `v32`, `v31`, `v30`, `v29`, `v28`, `v27`, `v26`. To go back: `g
   version (asks: Update / Skip this version / Later; `update_check`,
   `update_skip` in settings.ini); Help > Check for updates offers stable and
   nightly (main). Installing downloads the branch zip from codeload into
-  `update\`, writes `update\apply.bat` (waits for the game to exit, copies
+  `update\`, copies `tools\update\apply.bat` there and opens it (no script
+  text inside the exe: Defender's Bearfoos guess). It waits for the game to exit, copies
   the project files to `update\previous`, unpacks with tar, copies over,
-  runs BUILD.bat with DQIX_NOPAUSE=1, starts game\play.bat) and
-  `update\rollback.bat`. BUILD.bat remembers the ROM (rom\last-rom.txt).
+  runs BUILD.bat with DQIX_NOPAUSE=1, starts game\play.bat; with it,
+  `tools\update\rollback.bat`. BUILD.bat remembers the ROM (rom\last-rom.txt).
   Only works in a BUILD.bat project (game\ one below BUILD.bat).
 - **nightly10**: the built-in Wi-Fi needs no files. DQVC's schedule is built
   in as numbers (runtime/dqvc_schedule.h from tools/dqvc_to_c.py; no item

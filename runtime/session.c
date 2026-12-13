@@ -508,10 +508,10 @@ static void spawn_hidden(int k) {
         li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(g_job, JobObjectExtendedLimitInformation, &li, sizeof li);
     }
-    if (CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, block, NULL, &si, &pi)) {
+    /* started running, then put in the job at once (not started paused and resumed: that's how malware
+     * slips code into a program, and Windows Defender's guesses count it against the game) */
+    if (CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS, block, NULL, &si, &pi)) {
         AssignProcessToJobObject(g_job, pi.hProcess);
-        SetPriorityClass(pi.hProcess, ABOVE_NORMAL_PRIORITY_CLASS);
-        ResumeThread(pi.hThread);
         CloseHandle(pi.hThread);
         g_child[k] = pi.hProcess;
     } else news("could not start player %d's console (error %lu)", k + 1, GetLastError());

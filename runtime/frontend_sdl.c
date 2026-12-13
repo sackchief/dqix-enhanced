@@ -57,6 +57,7 @@
 #include "controls.h"
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>                                          /* ShellExecuteA */
 #else
 #include <unistd.h>
 #include <pthread.h>
@@ -3179,10 +3180,7 @@ static void file_url(char* out, size_t n, const char* path) {
 static void open_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
-    char cmd[MAX_PATH + 40]; snprintf(cmd, sizeof cmd, "explorer.exe \"%s\"", full);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    ShellExecuteA(NULL, "open", full, NULL, NULL, SW_SHOWNORMAL);   /* (not explorer.exe started by hand: see update.c) */
 #else
     char url[2200]; file_url(url, sizeof url, path); SDL_OpenURL(url);
 #endif
@@ -3191,10 +3189,8 @@ static void show_in_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
     for (char* p = full; *p; p++) if (*p == '/') *p = '\\';
-    char cmd[MAX_PATH + 40]; snprintf(cmd, sizeof cmd, "explorer.exe /select,\"%s\"", full);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    extern void menu_win32_show_file(const char* full);
+    menu_win32_show_file(full);                                    /* the folder, with the file selected */
 #else
     char dir[600]; snprintf(dir, sizeof dir, "%s", path);
     char* s = strrchr(dir, '/'); if (s) *s = 0; else snprintf(dir, sizeof dir, ".");

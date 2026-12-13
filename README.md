@@ -336,7 +336,8 @@ to describe what happened. For multiplayer problems, also include
 on your own PC, so your copy of `dqix.exe` is new to Microsoft and has no
 signature, and Defender is wary of programs it has never seen, more so of
 ones that go online (playing together, the player count, research mode).
-It's a false alarm. To keep it from happening again, add the game's folder
+It's a false alarm (often named `Trojan:Win32/Bearfoos.A!ml`: the `!ml`
+means a guess, not a known virus). To keep it from happening again, add the game's folder
 as an exclusion: Windows Security > Virus & threat protection > Manage
 settings > Exclusions > Add an exclusion > Folder. If Defender took the exe,
 restore it from Protection history, or run the build again. It helps us if
