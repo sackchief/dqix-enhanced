@@ -19,6 +19,7 @@ static void ram_dump_check(void) {
     }
 }
 #include "frontend.h"
+#include "snapshot.h"
 
 uint8_t g_io[0x2000];
 uint64_t g_frame;
@@ -199,6 +200,7 @@ void time_advance_lines(uint32_t lines) {
         sound_advance(CYCLES_PER_LINE);
         wifi_advance(CYCLES_PER_LINE);
         arm7_run();
+        snapshot_poll();
     }
 }
 
@@ -217,8 +219,8 @@ void time_spend(uint32_t cycles) {
  * dispatch.c), so a wait ends when the awaited event is due. ARM7: hand over
  * to the ARM9 now and then, so a CPU spinning on the other one makes progress. */
 void cpu_time_sync(void);
+static uint32_t polls7;                  /* (a snapshot keeps it: it decides when the ARM7 hands over) */
 void time_poll(Core* k) {
-    static uint32_t polls7;
     if (k->id == 1) {
         if (++polls7 % 4 == 0) arm7_yield();
         return;
@@ -354,4 +356,28 @@ void io9_write(uint32_t a, uint32_t v, int size) {
     case 0x064: { static int lg = -1; if (lg < 0) lg = getenv("DQIX_CAPLOG") != NULL; if (lg && (IO32(0x64) & 0x80000000u)) fprintf(stderr, "capture f%llu %08x\n", (unsigned long long)g_frame, IO32(0x64)); } break;
     default: break;
     }
+}
+
+/* snapshots (snapshot.h): time, the ARM9's registers and each CPU's interrupts, timers and DMA */
+extern uint32_t g_cyc, g_cyc7;
+void dispatch_snap(Snap* s);
+static void core_snap(Snap* s, Core* k) {
+    SNAP(s, k->ime); SNAP(s, k->ie); SNAP(s, k->iflags);
+    for (int n = 0; n < 4; n++) {
+        Timer* t = &k->timer[n];
+        SNAP(s, t->reload); SNAP(s, t->ctl); SNAP(s, t->start); SNAP(s, t->overflows_seen); SNAP(s, t->latched);
+    }
+    for (int n = 0; n < 4; n++) {
+        Dma* d = &k->dma[n];
+        SNAP(s, d->src); SNAP(s, d->dst); SNAP(s, d->ctl); SNAP(s, d->pending);
+        SNAP_OK(s, d->pending >= -1 && d->pending <= 7);
+    }
+    if (s->loading) { k->irq_depth = 0; k->tick = 0; }
+}
+void io_snap(Snap* s) {
+    snap_bytes(s, g_io, sizeof g_io);
+    SNAP(s, g_frame); SNAP(s, g_vcount); SNAP(s, g_subline); SNAP(s, polls7);
+    SNAP_OK(s, g_vcount < LINES_PER_FRAME && g_subline < 100 * CYCLES_PER_LINE);
+    core_snap(s, &g_c9); core_snap(s, &g_c7);
+    dispatch_snap(s);
 }

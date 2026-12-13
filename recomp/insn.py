@@ -126,7 +126,7 @@ class Decoder:
         # op == 7
         if (w >> 24) & 1:
             i.mn = "svc"
-            i.body = f"bios_swi(c, {(w >> 16) & 0xFF});"
+            i.body = f"c->at = {i.addr}u; bios_swi(c, {(w >> 16) & 0xFF});"
             return i
         if w & 0x10:
             return self._arm_cp(i, w)
@@ -432,7 +432,7 @@ class Decoder:
             else:
                 i.body = f"c->r[{rd}] = cp15_read(c, {op1}, {crn}, {crm}, {op2});"
         else:
-            i.body = f"cp15_write(c, {op1}, {crn}, {crm}, {op2}, {R(rd, i.addr + 12)});"
+            i.body = (f"c->at = {i.addr}u; " if crn == 7 else "") + f"cp15_write(c, {op1}, {crn}, {crm}, {op2}, {R(rd, i.addr + 12)});"
         return i
 
     def _load_expr(self, kind, addr):
@@ -827,7 +827,7 @@ class Decoder:
             cond = (w >> 8) & 15
             if cond == 15:
                 i.mn = "svc"
-                i.body = f"bios_swi(c, {w & 0xFF});"
+                i.body = f"c->at = {i.addr | 1}u; bios_swi(c, {w & 0xFF});"
                 return i
             if cond == 14:
                 return self._undef(i)

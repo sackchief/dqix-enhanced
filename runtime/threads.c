@@ -33,6 +33,7 @@ typedef struct Thread {
     int alive;
     uint32_t hist[32];     /* recent function entries on this thread (debugging) */
     unsigned nhist;
+    int host;              /* the host's own stack (the ARM9 started on it): never destroyed */
 } Thread;
 
 typedef struct ThreadSys {
@@ -77,6 +78,7 @@ void threads_init(void) {
     g_c7.threads = &g_ts7;
     g_ts9.cur = alloc_thread(&g_ts9, 0);           /* the host's main stack runs the ARM9 */
     coro_init_main(&g_ts9.cur->co);
+    g_ts9.cur->host = 1;
 }
 
 /* Priority of the ARM9 thread running now (OSThread +0x70; 0 = highest, 32 = idle). */
@@ -151,6 +153,17 @@ static void thread_entry(void) {
     rt_fatal("%s thread %08x returned from its exit routine\n", ts->core->name, t->ctx);
 }
 
+void interp_resume(Core* k, uint32_t target);
+/* A thread the game parked with OS_SaveContext before a snapshot was loaded: its coroutine is gone, its context in memory is all
+ * there is. It continues exactly where the DS would continue it, with the instructions at the context's pc, interpreted until the
+ * code reaches recompiled functions again. */
+static void thread_resume_entry(void) {
+    ThreadSys* ts = g_starting;
+    Thread* t = ts->cur;
+    LOG_INFO("%s thread %08x continues at %08x\n", ts->core->name, t->ctx, t->start_pc);
+    interp_resume(ts->core, t->start_pc);
+}
+
 static void switch_to(ThreadSys* ts, uint32_t ctx) {
     Core* k = ts->core;
     const Bus* b = k->bus;
@@ -177,7 +190,7 @@ static void switch_to(ThreadSys* ts, uint32_t ctx) {
         n.cpsr_ctl = cpsr & 0x07FFFFFF & ~0x20u;
         n.bank_r13[3] = b->r32(ctx + 0x44);
         t->start_pc = (resume - 4) | ((cpsr >> 5) & 1);
-        coro_create(&t->co, thread_entry, THREAD_STACK);
+        coro_create(&t->co, resume == ts->resume_saved ? thread_resume_entry : thread_entry, THREAD_STACK);
         ts->cur = t;
         *k->cpu = n;
         g_starting = ts;
@@ -304,3 +317,64 @@ void arm7_yield(void) {
     irq_service(&g_arm7);
 }
 uint32_t threads_cur_ctx9(void) { return g_ts9.cur ? g_ts9.cur->ctx : 0; }
+
+/* ---------------------------------------------------------------- snapshots (snapshot.h)
+ * Only the context each CPU is running is saved (its registers are in the CPU part, the thread's context in memory). Every other
+ * thread is parked by the game itself: its registers and pc are in its OSContext in memory, which is how the game would resume
+ * it, and switch_to() starts it from there when the game switches to it (thread_resume_entry). */
+#include "snapshot.h"
+static uint32_t g_snap_ctx[2];
+void threads_snap(Snap* s) {
+    uint32_t c9 = g_ts9.cur ? g_ts9.cur->ctx : 0, c7 = g_ts7.cur ? g_ts7.cur->ctx : 0;
+    SNAP(s, c9); SNAP(s, c7);
+    if (s->loading) { g_snap_ctx[0] = c9; g_snap_ctx[1] = c7; }
+}
+
+/* Every thread but the running one waits in a context the game saved on purpose (OS_SaveContext), none was cut off by an interrupt
+ * (its place would be a host stack's, not memory's), and no thread switch is half done. */
+int threads_snap_ok(void) {
+    ThreadSys* all[2] = { &g_ts9, &g_ts7 };
+    for (int k = 0; k < 2; k++) {
+        ThreadSys* ts = all[k];
+        if (!ts->cur || ts->irq_switch_to || ts->core->irq_depth) return 0;
+        for (int i = 0; i < MAX_THREADS; i++) {
+            Thread* t = &ts->threads[i];
+            if (!t->alive || t == ts->cur) continue;
+            if (!t->ctx || ts->core->bus->r32(t->ctx + 0x40) == RESUME_IRQ) return 0;
+        }
+    }
+    return 1;
+}
+
+static Coro g_abandoned, g_old_running;
+static int g_old_host, g_have_old;
+static void arm9_restart_entry(void) { interp_resume(&g_c9, g_c9.halt_at); }
+static void arm7_restart_entry(void) { interp_resume(&g_c7, g_c7.halt_at); }
+
+/* Both CPUs go on from the halt the snapshot was taken in, on fresh native stacks; all the old ones are given up (the one running
+ * this is kept until the next load: it cannot free itself). Does not return. */
+void threads_restart(void) {
+    ThreadSys* all[2] = { &g_ts9, &g_ts7 };
+    Thread* running = g_ts9.cur;
+    if (g_have_old && !g_old_host) coro_destroy(&g_old_running);
+    g_have_old = 0;
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < MAX_THREADS; i++) {
+            Thread* t = &all[k]->threads[i];
+            if (!t->alive || t == running || t->host) continue;
+            coro_destroy(&t->co);
+        }
+    g_old_running = running->co; g_old_host = running->host; g_have_old = 1;
+    for (int k = 0; k < 2; k++) {
+        ThreadSys* ts = all[k];
+        memset(ts->threads, 0, sizeof ts->threads);
+        ts->irq_switch_from = ts->irq_switch_to = 0;
+        ts->core->irq_depth = 0;
+        ts->cur = alloc_thread(ts, g_snap_ctx[k]);
+        coro_create(&ts->cur->co, k == 0 ? arm9_restart_entry : arm7_restart_entry, THREAD_STACK);
+    }
+    g_in_arm7 = 0;
+    g_thread_switches++;
+    coro_switch(&g_abandoned, &g_ts9.cur->co);
+    rt_fatal("the abandoned stack was switched back to\n");
+}

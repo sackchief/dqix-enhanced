@@ -289,11 +289,11 @@ static int step_arm(St* s, uint32_t exit_lr) {
         if ((w >> 24) & 1) { do_call(s, t, a + 4); return 0; }
         return jump(s, t, exit_lr);
     }
-    if (op == 7 && (w >> 24) & 1) { (s->k->id ? bios7_swi : bios_swi)(c, (w >> 16) & 0xFF); return 0; }
+    if (op == 7 && (w >> 24) & 1) { c->at = a; (s->k->id ? bios7_swi : bios_swi)(c, (w >> 16) & 0xFF); return 0; }
     if (op == 7 && (w & 0x10) && ((w >> 8) & 15) == 15) {             /* mrc / mcr p15 */
         uint32_t op1 = (w >> 21) & 7, crn = (w >> 16) & 15, op2 = (w >> 5) & 7, crm = w & 15;
         if ((w >> 20) & 1) c->r[rd] = cp15_read(c, op1, crn, crm, op2);
-        else cp15_write(c, op1, crn, crm, op2, R(s, rd, 4));
+        else { c->at = a; cp15_write(c, op1, crn, crm, op2, R(s, rd, 4)); }
         return 0;
     }
     rt_fatal("interp: unknown instruction %08x at %08x\n", w, a);
@@ -429,7 +429,7 @@ static int step_thumb(St* s, uint32_t exit_lr) {
     }
     if ((w >> 12) == 0xD) {
         uint32_t cond = (w >> 8) & 15;
-        if (cond == 15) { (s->k->id ? bios7_swi : bios_swi)(c, w & 0xFF); return 0; }
+        if (cond == 15) { c->at = a | 1; (s->k->id ? bios7_swi : bios_swi)(c, w & 0xFF); return 0; }
         if (cond_ok(c, cond)) return jump(s, (pc + (sx(w & 0xFF, 8) << 1)) | 1, exit_lr);
         return 0;
     }
@@ -455,5 +455,16 @@ void interp_call(Core* k, uint32_t target) {
         g_interp_steps++;
         if (s.thumb ? step_thumb(&s, exit_lr) : step_arm(&s, exit_lr)) return;
         if (s.pc == exit_lr) return;
+    }
+}
+
+/* Runs from `target` on and never ends: a CPU that goes on from where a snapshot was taken (threads.c) has no caller to return to. */
+void interp_resume(Core* k, uint32_t target) {
+    St s = { k, k->cpu, k->bus, target & ~1u, (int)(target & 1), 0 };
+    const uint32_t never = 0xFFFFFFE0u;
+    LOG_INFO("%s interp: continues at %08x\n", k->name, target);
+    for (;;) {
+        g_interp_steps++;
+        if (s.thumb ? step_thumb(&s, never) : step_arm(&s, never)) rt_fatal("%s interp: ran into the end of a resumed thread\n", k->name);
     }
 }
