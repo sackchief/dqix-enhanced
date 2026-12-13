@@ -2185,7 +2185,11 @@ static void hud_update(int a_on_top) {
             }
         }
         int h = y - y0, mid = (y0 + (solo_whole ? y0 + g_hud_solo_h : y)) / 2, framed = 0;
-        for (int x = 0; x < 16; x++) if ((px[mid * 256 + x] & 0xFFFFFF) == c_frame) framed = 1;
+        /* (a member who can coup de grace has an icon over the frame's left end on the middle row: look on a few rows) */
+        for (int k = 0; k < 3 && !framed; k++) {
+            int ry = k == 0 ? mid : k == 1 ? (y0 + mid) / 2 : (mid + y) / 2;
+            for (int x = 0; x < 16; x++) if ((px[ry * 256 + x] & 0xFFFFFF) == c_frame) framed = 1;
+        }
         if (!framed) continue;                                    /* the wood around the panels (above them in the attacks, below a party of 3) */
         if (solo_whole) { crossed = 1; tall = 1; g_hud_band[n][0] = y0; g_hud_band[n][1] = y; n++; break; }   /* (one piece, as with a submenu) */
         if (n == 8 || h < 30 || h > 80 || (h >= 50 && tall++)) return;
