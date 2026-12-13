@@ -355,10 +355,13 @@ its notice in `config/LICENSE-dqix-decomp.txt`.
 so nothing downloads anything from their project. The second processor's
 code (ARM7) isn't in their map; our recompiler finds its functions itself.
 
-The decompilation that research mode helps with is our own study of the
-game's code, separate from theirs: sessions are sent to this project's
-relay, not to them. If you'd like to help decompile the game in the open,
-their project welcomes contributors.
+We're also working on a decompilation of our own, with a different aim:
+understanding the parts of the game the project's features need (characters
+on the field, menus, the game's data), so they can be changed safely. Each
+function we rewrite is checked against the game's own as you play, and
+research mode's recordings are how we find out what the code does. Sessions
+go to this project's relay, not to them. If you'd like to help decompile the
+game in the open, their project welcomes contributors.
 
 ## About this project
 
