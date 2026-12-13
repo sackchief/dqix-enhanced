@@ -253,6 +253,7 @@ static int moment_ok(void) {
     return g_c9.halted && g_c7.halted && g_c9.irq_depth == 0 && g_c7.irq_depth == 0 && g_vcount >= 216 && !g_shadow && threads_snap_ok();
 }
 
+uint64_t g_snap_loaded_at;                                                    /* the frame a snapshot was last loaded at (0: none): report.c says so */
 void snapshot_poll(void) {
     if (!g_snap_q.take && !g_snap_q.load) return;
     if (arm7_is_running() || g_shadow) return;                               /* (the ARM7's turn, or a function run on the side) */
@@ -275,6 +276,8 @@ void snapshot_poll(void) {
     g_snap_q.load = 0;
     if (rt_snap_load(g_snap_q.load_path, DQIX_VERSION, msg, sizeof msg)) { finish(2, 0, msg, g_snap_q.load_path); return; }
     finish(2, 1, "", g_snap_q.load_path);
+    { void research_taint(const char*); research_taint("a snapshot was loaded"); }   /* (the session's recording from launch no longer replays it) */
+    g_snap_loaded_at = g_frame;
     threads_restart();                                                       /* does not return here: the CPUs go on from the snapshot */
 }
 
