@@ -483,8 +483,10 @@ static void mc_undo(McJournal* j) {
     free(j->u); memset(j, 0, sizeof *j);
 }
 
+int g_mod_cheat_wrote;                                         /* a cheat wrote to the console (challenges.c: status visuals at once only then) */
 static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
     (void)u;
+    g_mod_cheat_wrote = 1;
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_LOWEXP) { g_mod_lowexp = 1; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_VANISH) { g_vanish_armed = 1; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOFLEE) { g_mod_noflee = 1; return 1; }

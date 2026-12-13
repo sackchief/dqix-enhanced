@@ -77,8 +77,10 @@ static void no_abilities(Cpu* c) {
 /* Status visuals in real time. The game plays a status' particles (poison bubbles, sleep Zs ...) from a table in the battle's effect manager
  * ([battle + 0xEA4]); main 0x020D738C walks the 12 fighters and (re)starts the effect that matches each status word. The Effects button and
  * the Battle cheats write the status bits directly, so the effect only appeared with the next action. Every frame (the game's animation
- * delta, main 02010218) the status words are hashed and, when one changed, that same routine runs at once. The effect manager is remembered
+ * delta, main 02010218) the status words are hashed and, when one changed after a cheat wrote to the console, that same routine runs at
+ * once (without cheats the game is left exactly as it is: it shows its own status changes itself). The effect manager is remembered
  * from the battle code's own getter ov000 02163524. */
+extern int g_mod_cheat_wrote;                              /* mod_cheats.c */
 uint64_t overlays_loaded_mask(void);                       /* dispatch.c */
 static uint32_t g_btl_mgr;
 void wrap_btlmgr_orig(Cpu* c);
@@ -98,11 +100,13 @@ void wrap_animdelta_orig(Cpu* c);
 void wrap_animdelta(Cpu* c) {
     static uint32_t last; static int armed;
     wrap_animdelta_orig(c);
-    if (!g_btl_mgr || !(overlays_loaded_mask() & 1)) { armed = 0; return; }
+    if (!g_btl_mgr || !(overlays_loaded_mask() & 1)) { armed = 0; g_mod_cheat_wrote = 0; return; }
     uint32_t h = status_hash();
     if (!armed) { armed = 1; last = h; return; }
     if (h == last) return;
     last = h;
+    if (!g_mod_cheat_wrote) return;                         /* the game's own status change: it shows it itself */
+    g_mod_cheat_wrote = 0;
     Cpu save = *c;
     c->r[0] = g_btl_mgr;
     dispatch_call(c, 0x020D738Cu, 0x02010218u);
