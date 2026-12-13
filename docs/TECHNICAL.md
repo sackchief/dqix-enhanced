@@ -75,7 +75,10 @@ forward, P = pause, F5 = Classic / Enhanced, F4 = 3D resolution in Enhanced,
 F6 = DS Lite screen, F7 = DS Lite console, F8 = actual size, F2 = screens side by side,
 F3 = window size, F11 or Alt+Enter = fullscreen (move the mouse to the top
 edge for the menu bar), F12 = screenshot, F10 = bug report, Esc = leave
-fullscreen, or quit.
+fullscreen, or quit. On Windows, fullscreen is a borderless window one row taller
+than the monitor, so the graphics driver doesn't take it over as exclusive
+fullscreen (alt-tab stays quick, HDR stays on, no tearing: #81);
+`fullscreen_exclusive = 1` in settings.ini brings back the old way.
 
 **Classic and Enhanced.** The game starts in **Classic** mode: the two
 screens exactly as a DS draws them (256x192 each, 6-bit colour, the DS's

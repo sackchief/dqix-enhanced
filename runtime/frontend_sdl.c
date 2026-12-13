@@ -72,6 +72,7 @@ static SDL_Texture* g_tex;
 static SDL_AudioDeviceID g_audio;
 static SDL_GameController* g_pad;
 static int g_side_by_side, g_corner, g_scale = 2, g_fullscreen;   /* g_corner: the top screen small, beside the bottom one */
+static int g_fs_exclusive;                                     /* settings.ini fullscreen_exclusive: the old fullscreen (Windows; #81) */
 static int g_wide;                                                /* widescreen: the 3D screen wider than the DS's, the other small in its corner */
 static float g_wide_mix = 1.0f;                                   /* widescreen: 1 = the field wide, 0 = beside the small screen (2D under its corner) */
 static int g_small_blank;                                         /* widescreen: the small screen shows nothing (all black): not drawn */
@@ -420,6 +421,35 @@ static int wide_side_target(void) {
         if (h > 0) side = (int)lroundf(((float)w / (float)h * 192.0f - 256.0f) / 2.0f);
     }
     return side < 0 ? 0 : side > 128 ? 128 : side;
+}
+
+/* Fullscreen (F11). On Windows, a window exactly the monitor's size that draws with OpenGL is taken
+ * over by the graphics driver as exclusive fullscreen: alt-tab is slow, the screen flickers, and HDR
+ * is switched off (#81). So it is a borderless window one row taller than the monitor instead (the
+ * row is off the screen), which Windows and the driver leave alone. fullscreen_exclusive = 1 in
+ * settings.ini: the old way. Elsewhere SDL's own (a borderless window of the desktop's size). */
+static void window_fullscreen(SDL_Window* w, int on) {
+    if (!w) return;
+#ifdef _WIN32
+    if (!g_fs_exclusive) {
+        if (on) {
+            int d = SDL_GetWindowDisplayIndex(w); SDL_Rect r;
+            if (d < 0 || SDL_GetDisplayBounds(d, &r) != 0) { SDL_SetWindowFullscreen(w, SDL_WINDOW_FULLSCREEN_DESKTOP); return; }
+            SDL_SetWindowFullscreen(w, 0);
+            SDL_SetWindowResizable(w, SDL_FALSE);
+            SDL_SetWindowBordered(w, SDL_FALSE);
+            SDL_SetWindowPosition(w, r.x, r.y);
+            SDL_SetWindowSize(w, r.w, r.h + 1);
+            SDL_RaiseWindow(w);
+        } else {
+            SDL_SetWindowFullscreen(w, 0);
+            SDL_SetWindowBordered(w, SDL_TRUE);
+            SDL_SetWindowResizable(w, SDL_TRUE);
+        }
+        return;
+    }
+#endif
+    SDL_SetWindowFullscreen(w, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 }
 
 /* second: the layout of the second window (two windows) */
@@ -848,6 +878,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "second_window_fullscreen")) g_win2_full = atoi(val) != 0;
         else if (!strcmp(key, "walk_any_direction")) g_analog_walk = atoi(val) != 0;   /* (the older analog_walk, off by default then, is ignored) */
         else if (!strcmp(key, "fullscreen")) g_fullscreen = atoi(val) != 0;
+        else if (!strcmp(key, "fullscreen_exclusive")) g_fs_exclusive = atoi(val) != 0;
         else if (!strcmp(key, "dslite_filter")) g_opt.lcd = atoi(val) != 0;
         else if (!strcmp(key, "lcd_colors")) g_opt.lcd_color = atoi(val) != 0;
         else if (!strcmp(key, "pixel_grid")) g_opt.grid = atoi(val) != 0;
@@ -964,6 +995,8 @@ static void settings_save(void) {
     fprintf(f, "walk_any_direction = %d\n", g_analog_walk);
     fprintf(f, "# 0 or 1 (F11)\n");
     fprintf(f, "fullscreen = %d\n", g_fullscreen);
+    fprintf(f, "# Windows: 1 for the old fullscreen the graphics driver takes over (0: a borderless window, quick to alt-tab, keeps HDR)\n");
+    fprintf(f, "fullscreen_exclusive = %d\n", g_fs_exclusive);
     fprintf(f, "# DS Lite screen filter (F6) and its parts: 0 or 1; backlight: low, medium, high, max\n");
     fprintf(f, "dslite_filter = %d\n", g_opt.lcd);
     fprintf(f, "lcd_colors = %d\n", g_opt.lcd_color);
@@ -1203,7 +1236,7 @@ static void second_window_sync(void) {
     second_window_title();
     if (SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) SDL_GL_SetSwapInterval(0);
     SDL_GL_MakeCurrent(g_win, g_glctx);
-    if (g_win2_full) { menu_show_second(0); SDL_SetWindowFullscreen(g_win2, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+    if (g_win2_full) { menu_show_second(0); window_fullscreen(g_win2, 1); }
     SDL_RaiseWindow(g_win);                                      /* the keyboard stays with the game's window */
 }
 static void second_window_fullscreen(void) {
@@ -1211,7 +1244,7 @@ static void second_window_fullscreen(void) {
     if (!g_win2_full) second_window_keep_rect();
     g_win2_full = !g_win2_full;
     menu_show_second(!g_win2_full);
-    SDL_SetWindowFullscreen(g_win2, g_win2_full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    window_fullscreen(g_win2, g_win2_full);
 }
 
 static void lobby_hook(void);
@@ -1293,7 +1326,7 @@ void frontend_init(int argc, char** argv) {
         update_actual();
         menu_sync();
         layout_window();
-        if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+        if (g_fullscreen) { menu_show(0); window_fullscreen(g_win, 1); }
         second_window_sync();
         atexit(settings_save);
         atexit(enemy_info_save);                                   /* what was tried on each monster (enemy_info_learned.txt) */
@@ -4971,12 +5004,12 @@ static void do_action(int id) {
         g_fullscreen = !g_fullscreen;
         g_menu_peek = 0;
         menu_strip(0);
-        if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+        if (g_fullscreen) { menu_show(0); window_fullscreen(g_win, 1); }
         else {
             /* back to a window: its frame (title bar, borders) first, then the
              * menu bar, then its size and a place on the screen (GitHub #11:
              * it came back frameless, stuck in the corner) */
-            SDL_SetWindowFullscreen(g_win, 0);
+            window_fullscreen(g_win, 0);
             SDL_SetWindowBordered(g_win, SDL_TRUE);
             SDL_SetWindowResizable(g_win, SDL_TRUE);
             window_fix_frame(g_win);
