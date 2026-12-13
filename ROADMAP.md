@@ -173,6 +173,11 @@ the same room.
 
 ## Done
 
+- [x] **v36.6**: snapshots, enemy info and the battle log, the battle overlay
+      (mogelpeter's), the player's own usrcheat.dat, transmog outfit files;
+      borderless fullscreen on Windows; Windows Defender's false alarm
+      (Bearfoos) addressed; community fixes (#29, #33, #34, #35, #36, #39, #63,
+      #67, #81, #84, #85, #86, #87, #88-#95, #96, #98).
 - [x] **v36.5**: all cheats and codes and battle cheats (mogelpeter's, checked
       against the player's ROM, also while playing together); research mode
       (sessions sent to help the decompilation, opt-in; counted on the stats
