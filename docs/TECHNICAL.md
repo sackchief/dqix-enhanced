@@ -200,7 +200,7 @@ On Linux, joining or hosting with a code (the relay, https) uses OpenSSL: instal
 its development files to build (`libssl-dev`; `build.mk` finds it with
 `pkg-config`, and `TLS=0` builds without it, leaving the relay reachable only
 over plain http). The relay's certificate and name are checked against the
-system's certificates. `tests/relay_tls/run.sh` tests it headless against a
+system's certificates. `tests/relay_tls/test.sh` tests it headless against a
 local TLS server.
 
 **Settings.** The game remembers every menu choice in `settings.ini` next to `dqix.exe` (delete it to go

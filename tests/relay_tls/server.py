@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in relay over TLS for tests/relay_tls/run.sh: accepts one WebSocket,
+"""A stand-in relay over TLS for tests/relay_tls/test.sh: accepts one WebSocket,
 sends RM_OK, answers every RM_DATA with RM_DATA "pong:" + what it got.
 usage: server.py cert key port"""
 import base64, hashlib, socket, ssl, struct, sys
