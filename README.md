@@ -364,11 +364,11 @@ turn into C. About 1,300 of those functions have names there, which makes
 our research much faster. Without it, this project would have taken far
 longer to get running.
 
-**What we don't use:** any of its decompiled C. Everything else here, the
-recompiler, the runtime that stands in for the DS, the renderers,
-multiplayer, the mods and the tools, is this project's own (with parts
-translated from melonDS, see below). Its files are public domain; we keep
-its notice in `config/LICENSE-dqix-decomp.txt`.
+**What the game you build doesn't use:** any of its decompiled C. Everything
+in this repository, the recompiler, the runtime that stands in for the DS,
+the renderers, multiplayer, the mods and the tools, is this project's own
+(with parts translated from melonDS, see below). Its files are public
+domain; we keep its notice in `config/LICENSE-dqix-decomp.txt`.
 
 **What doesn't depend on it:** a copy of the map lives in this repository,
 so nothing downloads anything from their project. The second processor's
@@ -379,8 +379,12 @@ understanding the parts of the game the project's features need (characters
 on the field, menus, the game's data), so they can be changed safely. Each
 function we rewrite is checked against the game's own as you play, and
 research mode's recordings are how we find out what the code does. Sessions
-go to this project's relay, not to them. If you'd like to help decompile the
-game in the open, their project welcomes contributors.
+go to this project's relay, not to them. That decompilation builds on theirs
+too: where they've already decompiled a function, we start from their C (and
+their names for the game's structures), rewrite it our way, and check it
+against the game; each such function says where it came from. Thank you
+again. If you'd like to help decompile the game in the open, their project
+welcomes contributors.
 
 ## About this project
 
