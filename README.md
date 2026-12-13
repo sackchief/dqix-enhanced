@@ -332,6 +332,17 @@ Press **F10** in the game: it saves a report in `game\reports\` with a box
 to describe what happened. For multiplayer problems, also include
 `game\session\front.log`.
 
+**Windows Defender deletes the game or calls it a virus?** The game is built
+on your own PC, so your copy of `dqix.exe` is new to Microsoft and has no
+signature, and Defender is wary of programs it has never seen, more so of
+ones that go online (playing together, the player count, research mode).
+It's a false alarm. To keep it from happening again, add the game's folder
+as an exclusion: Windows Security > Virus & threat protection > Manage
+settings > Exclusions > Add an exclusion > Folder. If Defender took the exe,
+restore it from Protection history, or run the build again. It helps us if
+you tell us the name Defender gave it (shown in Protection history, such as
+`Trojan:Win32/...`).
+
 Questions, or stuck? Ask on the [Discord](https://discord.gg/CczgRv36NK).
 
 ## How this relates to the DQIX decompilation project
