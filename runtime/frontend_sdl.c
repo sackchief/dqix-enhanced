@@ -2304,8 +2304,8 @@ static void hud_update(int a_on_top) {
 }
 
 /* 3D resolution Auto: render at 1.5 times the size the 3D is shown at (at
- * least 2x, at most what the GPU holds), so it is never stretched and the
- * extra detail smooths the edges. Changes after the size has stayed the same
+ * least 2x, at most what the GPU holds; the extra 1.5 only up to 6x), so it is
+ * never stretched and the extra detail smooths the edges. Changes after the size has stayed the same
  * for half a second (resizing a window doesn't rebuild it every frame). */
 static void auto_scale(void) {
     if (!g_res_auto || g_classic || getenv("DQIX_SCALE3D")) return;
@@ -2323,7 +2323,9 @@ static void auto_scale(void) {
         }
     }
     int want = (int)ceilf(need * 1.5f - 0.05f), top = gl_render_max_scale();
-    if (want < 2) want = 2;
+    int sharp = (int)ceilf(need - 0.05f);                        /* (the size it's shown at: never less) */
+    if (want > 6 && want > sharp) want = sharp > 6 ? sharp : 6;  /* the extra 1.5 only up to 6x: fullscreen at 1080p asked 9x, */
+    if (want < 2) want = 2;                                       /* 2.25 times the pixels, too slow for a handheld's GPU (#84) */
     if (want > top) want = top;
     static int pending, frames;
     if (want == gl_render_scale()) { pending = 0; frames = 0; return; }
