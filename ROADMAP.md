@@ -128,6 +128,11 @@ the same room.
       2010. The game turns the text into the news download.
 - [ ] **Optional: the downloadable quests one per week**, in the order Nintendo
       released them, instead of all at once.
+- [ ] **A new vocation: the Guardian** (ガーディアン), the advanced vocation
+      from Dragon Quest X and Dragon Quest of the Stars, as a thirteenth
+      vocation: its stats, skill tree, abilities, outfit and an unlock quest.
+      After the game's vocation tables are understood, and with old saves
+      still working (the save has room for twelve).
 
 ## Look and feel
 
