@@ -79,6 +79,14 @@ void overlays_init(const char* extract) {
     LOG_INFO("%d overlays, area %08x-%08x\n", g_ovl_count, lo, hi);
 }
 
+/* An overlay's file as extracted from the ROM (its data too, before anything ran), or NULL:
+ * for reading the game's tables (enemy_info.c: overlay 23's drop chances). */
+const uint8_t* overlay_image(int id, uint32_t* base, uint32_t* size) {
+    if (id < 0 || id >= g_ovl_count || !g_ovl[id].img) return NULL;
+    *base = g_ovl[id].base; *size = g_ovl[id].size;
+    return g_ovl[id].img;
+}
+
 /* An overlay counts as loaded when its code is present in RAM. */
 int overlay_is_loaded(int id) {
     if (id < 0 || id >= g_ovl_count) return 0;

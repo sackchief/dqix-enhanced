@@ -72,6 +72,42 @@ ov024 021e6a90 damage
 ov000 02165490 battle_setup
 # func_ov024_021da670: self-targeted actions, the monsters' Flee among them.
 ov024 021da670 self_action
+
+# Enemy info (enemy_info.c): func_ov000_02156b38(battle, r1 combatant, r2 type)
+# answers how much of an element (type 1-8) or a status effect (9-22) the
+# combatant takes, for every resistance check of the battle code. Watched:
+# a check on a monster while an action is carried out (the return address in
+# func_ov024_021e6a90 or func_ov000_02156648) teaches the panel that resistance.
+ov000 02156b38 res_factor
+# Enemy info: the extra status effects of attacks and skills (Toxic Dagger's
+# poison, a knife's paralysis...) don't go through res_factor: each has a
+# handler that reads the target's resistance byte itself, rolls its chance and
+# applies it, called through a table of function pointers with (battle,
+# r1 attacker, r2 target, r3 action). A call on a monster teaches that
+# resistance. (Found by watching which code read the bytes, then every
+# function that reads one: dq9_rom_modding docs/formats/monsters.md.)
+ov024 021e2bd0 res_stun
+ov024 021e2ebc res_blunt
+ov024 021e303c res_poison
+ov024 021e33a4 res_snooze
+ov024 021e3594 res_sap
+ov024 021e386c res_fuddle
+ov024 021e3a34 res_paralysis
+ov024 021e3d88 res_spooky
+ov024 021e43e0 res_dazzle
+ov024 021e4604 res_whack
+ov024 021e05fc res_whack2
+# Enemy info: func_ov023_021f454c works out a won battle's drops (its object keeps
+# them at +0x58D0); a monster's drop counts as seen.
+ov023 021f454c drops
+# Enemy info: Eye for Trouble (effect handler 45: the panel learns one more thing
+# about the monster). (The damage code above also tells the panel about an
+# Armamentalist's Fource: cheats.c's wrap_damage calls enemy_info_damage.)
+ov024 021dfe9c eye
+# Enemy info: a weapon's own extra effects after a hit (a knife that paralyses part
+# of the time...): they read the target's resistance bytes themselves
+ov024 021e4c04 weapon
+
 # func_ov023_021f5150: hands out a battle's rewards (r2: the experience each
 # member gets); the experience cheat multiplies the amounts first.
 ov023 021f5150 battle_rewards

@@ -744,6 +744,8 @@ static GLuint tex_move, tex_layer;
 static GLuint prog_poly, prog_post, prog_comp, prog_copy, prog_piece, prog_screen, prog_ghost, prog_ff, prog_ovl;
 static GLuint ovl_tex; static int ovl_w, ovl_h;                 /* the in-game menu (gl_set_overlay) */
 static GLuint chat_tex; static int chat_w, chat_h;              /* the chat box (gl_set_chat) */
+static GLuint info_tex; static int info_w, info_h;              /* the enemy info panel (gl_set_info) */
+static GLuint log_tex; static int log_w, log_h;                 /* the battle log (gl_set_log) */
 static GLuint ghost_tex[2], ghost_fbo[2]; static int ghost_cur = -1, ghost_w, ghost_h;
 static GLuint bd_tex[GL_MAX_BACKDROPS];                     /* the main menu's art, one per time of day */
 static GLuint skin_tex; static int skin_w, skin_h;          /* console photo (View > Console colour) */
@@ -2141,6 +2143,22 @@ void gl_present(const GlPresent* v) {
         p_glDisable(GL_BLEND);
     }
     present_menu_layer(v);
+    for (int k = 0; k < 2; k++) {                                 /* the enemy info panel, the battle log: over the game, under the menu's... */
+        const float* r = k ? v->log : v->info;
+        GLuint tex = k ? log_tex : info_tex; int tw = k ? log_w : info_w;
+        if (!(r[2] > 0 && tex && prog_ovl && tw > 0)) continue;
+        float W = (float)v->win_w, H = (float)v->win_h;
+        p_glEnable(GL_BLEND); p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        p_glUseProgram(prog_ovl);
+        p_glActiveTexture(GL_TEXTURE0); p_glBindTexture(GL_TEXTURE_2D, tex); p_glBindSampler(0, 0);
+        p_glUniform1i(p_glGetUniformLocation(prog_ovl, "u_src"), 0);
+        p_glUniform4f(p_glGetUniformLocation(prog_ovl, "u_rect"), r[0] / W * 2 - 1, 1 - (r[1] + r[3]) / H * 2,
+                      r[2] / W * 2, r[3] / H * 2);
+        p_glUniform4f(p_glGetUniformLocation(prog_ovl, "u_uv"), 0, 1, 1, -1);   /* (rows top-down) */
+        p_glBindVertexArray(vao_quad);
+        p_glDrawArrays(GL_TRIANGLES, 0, 6);
+        p_glDisable(GL_BLEND);
+    }
     if (v->chat[2] > 0 && chat_tex && prog_ovl && chat_w > 0) {    /* the chat box: over the game and the in-game menu */
         float W = (float)v->win_w, H = (float)v->win_h;
         p_glEnable(GL_BLEND); p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
@@ -2180,6 +2198,30 @@ void gl_set_chat(const uint8_t* rgba, int w, int h) {
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     chat_w = w; chat_h = h;
+}
+void gl_set_info(const uint8_t* rgba, int w, int h) {
+    if (!rgba || w <= 0 || h <= 0) { info_w = info_h = 0; return; }
+    if (!info_tex) p_glGenTextures(1, &info_tex);
+    p_glBindTexture(GL_TEXTURE_2D, info_tex);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    info_w = w; info_h = h;
+}
+void gl_set_log(const uint8_t* rgba, int w, int h) {
+    if (!rgba || w <= 0 || h <= 0) { log_w = log_h = 0; return; }
+    if (!log_tex) p_glGenTextures(1, &log_tex);
+    p_glBindTexture(GL_TEXTURE_2D, log_tex);
+    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    log_w = w; log_h = h;
 }
 void gl_set_overlay(const uint8_t* rgba, int w, int h) {
     if (!rgba || w <= 0 || h <= 0) { ovl_w = ovl_h = 0; return; }
