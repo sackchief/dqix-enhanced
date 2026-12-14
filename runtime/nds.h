@@ -37,6 +37,16 @@ extern size_t g_rom_size;
 static inline int rom_is_eur(void) {
     return g_rom && g_rom_size >= 16 && g_rom[12] == 'Y' && g_rom[13] == 'D' && g_rom[14] == 'Q' && g_rom[15] == 'P';
 }
+/* A USA address in the main ARM9 code, moved to where the same code is on the European ROM (tools/region.py's
+ * EUR_SHIFTS: +8 from 0200F3B8, +0x10 from 0200FB20 to 020EEBD0; data, overlays and the ARM7 are unchanged).
+ * Runtime code that calls the game's main code at a fixed address goes through this: wrap.txt hooks are moved by
+ * the build, constants in C are not (a crash with cheats on European ROMs, v36.6-v36.7: PR #100 by NelsonMai). */
+static inline uint32_t usa_main(uint32_t a) {
+    if (!rom_is_eur()) return a;
+    if (a >= 0x0200FB20u && a < 0x020EEBD0u) return a + 0x10u;
+    if (a >= 0x0200F3B8u && a < 0x0200FB20u) return a + 8u;
+    return a;
+}
 
 /* ---- memory ---- */
 #define MAIN_RAM_SIZE (4u << 20)

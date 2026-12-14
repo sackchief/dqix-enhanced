@@ -215,7 +215,6 @@ void wrap_legacystats(Cpu* c) {
 #define GAME_ENEMY_ENTRY  0x0200FEA4u                      /* (instance, r1) -> the entry whose +2 is the monster number, as 02159dbc does */
 /* A main-module address in USA numbers -> this ROM's: the European ROM has 16 bytes more near the start of the main code (tools/region.py's EUR_SHIFTS).
  * Overlay and data addresses are the same in both. */
-static uint32_t usa_main(uint32_t a) { return rom_is_eur() ? (a >= 0x0200FB20u && a < 0x020EEBD0u ? a + 0x10u : a >= 0x0200F3B8u && a < 0x0200FB20u ? a + 8u : a) : a; }
 void wrap_legacylevel_orig(Cpu* c);
 void wrap_legacylevel(Cpu* c) {
     uint32_t who = c->r[1], from = c->r[14];
