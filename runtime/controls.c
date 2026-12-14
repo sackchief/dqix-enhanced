@@ -44,6 +44,9 @@ const ControlAction g_ctl[CA_N] = {
     [CA_SNAP_TAKE] = { "snapshot_take", "Take a snapshot (the quick slot)", -1 },
     [CA_SNAP_LOAD] = { "snapshot_load", "Load the quick snapshot", -1 },
     [CA_SNAPS] = { "snapshots", "All snapshots", -1 },
+    [CA_ZOOMIN] = { "camera_closer", "Free camera: closer (hold; also the mouse wheel, the right stick)", -1 },
+    [CA_ZOOMOUT] = { "camera_further", "Free camera: further (hold)", -1 },
+    [CA_CAMBACK] = { "camera_back", "Camera back to the game's angle (L+R in one key)", -1 },
 };
 
 int g_ctl_key[CA_N][2];
@@ -68,6 +71,7 @@ void controls_defaults(void) {
     K(CA_MENU, SDL_SCANCODE_GRAVE, 0);                                  /* ` (under Esc; Esc too, in a window) */
     K(CA_SNAP_TAKE, SDL_SCANCODE_F5 | CTL_MOD_CTRL, 0); K(CA_SNAP_LOAD, SDL_SCANCODE_F7 | CTL_MOD_CTRL, 0);
     K(CA_SNAPS, SDL_SCANCODE_F5 | CTL_MOD_CTRL | CTL_MOD_SHIFT, 0);
+    K(CA_ZOOMIN, SDL_SCANCODE_E, 0); K(CA_ZOOMOUT, SDL_SCANCODE_R, 0); K(CA_CAMBACK, SDL_SCANCODE_C, 0);   /* the free camera */
 #undef K
     /* the controller by position (like a DS): right = A, bottom = B, top = X, left = Y */
     g_ctl_pad[CA_A] = SDL_CONTROLLER_BUTTON_B; g_ctl_pad[CA_B] = SDL_CONTROLLER_BUTTON_A;
@@ -150,12 +154,14 @@ int controls_key_held(int action, const Uint8* ks) {
 uint16_t controls_ds_keys(const Uint8* ks) {
     uint16_t b = 0;
     for (int a = 0; a < CA_N_DS; a++) if (controls_key_held(a, ks)) b |= (uint16_t)(1u << g_ctl[a].ds_bit);
+    if (controls_key_held(CA_CAMBACK, ks)) b |= 3u << 8;          /* L and R together: the game's recentring */
     return b;
 }
 uint16_t controls_ds_pad(SDL_GameController* p) {
     uint16_t b = 0;
     if (!p) return 0;
     for (int a = 0; a < CA_N_DS; a++) if (controls_pad_held(a, p)) b |= (uint16_t)(1u << g_ctl[a].ds_bit);
+    if (controls_pad_held(CA_CAMBACK, p)) b |= 3u << 8;
     return b;
 }
 
@@ -240,6 +246,19 @@ void controls_load(void) {
         g_ctl_key[a][0] = parse_key(f1); g_ctl_key[a][1] = parse_key(f2); g_ctl_pad[a] = parse_pad(f3);
     }
     fclose(f);
+    /* new here (the free camera's zoom): its default keys only if nobody else has them now */
+    int seen_zoom = 0;
+    { FILE* g = fopen(INI, "r"); char l[300]; while (g && fgets(l, sizeof l, g)) if (!strncmp(l, "camera_closer", 13)) seen_zoom = 1; if (g) fclose(g); }
+    if (!seen_zoom)
+        for (int a = CA_ZOOMIN; a <= CA_ZOOMOUT; a++)
+            for (int t = 0; t < CA_N; t++)
+                if (t != a && g_ctl_key[a][0] && (g_ctl_key[t][0] == g_ctl_key[a][0] || g_ctl_key[t][1] == g_ctl_key[a][0])) g_ctl_key[a][0] = 0;
+    /* new here: C turns the camera back (L+R in one key), unless C already has a job */
+    { int seen = 0; FILE* g = fopen(INI, "r"); char l[300]; while (g && fgets(l, sizeof l, g)) if (!strncmp(l, "camera_back", 11)) seen = 1; if (g) fclose(g);
+      if (!seen) { g_ctl_key[CA_CAMBACK][0] = 0; if (controls_key_owner(SDL_SCANCODE_C, NULL) < 0) g_ctl_key[CA_CAMBACK][0] = SDL_SCANCODE_C; } }
+    /* version 4: "further" moved from D to R (a file saved by the first build with the zoom has D) */
+    if (seen_zoom && version < 4 && g_ctl_key[CA_ZOOMOUT][0] == SDL_SCANCODE_D && controls_key_owner(SDL_SCANCODE_R, NULL) < 0)
+        g_ctl_key[CA_ZOOMOUT][0] = SDL_SCANCODE_R;
     /* new in version 2 (v32): the Share button takes a screenshot, unless that button already has a job */
     if (version < 2 && g_ctl_pad[CA_SHOT] == CTL_NONE && controls_pad_owner(SDL_CONTROLLER_BUTTON_MISC1) < 0) g_ctl_pad[CA_SHOT] = SDL_CONTROLLER_BUTTON_MISC1;
     /* new in version 3 (v34): ` opens the in-game menu; the textures' comparison (it had `) moves to \ */
@@ -255,7 +274,7 @@ void controls_save(void) {
     FILE* f = fopen(INI, "w");
     if (!f) return;
     fprintf(f, "# Dragon Quest IX controls (Game > Controls on Windows). The game writes this file.\n");
-    fprintf(f, "# version 3\n");
+    fprintf(f, "# version 4\n");
     fprintf(f, "# action = key | second key | controller button\n");
     fprintf(f, "# Keys by name (X, Return, Left Shift, F9, -, Ctrl+R), or none.\n");
     fprintf(f, "# Controller (by position): a (bottom) b (right) x (left) y (top) back guide start leftstick rightstick\n");
