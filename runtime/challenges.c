@@ -96,6 +96,10 @@ static uint32_t status_hash(void) {
     }
     return h;
 }
+/* A main-module address in USA numbers -> this ROM's: the European ROM has 16 bytes more near the start of the main code (tools/region.py's
+ * EUR_SHIFTS). The wraps in wrap.txt are moved by region.py; a call made here isn't, so without this the European game ran 16 bytes into
+ * the function before 020D738C (crash: a jump into palette RAM or wild writes, as soon as a cheat was on and a status changed in a battle). */
+static uint32_t usa_main(uint32_t a) { return rom_is_eur() ? (a >= 0x0200FB20u && a < 0x020EEBD0u ? a + 0x10u : a >= 0x0200F3B8u && a < 0x0200FB20u ? a + 8u : a) : a; }
 void wrap_animdelta_orig(Cpu* c);
 void wrap_animdelta(Cpu* c) {
     static uint32_t last; static int armed;
@@ -109,7 +113,7 @@ void wrap_animdelta(Cpu* c) {
     g_mod_cheat_wrote = 0;
     Cpu save = *c;
     c->r[0] = g_btl_mgr;
-    dispatch_call(c, 0x020D738Cu, 0x02010218u);
+    dispatch_call(c, usa_main(0x020D738Cu), usa_main(0x02010218u));
     *c = save;
     if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: status visuals refreshed (%08x, effect manager %08x)\n", h, g_btl_mgr);
 }
