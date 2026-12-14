@@ -7,6 +7,7 @@
  * last-run.log instead. */
 #include <stdio.h>
 #include <string.h>
+#include "version.h"
 #ifdef _WIN32
 #include <windows.h>
 #include <direct.h>
@@ -30,6 +31,20 @@ static void to_own_folder(const char* argv0) {
     if (s) { *s = 0; chdir(dir); }
 }
 
+#ifdef _WIN32
+/* A crash: one line in last-run.log saying what and where (the module and offset), for bug reports. */
+static LONG WINAPI crash_note(EXCEPTION_POINTERS* e) {
+    void* at = e->ExceptionRecord->ExceptionAddress; HMODULE m = NULL; char name[MAX_PATH] = "?";
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)at, &m) && m) {
+        GetModuleFileNameA(m, name, sizeof name); char* b = strrchr(name, '\\'); if (b) memmove(name, b + 1, strlen(b));
+    }
+    fprintf(stderr, "\n*** crashed: exception %08lx at %s+0x%llx (%s)\n", (unsigned long)e->ExceptionRecord->ExceptionCode, name,
+            (unsigned long long)((char*)at - (char*)m), DQIX_VERSION);
+    fflush(stderr);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+#endif
+
 int main(int argc, char** argv) {
     if (argc == 1) {
         to_own_folder(argv[0]);
@@ -40,9 +55,12 @@ int main(int argc, char** argv) {
             DWORD procs[2];
             if (GetConsoleProcessList(procs, 2) <= 1) {      /* a console of our own (not cmd's), or none */
                 FreeConsole();
+                remove("previous-run.log");                      /* (the run before: a crash's log survives one restart) */
+                rename("last-run.log", "previous-run.log");
                 freopen("last-run.log", "w", stdout);
                 freopen("last-run.log", "a", stderr);
                 setvbuf(stderr, NULL, _IONBF, 0);
+                SetUnhandledExceptionFilter(crash_note);
             }
 #endif
             static char* def[] = {NULL, "data/dqix.nds", "data/code", "0", "1", "dqix.sav", NULL};
