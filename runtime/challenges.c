@@ -109,7 +109,7 @@ void wrap_animdelta(Cpu* c) {
     g_mod_cheat_wrote = 0;
     Cpu save = *c;
     c->r[0] = g_btl_mgr;
-    dispatch_call(c, 0x020D738Cu, 0x02010218u);
+    dispatch_call(c, usa_main(0x020D738Cu), usa_main(0x02010218u));      /* (USA addresses: moved on the European ROM) */
     *c = save;
     if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: status visuals refreshed (%08x, effect manager %08x)\n", h, g_btl_mgr);
 }
