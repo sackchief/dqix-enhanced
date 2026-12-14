@@ -101,7 +101,12 @@ static void pace(void) {
     }
 }
 
+void enemy_info_log(void);
+void enemy_info_frame(void);
 void frontend_frame(void) {
+    enemy_info_frame();                                        /* the drops of a battle just won (enemy_info.c) */
+    enemy_info_log();                                          /* tests: DQIX_ENEMYINFO */
+    { void battle_log_frame(void); if (getenv("DQIX_BATTLELOG")) battle_log_frame(); }   /* tests: DQIX_BATTLELOG */
     frame_time();
     pace();
     int16_t buf[2048 * 2];
@@ -111,3 +116,7 @@ void frontend_frame(void) {
 }
 
 void frontend_shutdown(void) { wav_close(); }
+
+/* no window here: the battle overlay (mod_hud.c, frontend_sdl.c) draws nothing */
+int mod_overlay_on(void) { return 0; }
+int mod_hud_game_language(void) { return 0; }

@@ -75,7 +75,10 @@ forward, P = pause, F5 = Classic / Enhanced, F4 = 3D resolution in Enhanced,
 F6 = DS Lite screen, F7 = DS Lite console, F8 = actual size, F2 = screens side by side,
 F3 = window size, F11 or Alt+Enter = fullscreen (move the mouse to the top
 edge for the menu bar), F12 = screenshot, F10 = bug report, Esc = leave
-fullscreen, or quit.
+fullscreen, or quit. On Windows, fullscreen is a borderless window one row taller
+than the monitor, so the graphics driver doesn't take it over as exclusive
+fullscreen (alt-tab stays quick, HDR stays on, no tearing: #81);
+`fullscreen_exclusive = 1` in settings.ini brings back the old way.
 
 **Classic and Enhanced.** The game starts in **Classic** mode: the two
 screens exactly as a DS draws them (256x192 each, 6-bit colour, the DS's
@@ -200,7 +203,7 @@ On Linux, joining or hosting with a code (the relay, https) uses OpenSSL: instal
 its development files to build (`libssl-dev`; `build.mk` finds it with
 `pkg-config`, and `TLS=0` builds without it, leaving the relay reachable only
 over plain http). The relay's certificate and name are checked against the
-system's certificates. `tests/relay_tls/run.sh` tests it headless against a
+system's certificates. `tests/relay_tls/test.sh` tests it headless against a
 local TLS server.
 
 **Settings.** The game remembers every menu choice in `settings.ini` next to `dqix.exe` (delete it to go
@@ -284,8 +287,8 @@ DQIX_INPUT_FILE=input.txt                      the same from a file (reports use
 DQIX_WATCH=addr                                log every ARM9 write to that word, with a call trace
 DQIX_WATCHREAD=addr[,len]                      log the code that reads those bytes (each place once, with the calls before it)
 DQIX_TRACESTR="addr:rN,addr:sN"                log the text an argument points to when a function is entered (rN register, sN stack word)
-DQIX_TRANSMOG=transmog.ini / DQIX_TRANSMOGLOG=1 transmog on with that file (headless tests) / log each character's model items
-DQIX_TRANSMOG_RELOAD="frame:file,..."         read each transmog.ini at its frame, as Reload does ("frame:write=file": as Choose the looks)
+DQIX_TRANSMOG=file.ini / DQIX_TRANSMOGLOG=1  transmog on with that file (headless tests: [name] sections with slots or outfit = n) / log each character's model items
+DQIX_TRANSMOG_RELOAD="frame:file,..."         read each such file at its frame, as when an outfit file changes ("frame:write=file": the file written again)
 DQIX_DUMP=dir,30                               write every 30th frame as .ppm
 DQIX_RTC=1760000000                            fixed clock start (reproducible runs)
 DQIX_PROF=from,to                              function-entry profile for those frames
@@ -340,8 +343,8 @@ runtime/menu_win32.c   the menu bar (Windows)
 runtime/gl_render.c    OpenGL: Enhanced 3D, composition, the DS Lite screen + console
 runtime/frontend_none.c headless frontend (tests)
 runtime/report.c       F10 / crash reports (inputs, saves, screenshot, log)
-runtime/transmog.c     Mods > Transmog: characters look as if they wore other equipment (transmog.ini)
-runtime/transmog_items.c the item numbers list (transmog_items.txt) from the ROM's itemname.gp2 (Level-5 GPC, LZ10/Huffman/RLE)
+runtime/transmog.c     Mods > Transmog: characters look as if they wore other equipment (mods/transmog: outfit_NN.txt, wearing.ini)
+runtime/transmog_items.c the item numbers list (mods/transmog/transmog_items.txt) from the ROM's itemname.gp2 (Level-5 GPC, LZ10/Huffman/RLE)
 patches.txt            instruction overrides applied when recompiling
 build-pc.bat           one-click Windows build (installs MSYS2 first time)
 build-windows.sh       the build itself (runs inside MSYS2)

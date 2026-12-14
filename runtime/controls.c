@@ -41,6 +41,9 @@ const ControlAction g_ctl[CA_N] = {
     [CA_HDTEXT] = { "hd_text", "HD text", -1 },
     [CA_COMPARE] = { "compare_textures", "Mods: the game's own textures (hold)", -1 },
     [CA_MENU] = { "menu", "The in-game menu (also Esc in a window)", -1 },
+    [CA_SNAP_TAKE] = { "snapshot_take", "Take a snapshot (the quick slot)", -1 },
+    [CA_SNAP_LOAD] = { "snapshot_load", "Load the quick snapshot", -1 },
+    [CA_SNAPS] = { "snapshots", "All snapshots", -1 },
     [CA_ZOOMIN] = { "camera_closer", "Free camera: closer (hold; also the mouse wheel, the right stick)", -1 },
     [CA_ZOOMOUT] = { "camera_further", "Free camera: further (hold)", -1 },
     [CA_CAMBACK] = { "camera_back", "Camera back to the game's angle (L+R in one key)", -1 },
@@ -65,8 +68,10 @@ void controls_defaults(void) {
     K(CA_VOLDOWN, SDL_SCANCODE_MINUS, 0); K(CA_VOLUP, SDL_SCANCODE_EQUALS, 0);
     K(CA_RESET, SDL_SCANCODE_R | CTL_MOD_CTRL, 0); K(CA_SHOT, SDL_SCANCODE_F12, 0); K(CA_REPORT, SDL_SCANCODE_F10, 0);
     K(CA_HDTEXT, SDL_SCANCODE_F1, 0); K(CA_COMPARE, SDL_SCANCODE_BACKSLASH, 0);
-    K(CA_MENU, SDL_SCANCODE_GRAVE, 0);
-    K(CA_ZOOMIN, SDL_SCANCODE_E, 0); K(CA_ZOOMOUT, SDL_SCANCODE_R, 0); K(CA_CAMBACK, SDL_SCANCODE_C, 0);                                  /* ` (under Esc; Esc too, in a window) */
+    K(CA_MENU, SDL_SCANCODE_GRAVE, 0);                                  /* ` (under Esc; Esc too, in a window) */
+    K(CA_SNAP_TAKE, SDL_SCANCODE_F5 | CTL_MOD_CTRL, 0); K(CA_SNAP_LOAD, SDL_SCANCODE_F7 | CTL_MOD_CTRL, 0);
+    K(CA_SNAPS, SDL_SCANCODE_F5 | CTL_MOD_CTRL | CTL_MOD_SHIFT, 0);
+    K(CA_ZOOMIN, SDL_SCANCODE_E, 0); K(CA_ZOOMOUT, SDL_SCANCODE_R, 0); K(CA_CAMBACK, SDL_SCANCODE_C, 0);   /* the free camera */
 #undef K
     /* the controller by position (like a DS): right = A, bottom = B, top = X, left = Y */
     g_ctl_pad[CA_A] = SDL_CONTROLLER_BUTTON_B; g_ctl_pad[CA_B] = SDL_CONTROLLER_BUTTON_A;

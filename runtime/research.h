@@ -19,3 +19,4 @@ void research_scrub(uint8_t* img, uint32_t size);
 /* this session in research/<version>-<date>.zip; settings: the settings that matter for a replay.
  * 1 = written (out gets its path). */
 int research_package(const char* settings, char* out, size_t outn);
+void research_places_tick(void);                 /* each frame: where the player is, for places.txt */

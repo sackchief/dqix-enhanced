@@ -79,6 +79,14 @@ void overlays_init(const char* extract) {
     LOG_INFO("%d overlays, area %08x-%08x\n", g_ovl_count, lo, hi);
 }
 
+/* An overlay's file as extracted from the ROM (its data too, before anything ran), or NULL:
+ * for reading the game's tables (enemy_info.c: overlay 23's drop chances). */
+const uint8_t* overlay_image(int id, uint32_t* base, uint32_t* size) {
+    if (id < 0 || id >= g_ovl_count || !g_ovl[id].img) return NULL;
+    *base = g_ovl[id].base; *size = g_ovl[id].size;
+    return g_ovl[id].img;
+}
+
 /* An overlay counts as loaded when its code is present in RAM. */
 int overlay_is_loaded(int id) {
     if (id < 0 || id >= g_ovl_count) return 0;
@@ -318,3 +326,8 @@ void dispatch_call(Cpu* c, uint32_t target, uint32_t from) { dispatch_any(&g_c9,
 void dispatch7_call(Cpu* c, uint32_t target, uint32_t from) { dispatch_any(&g_c7, c, target, from); }
 void interp_stub(Cpu* c, uint32_t addr) { interp_call(core_of(c), addr); }
 
+
+/* snapshots: the cycles the CPUs have not turned into time yet */
+#include "snapshot.h"
+void dispatch_snap(Snap* s) { SNAP(s, g_cyc); SNAP(s, g_cyc7); SNAP(s, g_cyc_frac); SNAP_OK(s, g_cyc_frac < 64); }
+void overlays_changed(void) { g_overlay_gen++; }   /* after a load: which overlays are in memory is looked at again */

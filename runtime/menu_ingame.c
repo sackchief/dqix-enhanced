@@ -173,6 +173,7 @@ static struct {
     char (*text)[160]; char (*right)[80];
     int rows[40][2];
 } g_lst;
+static const uint32_t* (*g_lst_pic)(int row, int* w, int* h);
 void ingame_list_begin(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) {
     free(g_lst.text); free(g_lst.right);
     memset(&g_lst, 0, sizeof g_lst);
@@ -182,12 +183,14 @@ void ingame_list_begin(const char* title, const char* const* items, const char* 
         snprintf(g_lst.text[i], sizeof g_lst.text[i], "%s", items[i] ? items[i] : "");
         snprintf(g_lst.right[i], sizeof g_lst.right[i], "%s", rights && rights[i] ? rights[i] : "");
     }
+    g_lst_pic = NULL;
     g_lst.on = 1; g_lst.n = n; g_lst.sel = sel >= 0 && sel < n ? sel : 0; g_lst.result = -2;
     snprintf(g_lst.title, sizeof g_lst.title, "%s", title ? title : "");
     snprintf(g_lst.foot, sizeof g_lst.foot, "%s", foot ? foot : "A / Enter: choose     B / Esc: back");
     g_dirty = 1;
 }
 int ingame_list_result(void) { return g_lst.on ? -2 : g_lst.result; }   /* -2 open, -1 back, else the row */
+void ingame_list_picture(const uint32_t* (*get)(int row, int* w, int* h)) { g_lst_pic = get; g_dirty = 1; }
 static void lst_move(int d) { if (g_lst.n) { g_lst.sel = (g_lst.sel + d + g_lst.n * 8) % g_lst.n; g_dirty = 1; } }
 static void lst_done(int r) { g_lst.result = r; g_lst.on = 0; g_dirty = 1; }
 
@@ -557,7 +560,18 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
         int max_rows = (h - 2 * (int)px - head - foot - pad) / row_h; if (max_rows < 3) max_rows = 3; if (max_rows > 40) max_rows = 40;
         int shown = g_lst.n < max_rows ? g_lst.n : max_rows; if (shown < 1) shown = 1;
         int ph = head + foot + shown * row_h + pad;
-        int x0 = (w - pw) / 2, y0 = (h - ph) / 2;
+        int pic_w = 0, pic_h = 0, pic_gap = (int)(px * 0.8f);                  /* a picture of the selected row beside the panel: as wide as it can be, 2:3 */
+        int srcw = 0, srch = 0; const uint32_t* src = g_lst_pic && g_lst.n ? g_lst_pic(g_lst.sel, &srcw, &srch) : NULL;
+        int has_pic = g_lst_pic && g_lst.n;                                     /* (a row without one keeps the place: the panel must not jump) */
+        if (has_pic && !src) { srcw = 2; srch = 3; }
+        if (has_pic && srcw > 0 && srch > 0) {
+            pic_h = ph - 2 * line; pic_w = pic_h * srcw / srch;
+            int room = w - 2 * (int)px - pw - pic_gap;
+            if (pic_w > room) { pw -= pic_w - room; if (pw < (int)(px * 22)) { pw = (int)(px * 22); room = w - 2 * (int)px - pw - pic_gap; } if (pic_w > room) { pic_w = room > 0 ? room : 0; pic_h = pic_w * srch / srcw; } }
+            if (pic_w < 8 || pic_h < 8) pic_w = pic_h = 0;
+        } else { src = NULL; has_pic = 0; }
+        int total = pw + (pic_w ? pic_gap + pic_w + 2 * line : 0);
+        int x0 = (w - total) / 2, y0 = (h - ph) / 2;
         g_panel[0] = x0; g_panel[1] = y0; g_panel[2] = pw; g_panel[3] = ph;
         fill(x0, y0, pw, ph, BG, 240);
         frame(x0 + line, y0 + line, pw - 2 * line, ph - 2 * line, line, WHITE);
@@ -588,6 +602,16 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
         fill(x0 + pad, y0 + ph - foot, pw - 2 * pad, line, 0x3A4670, 255);
         text_fit(x0 + pad, y0 + ph - foot + (foot - (int)(px * 0.8f)) / 2, pw - 2 * pad, px * 0.8f, GREY, g_lst.foot);
         for (int j = y0; j < y0 + ph && j < h; j++) for (int i = x0; i < x0 + pw && i < w; i++) if (j >= 0 && i >= 0) g_alpha[j * w + i] = 245;
+        if (has_pic && pic_w) {                                         /* the picture, in a frame of the same kind */
+            int bx = x0 + pw + pic_gap, by = y0 + (ph - pic_h - 2 * line) / 2, bw = pic_w + 2 * line, bh = pic_h + 2 * line;
+            fill(bx, by, bw, bh, BG, 240); frame(bx, by, bw, bh, line, WHITE);
+            if (!src) { const char* none = "no snapshot"; int tw = text_width(px * 0.85f, none); text_fit(bx + (bw - tw) / 2, by + (bh - (int)px) / 2, bw - 2 * line, px * 0.85f, GREY, none); }
+            else for (int j = 0; j < pic_h; j++) for (int i = 0; i < pic_w; i++) {
+                int X = bx + line + i, Y = by + line + j; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
+                uint32_t c = src[(j * srch / pic_h) * srcw + i * srcw / pic_w];
+                g_rgb[Y * w + X] = c & 0xFFFFFF; g_alpha[Y * w + X] = 255;
+            }
+        }
         goto out;
     }
     if (g_dlg.on) {                                                     /* a message or question */
@@ -709,6 +733,47 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
              g_depth ? "A / Enter: choose     B / Esc: back" : "A / Enter: choose     B / Esc: back to the game");
 
 out:
+    for (int i = 0; i < w * h; i++) {
+        uint32_t c = g_rgb[i];
+        g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_alpha[i];
+    }
+    return g_out;
+}
+
+/* ---------------------------------------------------------------- a short message over the picture */
+static struct { char title[80], text[260]; uint32_t until; int on, dirty; } g_toast;
+void ingame_toast(const char* title, const char* text, int ms) {
+    snprintf(g_toast.title, sizeof g_toast.title, "%s", title ? title : ""); snprintf(g_toast.text, sizeof g_toast.text, "%s", text ? text : "");
+    g_toast.until = SDL_GetTicks() + (uint32_t)(ms > 0 ? ms : 2500); g_toast.on = 1; g_toast.dirty = 1;
+}
+const uint8_t* ingame_toast_draw(int w, int h, int* visible) {
+    *visible = 0;
+    if (!g_toast.on || w <= 0 || h <= 0) return NULL;
+    int expired = (int32_t)(SDL_GetTicks() - g_toast.until) >= 0;
+    if (!expired) *visible = 1;
+    if (!expired && !g_toast.dirty && w == g_w && h == g_h) return NULL;
+    if (w != g_w || h != g_h || !g_rgb) {
+        free(g_rgb); free(g_alpha); free(g_out);
+        g_rgb = malloc((size_t)w * h * 4); g_alpha = malloc((size_t)w * h); g_out = malloc((size_t)w * h * 4);
+        if (!g_rgb || !g_alpha || !g_out) { g_w = g_h = 0; return NULL; }
+        g_w = w; g_h = h;
+    }
+    g_toast.dirty = 0; g_dirty = 1;                                    /* (the menu draws itself again if it opens) */
+    memset(g_rgb, 0, (size_t)w * h * 4); memset(g_alpha, 0, (size_t)w * h);
+    if (expired) g_toast.on = 0;
+    else {
+        const uint32_t BG = 0x101A3A, WHITE = 0xFFFFFF, GREY = 0x8A93AE, GOLD = 0xF8D860;
+        float px = h * 0.03f; if (px < 13) px = 13; if (px > 30) px = 30;
+        int pad = (int)(px * 0.9f), line = px > 24 ? 3 : 2;
+        int tw = text_width(px, g_toast.text), hw = text_width(px * 1.05f, g_toast.title);
+        int pw = (tw > hw ? tw : hw) + 2 * pad; if (pw > w - 2 * (int)px) pw = w - 2 * (int)px;
+        int ph = (int)(px * 1.05f) + (int)px + 3 * pad / 2 + line * 2;
+        int x0 = (w - pw) / 2, y0 = h - ph - (int)(px * 1.6f);
+        fill(x0, y0, pw, ph, BG, 240); frame(x0 + line, y0 + line, pw - 2 * line, ph - 2 * line, line, WHITE);
+        text_fit(x0 + pad, y0 + pad * 2 / 3, pw - 2 * pad, px * 1.05f, GOLD, g_toast.title);
+        text_fit(x0 + pad, y0 + pad * 2 / 3 + (int)(px * 1.05f) + pad / 3, pw - 2 * pad, px, GREY, g_toast.text);
+        (void)WHITE;
+    }
     for (int i = 0; i < w * h; i++) {
         uint32_t c = g_rgb[i];
         g_out[i * 4] = (uint8_t)(c >> 16); g_out[i * 4 + 1] = (uint8_t)(c >> 8); g_out[i * 4 + 2] = (uint8_t)c; g_out[i * 4 + 3] = g_alpha[i];

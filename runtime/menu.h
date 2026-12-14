@@ -26,17 +26,20 @@ enum {
     MI_SOFT_SHADOWS = 270, MI_SMOOTH_SHADE, MI_HD_TEXT,
     MI_DISCORD = 340, MI_JOIN_DISCORD, MI_COUNT_ME, MI_SES_KICK, MI_SES_BROWSE, MI_RESEARCH, MI_RESEARCH_ABOUT,
     MI_MUSPACK = 350, MI_MUSRELOAD, MI_MUSFOLDER, MI_MUSNAMES, MI_MUSEXPORT,
-    MI_TRANSMOG = 360, MI_TMEDIT, MI_TMRELOAD, MI_TMITEMS,
+    MI_TRANSMOG = 360, MI_TMEDIT, MI_TMRELOAD, MI_TMITEMS, MI_ENEMYINFO, MI_BATTLELOG, MI_BLOGFILE, MI_EIREVEAL,
     MI_FREECAM = 390, MI_NOZOOM,                                         /* Presets: the free camera, no zoom-outs */
     MI_TEXPACK = 330, MI_TEXUP, MI_TEXDUMP, MI_TEXRELOAD, MI_TEXFOLDER, MI_MODS_HELP,
     MI_LANG1 = 300,                                                     /* English, French, German, Italian, Spanish (+0..4) */
     MI_SSIZE0 = 254,                                                    /* + 0..2: small, medium, large */
     MI_SEND_REPORT = 210,
     MI_HUD = 320,                                                       /* widescreen battles: the HUD over the 3D */
+    MI_TMOUTFITS = 369,                                                 /* Mods > Transmog > Outfits */
+    MI_TMREADME = 368,                                                  /* Mods > How transmog works (README.txt) */
     /* Presets (v34.2): one choice sets the graphics and the layout together; the one that
      * matches the settings is ticked */
     MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
     MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
+    MI_SNAP_SAVE = 380, MI_SNAP_LOAD, MI_SNAPS, MI_SNAP_UNDO, MI_SNAP_AUTO, MI_SNAP_HELP,   /* Game > Snapshots */
     /* the Cheats menu: 400.. (cheats.h) */
 };
 

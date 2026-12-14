@@ -13,8 +13,8 @@ static uint32_t lz_cost(void);
 Cpu g_arm9, g_arm7;
 static const Bus g_bus9 = { mem_read8, mem_read16, mem_read32, mem_write8, mem_write16, mem_write32, dispatch_call };
 static const Bus g_bus7 = { mem7_read8, mem7_read16, mem7_read32, mem7_write8, mem7_write16, mem7_write32, dispatch7_call };
-Core g_c9 = { 0, "ARM9", &g_arm9, &g_bus9, 0, 0, 0, 0, {{0}}, {{0}}, g_io, NULL, 0 };
-Core g_c7 = { 1, "ARM7", &g_arm7, &g_bus7, 0, 0, 0, 0, {{0}}, {{0}}, g_io7, NULL, 0 };
+Core g_c9 = { 0, "ARM9", &g_arm9, &g_bus9, 0, 0, 0, 0, {{0}}, {{0}}, g_io, NULL, 0, 0, 0 };
+Core g_c7 = { 1, "ARM7", &g_arm7, &g_bus7, 0, 0, 0, 0, {{0}}, {{0}}, g_io7, NULL, 0, 0, 0 };
 
 uint32_t core_irq_handler_slot(Core* k) { return k->id == 0 ? g_dtcm_base + 0x3FFC : 0x0380FFFC; }
 uint32_t core_irq_check_slot(Core* k)   { return k->id == 0 ? g_dtcm_base + 0x3FF8 : 0x0380FFF8; }
@@ -114,7 +114,9 @@ static void wait_step(Core* k) {
 }
 
 void bios_halt(Core* k) {
+    k->halt_at = k->cpu->at; k->halted = 1;
     for (int i = 0; i < 263 * 60 && !(k->ie & k->iflags); i++) wait_step(k);
+    k->halted = 0;
     uint32_t ime = k->ime;
     k->ime = 1;
     irq_service(k->cpu);
@@ -395,4 +397,15 @@ _Noreturn void rt_fatal(const char* fmt, ...) {
     snprintf(reason, sizeof reason, "crash: %s", msg);
     report_write(reason);
     rt_exit(1);
+}
+
+/* snapshots (snapshot.h): both CPUs' registers, CP15 and the threads' current contexts */
+#include "snapshot.h"
+void threads_snap(Snap* s);
+void cpu_snap(Snap* s) {
+    SNAP(s, g_arm9); SNAP(s, g_arm7);
+    SNAP(s, g_c9.halt_at); SNAP(s, g_c7.halt_at);
+    SNAP(s, g_cp15_ctl); SNAP(s, g_cp15_dtcm); SNAP(s, g_cp15_itcm);
+    threads_snap(s);
+    if (s->loading) { g_c9.halted = g_c7.halted = 0; }
 }

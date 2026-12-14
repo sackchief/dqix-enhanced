@@ -71,6 +71,17 @@ typedef struct {
  * tag too. */
 int g_gx_tag;
 int g_gx_hide;
+
+/* Texture memory beyond the DS's (for mods: characters the DS has no room for). A second texture image
+ * memory (512 KB) and palette memory (96 KB), laid out like the DS's own. A polygon uses them when bit 15
+ * of its palette base (TEXPLTT_BASE: the DS reads only bits 0-12) is set; anything drawn under the tag
+ * GX_TAG_EXTRA_TEX gets that bit. Nothing changes until a mod asks for the memory (gpu3d_extra_tex). */
+static uint8_t g_tex_extra[0x80000], g_pltt_extra[0x18000];
+static int g_tex_extra_on;
+static u32 g_extra_pltt_from;                   /* under the tag, only palette bases from this one up (the mod's own) */
+uint8_t* gpu3d_extra_tex(int pltt) { g_tex_extra_on = 1; return pltt ? g_pltt_extra : g_tex_extra; }
+void gpu3d_extra_pltt_from(uint32_t base) { g_extra_pltt_from = base; }
+static inline int extra_pltt(u32 v) { return (v & GX_PLTT_EXTRA) || ((g_gx_tag & GX_TAG_EXTRA_TEX) && (v & 0x1FFF) >= g_extra_pltt_from); }
 #define GXQ_PTR 0x0210CF78u
 #define TAGTEX_MAX 16
 static u32 tagtex[TAGTEX_MAX]; static int tagtex_tag[TAGTEX_MAX], n_tagtex;
@@ -90,11 +101,14 @@ void gx_tag_end(int previous) {
     if (q && q == tag_q && g_gx_tag) {
         u32 end = mem_read32(q), i = end >= tag_count ? tag_count : 0;     /* emptied during the call: from the start */
         if (end > 192) end = 192;
+        int tag = g_gx_tag & ~GX_TAG_EXTRA_TEX;
         while (i < end) {
             u32 w = mem_read32(q + 4 + i * 4); i++;
             for (int k = 0; k < 4 && (w >> (8 * k)); k++) {
                 uint8_t cmd = (uint8_t)(w >> (8 * k));
-                if (cmd == 0x2A && i < end && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = mem_read32(q + 4 + i * 4); tagtex_tag[n_tagtex++] = g_gx_tag; }
+                if (cmd == 0x2A && i < end && tag && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = mem_read32(q + 4 + i * 4); tagtex_tag[n_tagtex++] = tag; }
+                /* drawn with the extra texture memory: its palette bases (still in the queue) say so */
+                if (cmd == 0x2B && i < end && (g_gx_tag & GX_TAG_EXTRA_TEX) && g_tex_extra_on) { u32 a = q + 4 + i * 4, v = mem_read32(a); if (extra_pltt(v)) mem_write32(a, v | GX_PLTT_EXTRA); }
                 i += param_count[cmd];
             }
         }
@@ -633,7 +647,7 @@ int g_wide_cull;
  * until the next box test) are left out of the picture for that frame; the
  * game still draws it, so the next frame has it right. "Seen" = a box of the
  * same size passed a test in the last few frames near the same place. The
- * hiding lasts until the game's next box test (the next object). */
+ * hiding lasts until the game's next box test (the next object) or the end of the frame. */
 typedef struct { s16 b[6]; s32 x, y, w; uint64_t frame; } SeenBox;
 #define SEEN_MAX 1024
 static SeenBox g_seen[SEEN_MAX]; static int g_seen_next;      /* a ring of recent passes */
@@ -760,6 +774,22 @@ static void proj_trace(uint8_t cmd, const u32* p) {
     trace_dump(stderr, 12);
 }
 
+/* The 3D scene's camera, for the battle overlay (mod_hud.c): the position and projection matrices most of the polygons of a frame are drawn with. */
+typedef struct { s32 pos[16], proj[16]; int n; } ModCam;
+static ModCam mc_cand[4], mc_pub; static int mc_ncand, mc_pub_ok; static uint64_t mc_frame, mc_pub_frame;
+static void mod_cam_note(void) {                      /* a batch of vertices begins: which position / projection matrices it is drawn with (the most used pair is the scene's camera) */
+    if (g_frame != mc_frame) {
+        int best = -1; for (int i = 0; i < mc_ncand; i++) if (best < 0 || mc_cand[i].n > mc_cand[best].n) best = i;
+        if (best >= 0) { mc_pub = mc_cand[best]; mc_pub_ok = 1; mc_pub_frame = mc_frame; }
+        mc_ncand = 0; mc_frame = g_frame;
+    }
+    for (int i = 0; i < mc_ncand; i++) if (!memcmp(mc_cand[i].pos, m_pos, 64) && !memcmp(mc_cand[i].proj, m_proj, 64)) { mc_cand[i].n++; return; }
+    if (mc_ncand < 4) { memcpy(mc_cand[mc_ncand].pos, m_pos, 64); memcpy(mc_cand[mc_ncand].proj, m_proj, 64); mc_cand[mc_ncand].n = 1; mc_ncand++; }
+}
+int gpu3d_camera(int32_t* pos, int32_t* proj) {       /* the last scene's matrices (0: none seen in the last frames) */
+    if (!mc_pub_ok || g_frame > mc_pub_frame + 3) return 0;
+    memcpy(pos, mc_pub.pos, 64); memcpy(proj, mc_pub.proj, 64); return 1;
+}
 static void exec(uint8_t cmd, const u32* p) {
     if (mtx_mode == 0 && cmd >= 0x16 && cmd <= 0x19) proj_trace(cmd, p);
     switch (cmd) {
@@ -833,8 +863,11 @@ static void exec(uint8_t cmd, const u32* p) {
         cur_vtx[2] = (s16)(cur_vtx[2] + ((s16)((p[0] & 0x3FF00000) >> 14) >> 6));
         submit_vertex(); break;
     case 0x29: poly_attr = p[0]; break;
-    case 0x2A: tex_param = p[0]; if (g_gx_tag && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = p[0]; tagtex_tag[n_tagtex++] = g_gx_tag; } break;
-    case 0x2B: tex_pal = p[0] & 0x1FFF; break;
+    case 0x2A: tex_param = p[0]; if ((g_gx_tag & ~GX_TAG_EXTRA_TEX) && n_tagtex < TAGTEX_MAX) { tagtex[n_tagtex] = p[0]; tagtex_tag[n_tagtex++] = g_gx_tag & ~GX_TAG_EXTRA_TEX; } break;
+    case 0x2B:
+        tex_pal = p[0] & 0x1FFF;
+        if (g_tex_extra_on && extra_pltt(p[0])) tex_pal |= GX_PLTT_EXTRA;
+        break;
     case 0x30:
         for (int k = 0; k < 3; k++) { mat_dif[k] = (p[0] >> (5 * k)) & 0x1F; mat_amb[k] = (p[0] >> (16 + 5 * k)) & 0x1F; }
         if (p[0] & 0x8000) memcpy(vtx_color, mat_dif, 3);
@@ -856,6 +889,7 @@ static void exec(uint8_t cmd, const u32* p) {
     case 0x34: for (int i = 0; i < 128; i++) shine_table[i] = (u8)(p[i >> 2] >> (8 * (i & 3))); break;
     case 0x40:
         poly_mode = p[0] & 3; vtx_num = 0; vtx_in_poly = 0; consecutive = 0; last_strip = NULL;
+        mod_cam_note();
         cur_poly_attr = poly_attr;
         break;
     case 0x41: break;
@@ -1145,7 +1179,15 @@ static inline u16 pal16(u32 a) {
     u16 v; memcpy(&v, p + (a & 0x3FFE), 2); return v;
 }
 
+/* the extra texture memory (GX_PLTT_EXTRA) */
+static inline u8 xtex8(u32 a) { return g_tex_extra[a & 0x7FFFF]; }
+static inline u16 xpal16(u32 a) { if (a >= sizeof g_pltt_extra) return 0; u16 v; memcpy(&v, g_pltt_extra + (a & ~1u), 2); return v; }
+#define tex8(a)  (ex ? xtex8(a) : tex8(a))
+#define tex16(a) (ex ? (u16)(xtex8(a) | (xtex8((a) + 1) << 8)) : tex16(a))
+#define pal16(a) (ex ? xpal16(a) : pal16(a))
 static void texture_lookup(u32 texparam, u32 texpal, s32 s, s32 t, u16* color, u8* alpha) {
+    const int ex = (texpal & GX_PLTT_EXTRA) != 0;
+    texpal &= 0x1FFF;
     u32 vramaddr = (texparam & 0xFFFF) << 3;
     s32 width = 8 << ((texparam >> 20) & 7), height = 8 << ((texparam >> 23) & 7);
     s >>= 4; t >>= 4;
@@ -1229,6 +1271,9 @@ static void texture_lookup(u32 texparam, u32 texpal, s32 s, s32 t, u16* color, u
     default: *color = 0; *alpha = 0; break;
     }
 }
+#undef tex8
+#undef tex16
+#undef pal16
 
 /* ---------------------------------------------------------------- pixels */
 static inline int depth_test(int mode, s32 dstz, s32 z, u32 dstattr) {
@@ -1728,7 +1773,7 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
     for (u32 i = 0; i < count; i++) {
         HPoly* h = list[i]; h->ui_moved = 0; h->ui_dy = 0;
         if (!ui_flat(h)) {                                               /* the 3D scene itself: where it is drawn */
-            if (h->n < 3 || h->degenerate) continue;
+            if (h->n < 3 || h->degenerate || h->translucent) continue;   /* (see-through ones don't count: snow and other effects go on behind Battle Records, as big as the screen) */
             int x0 = 1 << 30, x1 = -(1 << 30), y0 = 1 << 30, y1 = -(1 << 30);
             for (u32 k = 0; k < h->n; k++) {
                 int x = h->v[k]->hpos[0] / 16 - side, y = h->v[k]->hpos[1] / 16;
@@ -1780,7 +1825,8 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
     for (int a = 0; a < m; a++) {
         int r = parent[a], w = gb[r][2] - gb[r][0], hh = gb[r][3] - gb[r][1], mv;
         int dialogue = (w >= 224 && gb[r][1] >= 96) ||                   /* wide (nearly edge to edge) and low: the dialogue box stays in the middle, */
-                       (lb[r][2] - lb[r][0] >= 224 && lb[r][1] - gb[r][1] <= 60);   /* (also with its Yes/No touching it: their window starts higher) */
+                       (lb[r][2] - lb[r][0] >= 224 && lb[r][1] - gb[r][1] <= 60) ||   /* (also with its Yes/No touching it: their window starts higher) */
+                       (w >= 240 && hh <= 64);                           /* a message across the whole screen, higher up (the area's name when a room is entered): it stays too */
         for (int d = 0; d < m && !dialogue && w <= 100 && hh <= 56; d++) {   /* and so does a small window just above it (its Yes/No, its name tag) */
             int q = parent[d];
             if (q != d || gb[q][2] - gb[q][0] < 224 || gb[q][1] < 96) continue;
@@ -1794,7 +1840,7 @@ static int ui_shift_classify(HPoly** list, u32 count, int side) {
             int need = g_ui_battle_left - gb[r][0], room = 255 + side - gb[r][2];
             if (need > sh) sh = need;
             if (sh > room) sh = room < g_ui_shift3d ? g_ui_shift3d : room;
-            if (mv && gb[r][0] + sh < g_ui_battle_left && g_ui_battle_top > 0 && gb[r][3] > g_ui_battle_top - 3) {   /* too wide to clear them (choosing commands): */
+            if (mv && gb[r][0] + sh + 4 < g_ui_battle_left && g_ui_battle_top > 0 && gb[r][3] > g_ui_battle_top - 3) {   /* too wide to clear them, even without the gap of 4 (choosing commands): */
                 dy = g_ui_battle_top - 3 - gb[r][3];                     /* above the panels instead, in the middle */
                 if (gb[r][1] + dy < 2) dy = 2 - gb[r][1];
                 sh = g_ui_shift3d;
@@ -1965,6 +2011,8 @@ void gpu3d_vblank(void) {
         cur_vram = &vram_bank_v[cur_bank ? VTX_CAP : 0];
         cur_pram = &pram[cur_bank ? POLY_CAP : 0];
         n_vtx = 0; n_poly = 0; n_opaque = 0;
+        g_newobj_hide = 0;                                          /* (the last object's hiding ends with its frame: Battle Records draws Stella before the falling
+                                                                     * snow's box tests, and she was left out with the last flakes of the frame before, #36) */
         flush_request = 0;
     }
     /* the GPU renderer draws the new list at scanline 215 (gpu3d_render_start),
@@ -2046,9 +2094,10 @@ void gpu3d_decode_texture(u32 ti, u32 pl, uint8_t* rgba) {
 
 /* Hash of everything a texture is made from: its texels, the 4x4 format's
  * index data, and its palette (with the current VRAM slot mapping). */
-static u64 hash_range(u64 h, u32 addr, u32 len, int pal) {
+static u64 hash_range(u64 h, u32 addr, u32 len, int pal, int ex) {
     while (len) {
-        uint8_t* base = pal ? g_texpal_slot[(addr >> 14) < 6 ? addr >> 14 : 0] : g_tex_slot[(addr >> 17) & 3];
+        uint8_t* base = ex ? (pal ? ((addr >> 14) < 6 ? g_pltt_extra + (addr & ~0x3FFFu) : NULL) : g_tex_extra + (addr & 0x60000))
+                           : pal ? g_texpal_slot[(addr >> 14) < 6 ? addr >> 14 : 0] : g_tex_slot[(addr >> 17) & 3];
         u32 span = pal ? 0x4000 - (addr & 0x3FFF) : 0x20000 - (addr & 0x1FFFF);
         if (span > len) span = len;
         h = (h ^ (u64)(uintptr_t)base) * 0x100000001B3ull;
@@ -2068,21 +2117,23 @@ u64 gpu3d_texture_hash(u32 ti, u32 pl) {
     int fmt = (ti >> 26) & 7;
     u32 base = (ti & 0xFFFF) * 8, n = (u32)(w * h);
     u64 hs = 0xCBF29CE484222325ull ^ ((u64)(ti & 0x3FF0FFFFu) << 16) ^ pl;
+    const int ex = (pl & GX_PLTT_EXTRA) != 0;
+    pl &= 0x1FFF;
     static const u32 bits[8] = { 0, 8, 2, 4, 8, 2, 8, 16 };
-    hs = hash_range(hs, base, n * bits[fmt] / 8, 0);
+    hs = hash_range(hs, base, n * bits[fmt] / 8, 0, ex);
     u32 pb = pl * 16;
     switch (fmt) {
-    case 1: hs = hash_range(hs, pb, 64, 1); break;
-    case 2: hs = hash_range(hs, pl * 8, 8, 1); break;
-    case 3: hs = hash_range(hs, pb, 32, 1); break;
-    case 4: hs = hash_range(hs, pb, 512, 1); break;
-    case 6: hs = hash_range(hs, pb, 16, 1); break;
+    case 1: hs = hash_range(hs, pb, 64, 1, ex); break;
+    case 2: hs = hash_range(hs, pl * 8, 8, 1, ex); break;
+    case 3: hs = hash_range(hs, pb, 32, 1, ex); break;
+    case 4: hs = hash_range(hs, pb, 512, 1, ex); break;
+    case 6: hs = hash_range(hs, pb, 16, 1, ex); break;
     case 5: {
         u32 ia = 0x20000 + ((base & 0x1FFFF) >> 1) + (base >= 0x40000 ? 0x10000 : 0);
-        hs = hash_range(hs, ia, n / 8, 0);
+        hs = hash_range(hs, ia, n / 8, 0, ex);
         u32 maxoff = 0;
-        for (u32 i = 0; i < n / 16; i++) { u32 o = (u32)(tex16(ia + i * 2) & 0x3FFF) * 4; if (o > maxoff) maxoff = o; }
-        hs = hash_range(hs, pb, maxoff + 8, 1);
+        for (u32 i = 0; i < n / 16; i++) { u32 o = (u32)((ex ? (u16)(g_tex_extra[(ia + i * 2) & 0x7FFFF] | g_tex_extra[(ia + i * 2 + 1) & 0x7FFFF] << 8) : tex16(ia + i * 2)) & 0x3FFF) * 4; if (o > maxoff) maxoff = o; }
+        hs = hash_range(hs, pb, maxoff + 8, 1, ex);
         break;
     }
     default: break;
@@ -2094,4 +2145,63 @@ void gpu3d_init(void) {
     mtx_identity(m_proj); mtx_identity(m_pos); mtx_identity(m_vec); mtx_identity(m_tex);
     clip_dirty = 1;
     cur_bank = 0; cur_vram = vram_bank_v; cur_pram = pram;
+}
+
+/* ---------------------------------------------------------------- snapshots (snapshot.h)
+ * The engine's state and the polygons collected since the last SWAP_BUFFERS (the next picture). The picture being shown, the list
+ * latched for it and the wide-screen copy of the polygons are not part of it: gx_after_load() leaves the 3D layer out for the
+ * first frame, the game's next picture is made from the polygons saved here. */
+#include "snapshot.h"
+static void hpoly_snap(Snap* s, HPoly* h, Vtx* base, u32 nv) {
+    int32_t idx[10];
+    if (!s->loading) for (int k = 0; k < 10; k++) idx[k] = h->v[k] >= base && h->v[k] < base + nv ? (int32_t)(h->v[k] - base) : -1;
+    snap_bytes(s, idx, sizeof idx);
+    SNAP(s, h->n); snap_bytes(s, h->z, sizeof h->z); snap_bytes(s, h->w, sizeof h->w);
+    SNAP(s, h->wbuf); SNAP(s, h->attr); SNAP(s, h->texparam); SNAP(s, h->texpal);
+    SNAP(s, h->degenerate); SNAP(s, h->facing); SNAP(s, h->translucent); SNAP(s, h->shadowmask); SNAP(s, h->shadow);
+    SNAP(s, h->vtop); SNAP(s, h->vbot); SNAP(s, h->ytop); SNAP(s, h->ybot); SNAP(s, h->xtop); SNAP(s, h->xbot);
+    SNAP(s, h->sortkey); SNAP(s, h->hidden); SNAP(s, h->ui_moved); SNAP(s, h->ui_dy);
+    SNAP_OK(s, h->n >= 3 && h->n <= 10 && h->vtop < h->n && h->vbot < h->n && h->ytop >= 0 && h->ytop <= 255 && h->ybot >= 0 && h->ybot <= 255 && h->xtop >= 0 && h->xtop <= 511 && h->xbot >= 0 && h->xbot <= 511);
+    if (s->loading) for (int k = 0; k < 10; k++) {
+        SNAP_OK(s, k >= (int)h->n || (idx[k] >= 0 && (u32)idx[k] < nv));
+        h->v[k] = idx[k] >= 0 && (u32)idx[k] < nv ? base + idx[k] : NULL;
+    }
+}
+void gx_snap(Snap* s) {
+    snap_bytes(s, m_proj, sizeof m_proj); snap_bytes(s, m_pos, sizeof m_pos); snap_bytes(s, m_vec, sizeof m_vec); snap_bytes(s, m_tex, sizeof m_tex);
+    snap_bytes(s, m_clip, sizeof m_clip); snap_bytes(s, st_proj, sizeof st_proj); snap_bytes(s, st_pos, sizeof st_pos); snap_bytes(s, st_vec, sizeof st_vec);
+    snap_bytes(s, st_tex, sizeof st_tex); SNAP(s, sp_proj); SNAP(s, sp_pos); SNAP(s, sp_tex);
+    SNAP(s, clip_dirty); SNAP(s, mtx_mode); SNAP(s, gxstat);
+    SNAP(s, poly_mode); SNAP(s, poly_attr); SNAP(s, cur_poly_attr); SNAP(s, tex_param); SNAP(s, tex_pal);
+    SNAP(s, cur_vtx); SNAP(s, vtx_color); SNAP(s, tex_coords); SNAP(s, raw_tex); SNAP(s, normal); SNAP(s, light_dir); SNAP(s, spec_recip); SNAP(s, light_col);
+    SNAP(s, mat_dif); SNAP(s, mat_amb); SNAP(s, mat_spe); SNAP(s, mat_emi); SNAP(s, use_shine); snap_bytes(s, shine_table, sizeof shine_table);
+    SNAP(s, viewport); SNAP(s, postest); SNAP(s, vectest); snap_bytes(s, tmp_vtx, sizeof tmp_vtx);
+    SNAP(s, vtx_num); SNAP(s, vtx_in_poly); SNAP(s, consecutive); SNAP(s, n_opaque); SNAP(s, flush_request); SNAP(s, flush_attr);
+    SNAP(s, r_disp); SNAP(s, r_clear1); SNAP(s, r_clear2); SNAP(s, r_fogcolor); SNAP(s, r_fogoffset); SNAP(s, r_fogshift); SNAP(s, r_alpharef);
+    SNAP(s, r_toon); SNAP(s, r_edge); SNAP(s, r_fogtab);
+    SNAP(s, fifo_cmds); SNAP(s, fifo_ncmd); SNAP(s, fifo_idx); snap_bytes(s, fifo_params, sizeof fifo_params); SNAP(s, fifo_np);
+    SNAP(s, port_cmd); snap_bytes(s, port_params, sizeof port_params); SNAP(s, port_np);
+    SNAP_OK(s, sp_proj >= 0 && sp_proj <= 1 && sp_pos >= 0 && sp_pos <= 63 && sp_tex >= 0 && sp_tex <= 1);
+    SNAP_OK(s, fifo_ncmd >= 0 && fifo_ncmd <= 4 && fifo_idx >= 0 && fifo_idx <= 4 && fifo_np >= 0 && fifo_np < 32 && port_np >= 0 && port_np < 32);
+    SNAP_OK(s, vtx_in_poly < 4 && poly_mode <= 3 && vtx_in_poly < ((poly_mode & 1) ? 4u : 3u) && (mtx_mode & ~3u) == 0 && flush_request <= 1 && flush_attr <= 3);
+    /* the polygons of the picture being collected: the part of the current bank that is in use */
+    u32 nv = n_vtx, np = n_poly, bank = cur_bank; int32_t strip = -1;
+    if (!s->loading && last_strip && last_strip >= cur_pram && last_strip < cur_pram + np) strip = (int32_t)(last_strip - cur_pram);
+    SNAP(s, nv); SNAP(s, np); SNAP(s, bank); SNAP(s, strip);
+    SNAP_OK(s, nv <= VTX_MAX && np <= POLY_MAX && bank <= 1 && strip >= -1 && strip < (int32_t)np + (np == 0));
+    if (s->err) return;
+    Vtx* vb = &vram_bank_v[bank ? VTX_MAX : 0]; HPoly* pb = &pram[bank ? POLY_MAX : 0];
+    if (s->loading) { cur_bank = bank; cur_vram = vb; cur_pram = pb; n_vtx = nv; n_poly = np; last_strip = strip >= 0 && (u32)strip < np ? pb + strip : NULL; }
+    snap_bytes(s, vb, nv * sizeof(Vtx));
+    for (u32 i = 0; i < nv; i++) SNAP_OK(s, vb[i].fpos[0] >= 0 && vb[i].fpos[0] <= 0x1FF && vb[i].fpos[1] >= 0 && vb[i].fpos[1] <= 0xFF &&
+                                             vb[i].hpos[0] >= 0 && vb[i].hpos[0] <= 0x1FFF && vb[i].hpos[1] >= 0 && vb[i].hpos[1] <= 0xFFF);
+    for (u32 i = 0; i < np && !s->err; i++) hpoly_snap(s, &pb[i], vb, nv);
+    if (s->loading) { n_opaque = 0; for (u32 i = 0; i < np; i++) if (!pb[i].translucent) n_opaque++; }   /* (made again from the polygons: it indexes them) */
+}
+void gx_after_load(void) {
+    g_3d_have_frame = 0;                       /* the picture shown was the old one's: none until the game's next SWAP_BUFFERS */
+    g_3d_present = 0; g_gl_pending = 0; g_render_pending = 0; g_soft_cap = 0;
+    render_n = 0; n_tagtex = 0; tag_q = 0; tag_count = 0; g_gx_tag = 0;
+    n_wpoly = n_wvtx = 0; wrender_n = 0; n_wopaque = 0; w_frame_side = -1; g_ui_nrect = 0;
+    wcur_pram = &wpram[wbank ? WPOLY_MAX : 0]; wcur_vram = &wvram[wbank ? WVTX_MAX : 0];
 }

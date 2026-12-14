@@ -130,6 +130,11 @@ the same room.
       2010. The game turns the text into the news download.
 - [ ] **Optional: the downloadable quests one per week**, in the order Nintendo
       released them, instead of all at once.
+- [ ] **A new vocation: the Guardian** (ガーディアン), the advanced vocation
+      from Dragon Quest X and Dragon Quest of the Stars, as a thirteenth
+      vocation: its stats, skill tree, abilities, outfit and an unlock quest.
+      After the game's vocation tables are understood, and with old saves
+      still working (the save has room for twelve).
 
 ## Look and feel
 
@@ -170,6 +175,11 @@ the same room.
 
 ## Done
 
+- [x] **v36.6**: snapshots, enemy info and the battle log, the battle overlay
+      (mogelpeter's), the player's own usrcheat.dat, transmog outfit files;
+      borderless fullscreen on Windows; Windows Defender's false alarm
+      (Bearfoos) addressed; community fixes (#29, #33, #34, #35, #36, #39, #63,
+      #67, #81, #84, #85, #86, #87, #88-#95, #96, #98).
 - [x] **v36.5**: all cheats and codes and battle cheats (mogelpeter's, checked
       against the player's ROM, also while playing together); research mode
       (sessions sent to help the decompilation, opt-in; counted on the stats

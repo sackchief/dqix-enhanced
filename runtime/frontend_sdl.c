@@ -35,6 +35,7 @@
 #include "relay.h"
 #include "chat.h"
 #include "saveslots.h"
+#include "snapshot.h"
 #include "mod_ui.h"
 #include "research.h"
 #include "frontend.h"
@@ -42,6 +43,8 @@
 #include "discord.h"
 #include "music.h"
 #include "transmog.h"
+#include "enemy_info.h"
+#include "battle_log.h"
 #include "free_camera.h"
 #include "cheats.h"
 #define DISCORD_INVITE "https://discord.gg/CczgRv36NK"                   /* the players' Discord server (Help > Join the Discord) */
@@ -55,6 +58,7 @@
 #include "controls.h"
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>                                          /* ShellExecuteA */
 #else
 #include <unistd.h>
 #include <pthread.h>
@@ -70,6 +74,7 @@ static SDL_Texture* g_tex;
 static SDL_AudioDeviceID g_audio;
 static SDL_GameController* g_pad;
 static int g_side_by_side, g_corner, g_scale = 2, g_fullscreen;   /* g_corner: the top screen small, beside the bottom one */
+static int g_fs_exclusive;                                     /* settings.ini fullscreen_exclusive: the old fullscreen (Windows; #81) */
 static int g_wide;                                                /* widescreen: the 3D screen wider than the DS's, the other small in its corner */
 static float g_wide_mix = 1.0f;                                   /* widescreen: 1 = the field wide, 0 = beside the small screen (2D under its corner) */
 static int g_small_blank;                                         /* widescreen: the small screen shows nothing (all black): not drawn */
@@ -82,9 +87,50 @@ static int g_smooth = 0;                                          /* Enhanced: s
 static int g_discord = 1;                                         /* Modern > Show on Discord what I'm playing (discord.c) */
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
-static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, transmog.ini) */
+static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, mods/transmog: the outfits, wearing.ini) */
 static int g_free_cam;                                            /* Presets: free camera (free_camera.c) */
 static int g_no_zoom;                                             /* Presets: the camera at its usual distance everywhere (free_camera.c) */
+/* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
+ * makes it and moves transmog_items.txt of earlier versions, next to the game, into it (one that is
+ * already there stays). An old transmog.ini stays where it is: transmog.c makes it outfits and renames
+ * it transmog_old.ini there. */
+#define TM_DIR "mods/transmog"
+static void transmog_readme_write(void);
+static void outfits_check(void);
+static const char* tm_name_for(int id);
+static void transmog_converted_message(void);
+static void transmog_folder(void) {
+#ifdef _WIN32
+    _mkdir("mods"); _mkdir(TM_DIR);
+#else
+    mkdir("mods", 0755); mkdir(TM_DIR, 0755);
+#endif
+    static const char* const FILES[] = { "transmog_items.txt" };
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++) {
+        char to[64]; snprintf(to, sizeof to, TM_DIR "/%s", FILES[i]);
+        FILE* f = fopen(FILES[i], "r");
+        if (!f) continue;
+        fclose(f);
+        if ((f = fopen(to, "r"))) { fclose(f); continue; }
+        rename(FILES[i], to);
+    }
+}
+static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
+static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
+
+/* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
+ * folder of its own: mods/enemy_info/, mods/battle_log/ (mods_folder() makes them). */
+#define MODS_DIR "mods"
+#define EI_DIR MODS_DIR "/enemy_info"                              /* each mod in a folder of its own */
+#define BL_DIR MODS_DIR "/battle_log"
+static void make_dir(const char* d) {
+#ifdef _WIN32
+    _mkdir(d);
+#else
+    mkdir(d, 0755);
+#endif
+}
+static void mods_folder(void) { make_dir(MODS_DIR); make_dir(EI_DIR); make_dir(BL_DIR); }
 static int g_hd_text = 0;                                            /* Enhanced: the game's letters redrawn at full resolution (text_hd.h) */
 static int g_res_auto = 0;                                        /* 3D resolution: as sharp as the screen shows it (else g_scale3d; a new install: 4x, v34.2) */
 static int g_small_opacity = 50;                                  /* widescreen: how solid the small screen over the field is (O), % */
@@ -381,6 +427,35 @@ static int wide_side_target(void) {
     return side < 0 ? 0 : side > 128 ? 128 : side;
 }
 
+/* Fullscreen (F11). On Windows, a window exactly the monitor's size that draws with OpenGL is taken
+ * over by the graphics driver as exclusive fullscreen: alt-tab is slow, the screen flickers, and HDR
+ * is switched off (#81). So it is a borderless window one row taller than the monitor instead (the
+ * row is off the screen), which Windows and the driver leave alone. fullscreen_exclusive = 1 in
+ * settings.ini: the old way. Elsewhere SDL's own (a borderless window of the desktop's size). */
+static void window_fullscreen(SDL_Window* w, int on) {
+    if (!w) return;
+#ifdef _WIN32
+    if (!g_fs_exclusive) {
+        if (on) {
+            int d = SDL_GetWindowDisplayIndex(w); SDL_Rect r;
+            if (d < 0 || SDL_GetDisplayBounds(d, &r) != 0) { SDL_SetWindowFullscreen(w, SDL_WINDOW_FULLSCREEN_DESKTOP); return; }
+            SDL_SetWindowFullscreen(w, 0);
+            SDL_SetWindowResizable(w, SDL_FALSE);
+            SDL_SetWindowBordered(w, SDL_FALSE);
+            SDL_SetWindowPosition(w, r.x, r.y);
+            SDL_SetWindowSize(w, r.w, r.h + 1);
+            SDL_RaiseWindow(w);
+        } else {
+            SDL_SetWindowFullscreen(w, 0);
+            SDL_SetWindowBordered(w, SDL_TRUE);
+            SDL_SetWindowResizable(w, SDL_TRUE);
+        }
+        return;
+    }
+#endif
+    SDL_SetWindowFullscreen(w, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+}
+
 /* second: the layout of the second window (two windows) */
 static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     memset(v, 0, sizeof *v);
@@ -645,6 +720,13 @@ static char g_wfc_server[64] = "builtin";       /* a key above or a DNS address 
 static char g_player_name[32] = "";              /* sessions: what friends see */
 static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
+static int g_battle_overlay = 0;                 /* Cheats > Battle overlay: life bars, status icons and the Effects button on the 3D picture in a battle (mod_hud.c) */
+int mod_overlay_on(void) { return g_battle_overlay; }
+/* the game's language as the columns of game/cheats/monsters-lang.tsv: 0 en, 1 de, 2 fr, 3 es, 4 it (g_fw_language: 1 en, 2 fr, 3 de, 4 it, 5 es) */
+int mod_hud_game_language(void) { static const int col[6] = { 0, 0, 2, 1, 4, 3 }; return col[g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language : 1]; }
+static int g_snap_slot = 1;                      /* snapshots: the quick slot (Ctrl+F5 takes, Ctrl+F7 loads), 1..8 */
+static int g_snap_auto;                          /* snapshots: an automatic one every 5 minutes of play */
+static int sn_blocked(void);
 /* ---------------------------------------------------------------- the daily player count
  * (Help > Count me...; README "The player count"): once a day the relay counts this game.
  * Sent: the version, the system, the game's region, and the day and number the relay gave
@@ -750,6 +832,7 @@ static void settings_load(void) {
         }
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
+        if (!strcmp(key, "battle_overlay")) { g_battle_overlay = atoi(val) != 0; continue; }
         if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_mode")) { g_research = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_asked")) { g_research_asked = atoi(val) != 0; continue; }
@@ -784,12 +867,16 @@ static void settings_load(void) {
         else if (!strcmp(key, "texture_packs")) g_tex_pack = atoi(val) != 0;
         else if (!strcmp(key, "music_packs")) g_mus_pack = atoi(val) != 0;
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
+        else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
+        else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
         else if (!strcmp(key, "free_camera")) g_free_cam = atoi(val) != 0;
         else if (!strcmp(key, "free_camera_both_sides")) g_free_camera_both_sides = atoi(val) != 0;
         else if (!strcmp(key, "camera_no_zoom")) g_no_zoom = atoi(val) != 0;
         else if (!strcmp(key, "music_song_names")) g_mus_names = atoi(val) != 0;
         else if (!strcmp(key, "music_pack_volume")) { int v = atoi(val); if (v >= 0 && v <= 200) g_mus_vol = v; }
         else if (!strcmp(key, "discord")) g_discord = atoi(val) != 0;
+        else if (!strcmp(key, "snapshot_slot")) { int v = atoi(val); if (v >= 1 && v <= 8) g_snap_slot = v; }
+        else if (!strcmp(key, "snapshot_auto")) g_snap_auto = atoi(val) != 0;
         else if (!strcmp(key, "discord_app_id")) discord_set_app_id(val);
         else if (!strcmp(key, "upscale_textures")) g_tex_up = atoi(val) != 0;
         else if (!strcmp(key, "hd_text_shadows")) g_tx_shadows = atoi(val) != 0;
@@ -798,6 +885,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "second_window_fullscreen")) g_win2_full = atoi(val) != 0;
         else if (!strcmp(key, "walk_any_direction")) g_analog_walk = atoi(val) != 0;   /* (the older analog_walk, off by default then, is ignored) */
         else if (!strcmp(key, "fullscreen")) g_fullscreen = atoi(val) != 0;
+        else if (!strcmp(key, "fullscreen_exclusive")) g_fs_exclusive = atoi(val) != 0;
         else if (!strcmp(key, "dslite_filter")) g_opt.lcd = atoi(val) != 0;
         else if (!strcmp(key, "lcd_colors")) g_opt.lcd_color = atoi(val) != 0;
         else if (!strcmp(key, "pixel_grid")) g_opt.grid = atoi(val) != 0;
@@ -867,8 +955,12 @@ static void settings_save(void) {
     fprintf(f, "texture_packs = %d\n", g_tex_pack);
     fprintf(f, "# Mods: music packs (OGG / FLAC recordings in the music folder played instead of the game's songs): 0 or 1\n");
     fprintf(f, "music_packs = %d\n", g_mus_pack);
-    fprintf(f, "# Mods: transmog (characters look as if they wore the equipment chosen in transmog.ini): 0 or 1\n");
+    fprintf(f, "# Mods: transmog (characters look as if they wore other equipment: Mods > Outfits; mods/transmog/README.txt): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
+    fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info/enemy_info.ini): 0 or 1\n");
+    fprintf(f, "enemy_info = %d\n", g_enemy_info);
+    fprintf(f, "# Mods: battle log (the current battle's lines in a panel; more in mods/battle_log/battle_log.ini): 0 or 1\n");
+    fprintf(f, "battle_log = %d\n", g_battle_log);
     fprintf(f, "# Presets: free camera (L/R turn the camera everywhere, all the way round; off while playing together): 0 or 1\n");
     fprintf(f, "free_camera = %d\n", g_free_cam);
     fprintf(f, "# Presets: with the free camera, also draw the back of one-sided walls, bushes and trees (0: as the DS, to compare): 0 or 1\n");
@@ -910,10 +1002,14 @@ static void settings_save(void) {
     fprintf(f, "# two windows: where the second one goes (x,y,width,height) and whether it is fullscreen\n");
     fprintf(f, "second_window = %d,%d,%d,%d\n", g_win2_rect[0], g_win2_rect[1], g_win2_rect[2], g_win2_rect[3]);
     fprintf(f, "second_window_fullscreen = %d\n", g_win2_full);
+    fprintf(f, "# snapshots (Game > Snapshots): the quick slot 1 to 8 (Ctrl+F5 takes, Ctrl+F7 loads), and an automatic one every 5 minutes of play (0 or 1)\n");
+    fprintf(f, "snapshot_slot = %d\nsnapshot_auto = %d\n", g_snap_slot, g_snap_auto);
     fprintf(f, "# Modern: the left stick walks in any direction, like the stylus (0 or 1)\n");
     fprintf(f, "walk_any_direction = %d\n", g_analog_walk);
     fprintf(f, "# 0 or 1 (F11)\n");
     fprintf(f, "fullscreen = %d\n", g_fullscreen);
+    fprintf(f, "# Windows: 1 for the old fullscreen the graphics driver takes over (0: a borderless window, quick to alt-tab, keeps HDR)\n");
+    fprintf(f, "fullscreen_exclusive = %d\n", g_fs_exclusive);
     fprintf(f, "# DS Lite screen filter (F6) and its parts: 0 or 1; backlight: low, medium, high, max\n");
     fprintf(f, "dslite_filter = %d\n", g_opt.lcd);
     fprintf(f, "lcd_colors = %d\n", g_opt.lcd_color);
@@ -944,6 +1040,8 @@ static void settings_save(void) {
     fprintf(f, "player_name = %s\n", g_player_name);
     fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
     fprintf(f, "update_check = %d\n", g_update_auto);
+    fprintf(f, "# Cheats menu: the battle overlay (life bars under the enemies, their status icons, an Effects button): 0 or 1\n");
+    fprintf(f, "battle_overlay = %d\n", g_battle_overlay);
     fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
     fprintf(f, "player_count = %d\n", g_count_me);
     fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
@@ -1151,7 +1249,7 @@ static void second_window_sync(void) {
     second_window_title();
     if (SDL_GL_MakeCurrent(g_win2, g_glctx) == 0) SDL_GL_SetSwapInterval(0);
     SDL_GL_MakeCurrent(g_win, g_glctx);
-    if (g_win2_full) { menu_show_second(0); SDL_SetWindowFullscreen(g_win2, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+    if (g_win2_full) { menu_show_second(0); window_fullscreen(g_win2, 1); }
     SDL_RaiseWindow(g_win);                                      /* the keyboard stays with the game's window */
 }
 static void second_window_fullscreen(void) {
@@ -1159,7 +1257,7 @@ static void second_window_fullscreen(void) {
     if (!g_win2_full) second_window_keep_rect();
     g_win2_full = !g_win2_full;
     menu_show_second(!g_win2_full);
-    SDL_SetWindowFullscreen(g_win2, g_win2_full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+    window_fullscreen(g_win2, g_win2_full);
 }
 
 static void lobby_hook(void);
@@ -1186,7 +1284,10 @@ void frontend_init(int argc, char** argv) {
     }
     wireless_apply(1);                                          /* read by firmware_init */
     if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
-    if (!g_headless) { transmog_load("transmog.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    if (!g_headless) { transmog_folder(); transmog_readme_write(); transmog_set_item_names(tm_name_for); transmog_load(TM_DIR "/wearing.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
+    mods_folder();                                              /* the mods' folders: mods/<mod>/ */
+    enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
+    battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);   /* Mods: battle log */
     cheats_load("cheats.ini"); cheats_block(g_headless);        /* the Cheats menu (cheats.c; off in replays and sessions) */
     if (g_opt.dlc) backup_unlock_dlc();                        /* before the game reads the save */
     if (getenv("DQIX_MODE")) g_classic = strcmp(getenv("DQIX_MODE"), "enhanced") != 0;   /* tests */
@@ -1238,9 +1339,11 @@ void frontend_init(int argc, char** argv) {
         update_actual();
         menu_sync();
         layout_window();
-        if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+        if (g_fullscreen) { menu_show(0); window_fullscreen(g_win, 1); }
         second_window_sync();
         atexit(settings_save);
+        atexit(enemy_info_save);                                   /* what was tried on each monster (enemy_info_learned.txt) */
+        atexit(battle_log_save);                                   /* (keep_file = 1: the battle that was going on) */
         research_start();
         session_lobby_hook = lobby_hook;
         air_idle_hook = idle_pump;
@@ -1482,6 +1585,9 @@ static void test_hooks(void) {
     }
     memfind_hook();
     test_actions_hook();
+    {   static int told;                                         /* once: an old transmog.ini became outfits */
+        if (!told && g_frame > 120 && g_gl && g_win && !g_hidden) { told = 1; transmog_converted_message(); }
+    }
     static long long report_at = -2;
     if (report_at == -2) { const char* e = getenv("DQIX_REPORT_AT"); report_at = e ? atoll(e) : -1; }
     if (report_at >= 0 && g_frame == (uint64_t)report_at) report_write("DQIX_REPORT_AT (test)");
@@ -2197,7 +2303,11 @@ static void hud_update(int a_on_top) {
             }
         }
         int h = y - y0, mid = (y0 + (solo_whole ? y0 + g_hud_solo_h : y)) / 2, framed = 0;
-        for (int x = 0; x < 16; x++) if ((px[mid * 256 + x] & 0xFFFFFF) == c_frame) framed = 1;
+        /* (a member who can coup de grace has an icon over the frame's left end on the middle row: look on a few rows) */
+        for (int k = 0; k < 3 && !framed; k++) {
+            int ry = k == 0 ? mid : k == 1 ? (y0 + mid) / 2 : (mid + y) / 2;
+            for (int x = 0; x < 16; x++) if ((px[ry * 256 + x] & 0xFFFFFF) == c_frame) framed = 1;
+        }
         if (!framed) continue;                                    /* the wood around the panels (above them in the attacks, below a party of 3) */
         if (solo_whole) { crossed = 1; tall = 1; g_hud_band[n][0] = y0; g_hud_band[n][1] = y; n++; break; }   /* (one piece, as with a submenu) */
         if (n == 8 || h < 30 || h > 80 || (h >= 50 && tall++)) return;
@@ -2207,8 +2317,8 @@ static void hud_update(int a_on_top) {
 }
 
 /* 3D resolution Auto: render at 1.5 times the size the 3D is shown at (at
- * least 2x, at most what the GPU holds), so it is never stretched and the
- * extra detail smooths the edges. Changes after the size has stayed the same
+ * least 2x, at most what the GPU holds; the extra 1.5 only up to 6x), so it is
+ * never stretched and the extra detail smooths the edges. Changes after the size has stayed the same
  * for half a second (resizing a window doesn't rebuild it every frame). */
 static void auto_scale(void) {
     if (!g_res_auto || g_classic || getenv("DQIX_SCALE3D")) return;
@@ -2226,7 +2336,9 @@ static void auto_scale(void) {
         }
     }
     int want = (int)ceilf(need * 1.5f - 0.05f), top = gl_render_max_scale();
-    if (want < 2) want = 2;
+    int sharp = (int)ceilf(need - 0.05f);                        /* (the size it's shown at: never less) */
+    if (want > 6 && want > sharp) want = sharp > 6 ? sharp : 6;  /* the extra 1.5 only up to 6x: fullscreen at 1080p asked 9x, */
+    if (want < 2) want = 2;                                       /* 2.25 times the pixels, too slow for a handheld's GPU (#84) */
     if (want > top) want = top;
     static int pending, frames;
     if (want == gl_render_scale()) { pending = 0; frames = 0; return; }
@@ -2333,6 +2445,47 @@ static void present_gl(void) {
         const uint8_t* m = ingame_menu_draw(w, h, 0);
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
+        { void mod_hud_invalidate(void); mod_hud_invalidate(); }    /* (the layer is the menu's now: the overlay sends its own again afterwards) */
+    }
+    else {                                                        /* a short message (a snapshot taken), or else the battle overlay */
+        int tvis; const uint8_t* t = ingame_toast_draw(w, h, &tvis);
+        if (tvis) {
+            if (t) gl_set_overlay(t, w, h);
+            v.overlay = 1;
+            { void mod_hud_invalidate(void); mod_hud_invalidate(); }  /* (the layer is the message's now) */
+        } else {                                                  /* the battle overlay (mod_hud.c): life bars, status icons, the Effects button */
+        const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown);
+        int hmx = -1, hmy = -1, hww = 0, hwh = 0, hdown = 0, hside = 0, hshown = 0;
+        uint32_t hb = SDL_GetMouseState(&hmx, &hmy); SDL_GetWindowSize(g_win, &hww, &hwh);
+        if (SDL_GetMouseFocus() == g_win && hww > 0 && hwh > 0) { hmx = hmx * w / hww; hmy = hmy * h / hwh; hdown = (hb & SDL_BUTTON_LMASK) != 0; } else hmx = hmy = -1;
+        int hwhich = g_gl ? gl_wide_shown(&hside) : -1;
+        if (hwhich < 0) { uint16_t hpw; memcpy(&hpw, &g_io[0x304], 2); hwhich = (hpw >> 15) ? 0 : 1; hside = 0; }   /* (not composed wide: the screen with the 3D) */
+        float hlay[10] = { v.ox, v.oy, v.sc, v.top[0], v.top[1], v.top[2], v.top[3], v.topx[0], v.topx[1], hwhich == 0 ? (float)hside : -1.0f };
+        const uint8_t* hm = mod_hud_draw(w, h, hlay, hmx, hmy, hdown, &hshown);
+        if (hm) gl_set_overlay(hm, w, h);
+        if (hshown) v.overlay = 1;
+        }
+    }
+    {   /* Mods: the enemy info panel during battles */
+        {   /* the panel stays right of a screen on the left of the window that isn't the whole width (the small
+             * screen in widescreen's top left corner, the left one side by side) */
+            int left = 0;
+            for (int i = 0; i < 2; i++) {
+                const float* q = i ? v.bot : v.top;
+                float x = v.ox + q[0] * v.sc, y = v.oy + q[1] * v.sc, qw = q[2] * v.sc;
+                if (qw > 1 && x < w * 0.25f && y < h * 0.5f && x + qw < w * 0.75f && (int)(x + qw) > left) left = (int)(x + qw);
+            }
+            enemy_info_left(left);
+        }
+        enemy_info_opacity((float)g_small_opacity / 100.0f);      /* (its background, if enemy_info.ini says so) */
+        battle_log_opacity((float)g_small_opacity / 100.0f);      /* (the same, if battle_log.ini says so) */
+        int r[4]; const uint8_t* e = enemy_info_draw(w, h, r);
+        if (e) { int lw, lh; enemy_info_layer_size(&lw, &lh); gl_set_info(e, lw, lh); }
+        for (int i = 0; i < 4; i++) v.info[i] = (float)r[i];
+        int lr[4] = { 0, 0, 0, 0 };                             /* the battle log in the same corner, unless the enemy info is up */
+        const uint8_t* lg = r[2] > 0 ? NULL : battle_log_draw(w, h, lr);
+        if (lg) { int lw, lh; battle_log_layer_size(&lw, &lh); gl_set_log(lg, lw, lh); }
+        for (int i = 0; i < 4; i++) v.log[i] = (float)lr[i];
     }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
         int r[4]; const uint8_t* c = chat_draw(w, h, r);
@@ -2430,6 +2583,7 @@ static void menu_sync(void) {
     int wide = g_wide && g_gl && !g_side_by_side;
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
+    menu_check(MI_AR_OVERLAY, g_battle_overlay);
     menu_check(MI_COUNT_ME, g_count_me);
     menu_check(MI_RESEARCH, g_research);
     menu_check(MI_TURBO, g_turbo);
@@ -2455,6 +2609,9 @@ static void menu_sync(void) {
     for (int i = MI_TEXPACK; i <= MI_TEXFOLDER; i++) menu_enable(i, g_gl != 0);
     menu_check(MI_MUSPACK, g_mus_pack); menu_check(MI_MUSNAMES, g_mus_names);
     menu_check(MI_TRANSMOG, g_transmog);
+    menu_check(MI_ENEMYINFO, g_enemy_info);
+    menu_check(MI_BATTLELOG, g_battle_log);
+    menu_check(MI_EIREVEAL, enemy_info_reveal_all());
     menu_check(MI_FREECAM, g_free_cam);
     menu_check(MI_NOZOOM, g_no_zoom);
     for (int i = MI_CH_FIRST; i <= MI_CH_LAST; i++) { menu_check(i, cheats_checked(i)); menu_enable(i, cheats_available() || i == MI_CH_HELP); }
@@ -2479,6 +2636,9 @@ static void menu_sync(void) {
     for (int i = 0; i < 3; i++) { menu_check(MI_SSIZE0 + i, g_small_size == i); menu_enable(MI_SSIZE0 + i, g_gl && !g_wide_dyn); }
     menu_check(MI_MUTE, g_mute);
     menu_enable(MI_RESET, !session_requested());
+    {   int ok = !sn_blocked();                                   /* Snapshots: not while playing with others (loading one would put the players out of step) */
+        menu_enable(MI_SNAP_SAVE, ok); menu_enable(MI_SNAP_LOAD, ok); menu_enable(MI_SNAPS, ok && g_gl); menu_enable(MI_SNAP_UNDO, ok);
+        menu_enable(MI_SNAP_AUTO, ok); menu_check(MI_SNAP_AUTO, g_snap_auto && ok); }
     menu_check(MI_TWO, g_two && !g_side_by_side && g_gl); menu_enable(MI_TWO, g_gl);
     menu_check(MI_SWAP, g_swap && !wide); menu_enable(MI_SWAP, !wide);
     for (int i = 0; i < 4; i++) { menu_check(MI_OPACITY1 + i, g_small_opacity == 100 - 25 * i); menu_enable(MI_OPACITY1 + i, g_gl); }
@@ -2509,6 +2669,7 @@ static const char* CONTROLS_TEXT =
     "Widescreen's small screen: K corner (right stick click)   I size   O opacity (left stick click)\n"
     "Tab fast forward (on/off)   P pause   Ctrl+R reset (controller: hold Start+Select+L+R)   - / = volume\n"
     "F5 Classic / Enhanced   F4 3D resolution   F6 DS Lite screen   F7 DS Lite console   F8 actual size   F3 window size\n"
+    "Ctrl+F5 take a snapshot   Ctrl+F7 load it   Ctrl+Shift+F5 all snapshots (Game > Snapshots)\n"
     "F11 or Alt+Enter fullscreen (mouse at the top: menu bar)   F12 screenshot   F10 bug report   ` in-game menu   Esc leave fullscreen (in a window: the in-game menu)\n"
     "In fullscreen, double-click outside the touch screen to go back to the window.";
 
@@ -2557,6 +2718,18 @@ static int ingame_dialog_run(const char* title, const char* text, const char* co
     busy = 0;
     return r;
 }
+/* The mouse wheel over the battle log panel scrolls it (3 lines a notch, up: older); 1 if it was over it. */
+static int battle_log_wheel(int notches) {
+    int r[4];
+    if (!notches || !g_win || !battle_log_shown(r) || r[2] <= 0) return 0;
+    int mx, my, ww, wh, dw, dh;
+    SDL_GetMouseState(&mx, &my); SDL_GetWindowSize(g_win, &ww, &wh); SDL_GL_GetDrawableSize(g_win, &dw, &dh);
+    if (ww <= 0 || wh <= 0) return 0;
+    mx = mx * dw / ww; my = my * dh / wh;                       /* (the panel's place is in the drawable's pixels) */
+    if (mx < r[0] || mx >= r[0] + r[2] || my < r[1] || my >= r[1] + r[3]) return 0;
+    battle_log_scroll(notches * 3);
+    return 1;
+}
 static int choice_any(const char* title, const char* text, const char* const* b, int n, int def, int cancel, const char* check, int* checked) {
     int r = ingame_dialog_run(title, text, b, n, def, cancel, check, checked);
     return r != -2 ? r : choice_box(g_win, title, text, b, n, def, cancel, check, checked);
@@ -2569,9 +2742,11 @@ static void shot_for_tests(const char* stem) {
     uint8_t* rgb = gl_read_window(w, h); char path[40]; snprintf(path, sizeof path, "%s%02d.ppm", stem, k++);
     FILE* f = fopen(path, "wb"); if (f) { fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 1, (size_t)w * h * 3, f); fclose(f); } free(rgb);
 }
+static const uint32_t* (*g_list_picture)(int row, int* w, int* h);   /* set by the caller: a picture beside the list */
 static int list_run(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) {
     if (!g_gl || !g_win || g_hidden) return -3;
     ingame_list_begin(title, items, rights, n, sel, foot);
+    if (g_list_picture) ingame_list_picture(g_list_picture);
     if (getenv("DQIX_MENU_TEST")) { int a = 0; shot_for_tests("list"); ingame_menu_key(SDL_SCANCODE_ESCAPE, &a); return -1; }   /* tests: seen, then back */
     int r;
     while ((r = ingame_list_result()) == -2) {
@@ -2617,6 +2792,15 @@ static int is_save_name(const char* n) {
     return !strcasecmp(e, ".sav") || !strcasecmp(e, ".dsv") || !strcasecmp(e, ".bin");
 #endif
 }
+/* The files browse() lists: saves, or (g_browse_ext set) files with that ending (".txt": outfits). */
+static const char* g_browse_ext;
+static int browse_wants(const char* name) {
+    if (!g_browse_ext) return is_save_name(name);
+    size_t l = strlen(name), e = strlen(g_browse_ext);
+    if (l <= e) return 0;
+    for (size_t i = 0; i < e; i++) if (tolower((unsigned char)name[l - e + i]) != tolower((unsigned char)g_browse_ext[i])) return 0;
+    return 1;
+}
 static int list_folder(const char* dir, DirEnt* out, int max, int folders_only) {
     int n = 0;
 #ifdef _WIN32
@@ -2626,7 +2810,7 @@ static int list_folder(const char* dir, DirEnt* out, int max, int folders_only) 
     do {
         if (fd.name[0] == '.' || (fd.attrib & (_A_HIDDEN | _A_SYSTEM))) continue;
         int d = (fd.attrib & _A_SUBDIR) != 0;
-        if (!d && (folders_only || !is_save_name(fd.name))) continue;
+        if (!d && (folders_only || !browse_wants(fd.name))) continue;
         if (n < max) { snprintf(out[n].name, sizeof out[n].name, "%s", fd.name); out[n].dir = d; out[n].size = (long long)fd.size; n++; }
     } while (_findnext(h, &fd) == 0);
     _findclose(h);
@@ -2639,7 +2823,7 @@ static int list_folder(const char* dir, DirEnt* out, int max, int folders_only) 
         char p[1300]; snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
         struct stat st; if (stat(p, &st) != 0) continue;
         int isd = S_ISDIR(st.st_mode);
-        if (!isd && (folders_only || !is_save_name(e->d_name))) continue;
+        if (!isd && (folders_only || !browse_wants(e->d_name))) continue;
         if (n < max) { snprintf(out[n].name, sizeof out[n].name, "%s", e->d_name); out[n].dir = isd; out[n].size = (long long)st.st_size; n++; }
     }
     closedir(d);
@@ -2681,7 +2865,8 @@ static int browse(const char* title, int folder, char* out, size_t outn) {
         for (int i = 0; i < n; i++) { items[i] = itxt[i]; rights[i] = rtxt[i]; }
         char t[1200]; snprintf(t, sizeof t, "%s: %s", title, dir);
         int r = list_run(t, items, rights, n, folder ? 0 : (n > 5 ? 5 : 0), folder ? "A / Enter: open a folder, or Save it here     B / Esc: cancel"
-                                                                            : "A / Enter: open a folder or choose a save     B / Esc: cancel");
+                                                                            : g_browse_ext ? "A / Enter: open a folder or choose a file     B / Esc: cancel"
+                                                                                   : "A / Enter: open a folder or choose a save     B / Esc: cancel");
         if (r < 0) return 0;
         if (kind[r] == 4) { snprintf(out, outn, "%s", dir); return 1; }
         if (kind[r] == 1) { char* e = strrchr(dir, PATH_SEP); if (e && e > dir && !(e == dir + 2 && dir[1] == ':')) *e = 0; else if (e) e[1] = 0; continue; }
@@ -3009,10 +3194,7 @@ static void file_url(char* out, size_t n, const char* path) {
 static void open_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
-    char cmd[MAX_PATH + 40]; snprintf(cmd, sizeof cmd, "explorer.exe \"%s\"", full);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    ShellExecuteA(NULL, "open", full, NULL, NULL, SW_SHOWNORMAL);   /* (not explorer.exe started by hand: see update.c) */
 #else
     char url[2200]; file_url(url, sizeof url, path); SDL_OpenURL(url);
 #endif
@@ -3021,10 +3203,8 @@ static void show_in_folder(const char* path) {
 #ifdef _WIN32
     char full[MAX_PATH]; if (!GetFullPathNameA(path, sizeof full, full, NULL)) return;
     for (char* p = full; *p; p++) if (*p == '/') *p = '\\';
-    char cmd[MAX_PATH + 40]; snprintf(cmd, sizeof cmd, "explorer.exe /select,\"%s\"", full);
-    STARTUPINFOA si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+    extern void menu_win32_show_file(const char* full);
+    menu_win32_show_file(full);                                    /* the folder, with the file selected */
 #else
     char dir[600]; snprintf(dir, sizeof dir, "%s", path);
     char* s = strrchr(dir, '/'); if (s) *s = 0; else snprintf(dir, sizeof dir, ".");
@@ -3176,8 +3356,9 @@ static const char RESEARCH_TEXT[] =
     "You can help just by playing. With research mode on, each time you close the game it sends us a recording of your "
     "session, so we can replay it and see how the game's code behaves. Every place you visit and everything you do helps us "
     "map more of the game, especially rare events, the post-game and anything off the beaten path.\n\n"
-    "What's sent: your button presses, and the save you started from (with your characters' names removed). Nothing else "
-    "from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
+    "What's sent: your button presses, the save you started from and ended with (with your characters' names removed), the game's "
+    "settings, which parts of the game's code ran, and which map you were on and when you were in a battle (the same as "
+    "replaying your session would show). Nothing else from your PC. It's anonymous, so sessions can't be traced back to you.\n\n"
     "You can turn research mode on or off at any time in Help > Research mode.";
 
 static int research_can_run(void) {                  /* a normal play: not a replay, a test or another player's console */
@@ -3402,6 +3583,177 @@ static int write_save_file(const char* path, const uint8_t* buf, uint32_t size) 
     int ok = fwrite(buf, 1, size, f) == size;
     return fclose(f) == 0 && ok;
 }
+/* ---------------------------------------------------------------- Snapshots (snapshot.h)
+ * <game folder>/snapshots/<save name>/slot1..8, auto1..3 and undo.dqxs: each save slot has its own, so a snapshot always goes with
+ * the adventure it was made in. Taken and loaded by the emulation at the next moment both CPUs wait (a few frames); this side asks,
+ * and says what came of it. The game's save file is never touched. */
+enum { SN_SLOTS = 8, SN_AUTOS = 3, SN_UNDO = SN_SLOTS + SN_AUTOS, SN_N };
+static SnapInfo* g_sn_info;                                   /* each one's header and preview (sn_scan) */
+static unsigned char g_sn_have[SN_N];
+static int g_sn_scanned;
+static int g_sn_quiet;                                        /* the take that was asked for is an automatic one: no message */
+static uint64_t g_sn_auto_at;                                 /* the frame the next automatic snapshot is due at */
+
+static int sn_blocked(void) { return session_requested() || session_running() || g_hidden; }
+static void sn_say(const char* title, const char* fmt, ...) {
+    char t[300]; va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof t, fmt, ap); va_end(ap);
+    notice("%s: %s", title, t);
+    if (g_win && g_gl) ingame_toast(title, t, 3000);
+}
+static void sn_stem(char* out, size_t n) {                    /* "dqix" for dqix.sav, "dqix-slot2" for the second adventure */
+    const char* p = slots_boot_path(); const char* a = strrchr(p, '/'); const char* b = strrchr(p, '\\');
+    if (b > a) a = b;
+    snprintf(out, n, "%s", a ? a + 1 : p);
+    char* d = strrchr(out, '.'); if (d) *d = 0;
+    if (!out[0]) snprintf(out, n, "dqix");
+}
+static void sn_path(int e, char* out, size_t n) {
+    char stem[200]; sn_stem(stem, sizeof stem);
+    if (e == SN_UNDO) snprintf(out, n, "snapshots/%s/undo.dqxs", stem);
+    else if (e >= SN_SLOTS) snprintf(out, n, "snapshots/%s/auto%d.dqxs", stem, e - SN_SLOTS + 1);
+    else snprintf(out, n, "snapshots/%s/slot%d.dqxs", stem, e + 1);
+}
+static void sn_mkdirs(void) {
+    char stem[200], d[400]; sn_stem(stem, sizeof stem); snprintf(d, sizeof d, "snapshots/%s", stem);
+#ifdef _WIN32
+    _mkdir("snapshots"); _mkdir(d);
+#else
+    mkdir("snapshots", 0755); mkdir(d, 0755);
+#endif
+}
+static const char* sn_name(int e) {
+    static char b[SN_N][40];
+    if (e == SN_UNDO) snprintf(b[e], sizeof b[e], "the undo snapshot");
+    else if (e >= SN_SLOTS) snprintf(b[e], sizeof b[e], "automatic snapshot %d", e - SN_SLOTS + 1);
+    else snprintf(b[e], sizeof b[e], "slot %d", e + 1);
+    return b[e];
+}
+static int sn_entry_of(const char* path) {                    /* the entry a file name is, or -1 */
+    const char* b = strrchr(path, '/'); const char* c = strrchr(path, '\\'); if (c > b) b = c; b = b ? b + 1 : path;
+    int n; if (sscanf(b, "slot%d.dqxs", &n) == 1 && n >= 1 && n <= SN_SLOTS) return n - 1;
+    if (sscanf(b, "auto%d.dqxs", &n) == 1 && n >= 1 && n <= SN_AUTOS) return SN_SLOTS + n - 1;
+    if (!strcmp(b, "undo.dqxs")) return SN_UNDO;
+    return -1;
+}
+static void sn_scan(void) {
+    if (g_sn_scanned) return;
+    if (!g_sn_info) g_sn_info = calloc(SN_N, sizeof *g_sn_info);
+    if (!g_sn_info) return;
+    for (int e = 0; e < SN_N; e++) { char p[1100]; sn_path(e, p, sizeof p); g_sn_have[e] = rt_snap_info(p, &g_sn_info[e]) == NULL; }
+    g_sn_scanned = 1;
+}
+static void sn_when(int e, char* out, size_t n) {
+    time_t t = (time_t)g_sn_info[e].when; struct tm* lt = localtime(&t);
+    if (lt) strftime(out, n, "%b %d, %H:%M", lt); else snprintf(out, n, "?");
+}
+static void sn_take(int e, int quiet) {
+    if (sn_blocked()) { sn_say("Snapshots", "not possible while playing with others"); return; }
+    char p[1100]; sn_mkdirs(); sn_path(e, p, sizeof p);
+    g_sn_quiet = quiet; snapshot_take(p);
+}
+static void sn_load(int e) {
+    if (sn_blocked()) { sn_say("Snapshots", "not possible while playing with others"); return; }
+    g_sn_scanned = 0; sn_scan();
+    if (!g_sn_info || !g_sn_have[e]) { sn_say("Snapshots", e == SN_UNDO ? "nothing to undo yet" : "%s is empty (Ctrl+F5 takes a snapshot)", sn_name(e)); return; }
+    char p[1100], u[1100]; sn_mkdirs(); sn_path(e, p, sizeof p); sn_path(SN_UNDO, u, sizeof u);
+    snapshot_load(p, e == SN_UNDO ? NULL : u);               /* (every load first keeps the game as it is: Undo goes back) */
+}
+/* once a frame: the answer to what was asked, the block while playing with others, and the automatic snapshots */
+static void sn_frame(void) {
+    snapshot_block(sn_blocked());
+    { static int was = -1; int b = sn_blocked(); if (b != was) { was = b; menu_sync(); } }   /* (the menu is made before a session is known: grey the items once it is) */
+    static unsigned seen; SnapResult r; unsigned seq = snapshot_result(&r);
+    if (seq != seen) {
+        seen = seq; g_sn_scanned = 0;
+        int e = sn_entry_of(r.path);
+        if (r.kind == 1 && r.ok) { if (!g_sn_quiet) sn_say("Snapshot taken", "the game as it is now is in %s", e >= 0 ? sn_name(e) : "a file"); g_sn_quiet = 0; }
+        else if (r.kind == 1) { g_sn_quiet = 0; sn_say("Snapshot not taken", "%s", r.msg); }
+        else if (r.kind == 2 && r.ok) {
+            sn_say("Snapshot loaded", "%s. %s", e >= 0 ? sn_name(e) : "a file", e == SN_UNDO ? "Back to before the last load." : "Game > Snapshots > Undo goes back.");
+            if (rom_is_eur()) settings_save();                /* (the snapshot's language is the game's now) */
+            g_sn_auto_at = g_frame + 5 * 60 * 60; menu_sync();
+        } else if (r.kind == 2 || r.kind == 0) {
+            if (g_win) { const char* ok[1] = { "OK" }; choose("Snapshot", r.msg, ok, 1, 0, 0); }
+            else LOG_WARN("snapshot: %s\n", r.msg);
+        }
+    }
+    if (g_snap_auto && g_win && !sn_blocked() && !snapshot_busy()) {
+        if (!g_sn_auto_at || g_sn_auto_at > g_frame + 5 * 60 * 60) g_sn_auto_at = g_frame + 5 * 60 * 60;
+        if (g_frame >= g_sn_auto_at) {
+            g_sn_auto_at = g_frame + 5 * 60 * 60;
+            g_sn_scanned = 0; sn_scan();
+            int pick = SN_SLOTS;                              /* an empty one, else the oldest of the three */
+            for (int i = SN_SLOTS; i < SN_SLOTS + SN_AUTOS; i++) {
+                if (!g_sn_have[i]) { pick = i; break; }
+                if (g_sn_have[pick] && g_sn_info[i].when < g_sn_info[pick].when) pick = i;
+            }
+            sn_take(pick, 1);
+        }
+    }
+}
+static const uint32_t* sn_picture(int row, int* w, int* h) {
+    if (!g_sn_info || row < 0 || row >= SN_N || !g_sn_have[row]) return NULL;
+    *w = SNAP_PREV_W; *h = SNAP_PREV_H; return g_sn_info[row].preview;
+}
+static void snapshots_window(void) {
+    if (sn_blocked()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", "Snapshots are not possible while playing with others (loading one would put the players out of step).", g_win); return; }
+    if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", "The list of snapshots is inside the game window (Enhanced mode). Ctrl+F5 and Ctrl+F7 take and load the quick snapshot anywhere.", g_win); return; }
+    int sel = g_snap_slot - 1;
+    for (;;) {
+        g_sn_scanned = 0; sn_scan();
+        static char itxt[SN_N][120], rtxt[SN_N][40]; const char* items[SN_N]; const char* rights[SN_N];
+        for (int e = 0; e < SN_N; e++) {
+            char when[40] = ""; if (g_sn_have[e]) sn_when(e, when, sizeof when);
+            if (e == SN_UNDO) snprintf(itxt[e], sizeof itxt[e], "Undo:  %s", g_sn_have[e] ? when : "nothing yet (the game as it was before the last load)");
+            else if (e >= SN_SLOTS) snprintf(itxt[e], sizeof itxt[e], "Automatic %d:  %s", e - SN_SLOTS + 1, g_sn_have[e] ? when : "empty");
+            else snprintf(itxt[e], sizeof itxt[e], "Slot %d:  %s", e + 1, g_sn_have[e] ? when : "empty");
+            snprintf(rtxt[e], sizeof rtxt[e], "%s", e == g_snap_slot - 1 ? "quick slot" : "");
+            items[e] = itxt[e]; rights[e] = rtxt[e];
+        }
+        g_list_picture = sn_picture;
+        int r = list_run("Snapshots: the game as it was at a moment", items, rights, SN_N, sel, "A / Enter: choose     B / Esc: back");
+        g_list_picture = NULL;
+        if (r < 0) return;
+        sel = r;
+        enum { A_LOAD, A_TAKE, A_QUICK, A_DELETE, A_BACK };
+        const char* opt[5]; int act[5], k = 0;
+#define OPT(a, t) do { opt[k] = t; act[k] = a; k++; } while (0)
+        if (g_sn_have[r]) OPT(A_LOAD, "Load it (the game as it is now is kept: Undo)");
+        if (r < SN_SLOTS) { OPT(A_TAKE, g_sn_have[r] ? "Replace it with the game as it is now" : "Take a snapshot here"); if (r != g_snap_slot - 1) OPT(A_QUICK, "Make this the quick slot (Ctrl+F5 / Ctrl+F7)"); }
+        if (g_sn_have[r]) OPT(A_DELETE, "Delete it");
+        OPT(A_BACK, "Back");
+#undef OPT
+        char title[100]; snprintf(title, sizeof title, "%s", itxt[r]);
+        g_list_picture = sn_picture;
+        int c = list_run(title, opt, NULL, k, 0, "A / Enter: choose     B / Esc: back");
+        g_list_picture = NULL;
+        if (c < 0 || act[c] == A_BACK) continue;
+        char text[300], p[1100]; sn_path(r, p, sizeof p);
+        switch (act[c]) {
+        case A_LOAD: sn_load(r); return;
+        case A_TAKE:
+            if (g_sn_have[r]) { snprintf(text, sizeof text, "Replace the snapshot in %s (made %s) with the game as it is now?", sn_name(r), itxt[r] + strcspn(itxt[r], ":") + 3);
+                                if (!ask_yes("Snapshots", text, "Replace")) break; }
+            sn_take(r, 0); return;
+        case A_QUICK: g_snap_slot = r + 1; settings_save(); sn_say("Snapshots", "the quick slot is %s", sn_name(r)); break;
+        case A_DELETE:
+            snprintf(text, sizeof text, "Delete the snapshot in %s? (Your save file is not touched.)", sn_name(r));
+            if (ask_yes("Snapshots", text, "Delete")) { remove(p); g_sn_scanned = 0; }
+            break;
+        }
+    }
+}
+static const char* SNAP_HELP =
+    "A snapshot is the whole game as it is at one moment, kept in a file (like an emulator's save state). Take one at any time, then come back to exactly that moment later: "
+    "the picture, the music, the battle, everything.\n\n"
+    "Ctrl+F5 takes a snapshot into the quick slot, Ctrl+F7 loads it again. Game > Snapshots > All snapshots (Ctrl+Shift+F5) shows 8 slots with a picture of each, "
+    "3 automatic ones (one every 5 minutes of play, when the automatic snapshot is on) and Undo: every load first keeps the game as it was.\n\n"
+    "Your save file is never part of a snapshot: loading one never changes it, and saving at a save point works as usual afterwards. A snapshot goes with the adventure "
+    "(save slot) it was made in, and only loads in the same version of the game and the same game (USA / Europe): then it also loads on another computer (copy the "
+    "folder snapshots\\<save name> from the game's folder).\n\n"
+    "A snapshot is taken at the next moment the game is idle (a fraction of a second), and not while the game uses the wireless connection. "
+    "Not possible while playing with others (Wireless > Play with friends far away): there everyone's game must be the same.";
+
 static void slot_label(int n, char* out, size_t sz) {
     SlotInfo si; slot_info(n, &si);
     const char* nm = slot_name(n);
@@ -3830,10 +4182,465 @@ static void preset_apply(int id) {
                                         "Classic, the DS shown", "Classic, side by side", "Classic, small screen in the corner", "Classic, two monitors" };
     notice("%s", NAME[id - MI_P_BASIC]);
 }
+/* Once, after an old transmog.ini became outfits (transmog.c). */
+static void transmog_converted_message(void) {
+    char where[600], msg[1000], range[16];
+    int n = transmog_converted(where, sizeof where);
+    if (!n) return;
+    if (n > 1) snprintf(range, sizeof range, "s 1-%d", n); else snprintf(range, sizeof range, " 1");
+    snprintf(msg, sizeof msg, "Transmog has outfits now. The looks from your transmog.ini became outfit%s, worn by the same "
+             "characters (Mods > Outfits).\n\nThe old file was renamed %s%s and isn't used anymore: delete it whenever you like.\n\n"
+             "Mods > How transmog works explains the rest.", range, where, strpbrk(where, "/\\") ? "" : " (next to the game)");
+    info_box(SDL_MESSAGEBOX_INFORMATION, "Transmog outfits", msg, g_win);
+}
+/* Mods > Outfits: up to TM_OUTFITS looks, each in a file of its own (transmog.h), built like the save
+ * slots: choose one, then make it, put it on a party member, change a piece from a list of the game's
+ * items, save a party member's looks in it, edit, name, import, export or empty it. wearing.ini keeps
+ * who wears which. */
+static void outfit_label(int n, const TmOutfit* o, int exists, char* out, size_t sz) {
+    if (!exists) { snprintf(out, sz, "%d   (empty)", n); return; }
+    snprintf(out, sz, "%d   %s", n, o->name[0] ? o->name : "(no name)");
+}
+static const int TM_ORDER[TM_SLOTS] = { 4, 0, 2, 1, 3, 5, 6, 7 };   /* head, torso, arms, legs, feet, weapon, shield, accessory */
+static void outfit_summary(int n, const TmOutfit* o, char* out, size_t sz) {
+    char who[120]; transmog_worn_by(n, who, sizeof who);
+    out[0] = 0; size_t w = 0; int k = 0;
+    if (who[0]) w = (size_t)snprintf(out, sz, "on %s   ", who);
+    for (int s = 0; s < TM_SLOTS; s++) k += o->look[s] != -1;
+    if (!k) snprintf(out + w, w < sz ? sz - w : 0, "all as worn");
+    else if (k == TM_SLOTS) snprintf(out + w, w < sz ? sz - w : 0, "every slot");
+    else for (int i = 0, j = 0; i < TM_SLOTS && w < sz; i++) {
+        int s = TM_ORDER[i];
+        if (o->look[s] != -1) w += (size_t)snprintf(out + w, sz - w, "%s%s", j++ ? ", " : "", g_tm_slot_names[s]);
+    }
+}
+/* which party member (0..3), or -1; names: the party's, for the list; each with the outfit they wear */
+static int pick_member(const char* title, uint8_t names[TM_PARTY][17]) {
+    static char lab[TM_PARTY][40], rgt[TM_PARTY][40]; const char* items[TM_PARTY]; const char* rights[TM_PARTY]; int idx[TM_PARTY], n = 0;
+    for (int k = 0; k < TM_PARTY; k++) {
+        if (!transmog_party_name(k, names[k])) continue;
+        snprintf(lab[n], sizeof lab[n], "%d   %s", k + 1, (const char*)names[k]);
+        int w = transmog_wearing(names[k]);
+        if (w) snprintf(rgt[n], sizeof rgt[n], "wears outfit %d", w); else rgt[n][0] = 0;
+        items[n] = lab[n]; rights[n] = rgt[n]; idx[n] = k; n++;
+    }
+    if (!n) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "There is no party yet: load your adventure first.", g_win); return -1; }
+    int r = list_run(title, items, rights, n, 0, "A / Enter: choose     B / Esc: back");
+    return r < 0 ? -1 : idx[r];
+}
+static void outfit_changed(void) { transmog_load(NULL); transmog_refresh(); }   /* an outfit's file changed: whoever wears it too */
+
+/* The game's equipment by slot, with names (transmog_items.txt, written from the ROM in the game's language). */
+typedef struct { int id; char name[60]; } TmItem;
+static TmItem* g_tm_items; static int g_tm_nitems, g_tm_items_lang = -1;
+static int tm_items_load(void) {
+    if (g_tm_items_lang == g_fw_language && g_tm_nitems) return g_tm_nitems;
+    if (transmog_write_items(TM_DIR "/transmog_items.txt", g_fw_language) < 0) return 0;
+    FILE* f = fopen(TM_DIR "/transmog_items.txt", "r");
+    if (!f) return 0;
+    free(g_tm_items); g_tm_items = NULL; g_tm_nitems = 0; int cap = 0;
+    char line[300];
+    while (fgets(line, sizeof line, f)) {
+        int id, k = 0;
+        if (sscanf(line, " %d %n", &id, &k) != 1 || id < 12000) continue;
+        if (g_tm_nitems == cap) { cap = cap ? cap * 2 : 1024; TmItem* t = realloc(g_tm_items, sizeof *t * (size_t)cap); if (!t) break; g_tm_items = t; }
+        TmItem* it = &g_tm_items[g_tm_nitems++];
+        it->id = id; snprintf(it->name, sizeof it->name, "%s", line + k); it->name[strcspn(it->name, "\r\n")] = 0;
+    }
+    fclose(f);
+    g_tm_items_lang = g_fw_language;
+    return g_tm_nitems;
+}
+static const char* tm_item_name(int id) {
+    for (int i = 0; i < g_tm_nitems; i++) if (g_tm_items[i].id == id) return g_tm_items[i].name;
+    return "";
+}
+static const char* tm_name_for(int id) { return tm_items_load() ? tm_item_name(id) : NULL; }   /* for the outfit files */
+/* What was ignored in an outfit file: "head = 13621: Debora's dress is a torso piece, not a head piece". */
+static int outfit_bad_text(const TmOutfit* o, char* out, size_t sz) {
+    size_t w = 0; int k = 0; out[0] = 0;
+    for (int i = 0; i < TM_SLOTS && w < sz; i++) {
+        int s = TM_ORDER[i], v = o->bad[s];
+        if (!v) continue;
+        int is = transmog_item_slot(v); const char* nm = is >= 0 ? tm_item_name(v) : "";
+        if (is >= 0 && is != s && nm[0]) w += (size_t)snprintf(out + w, sz - w, "\n%s = %d: %s is a %s piece, not a %s piece",
+                                                        g_tm_slot_names[s], v, nm, g_tm_slot_names[is], g_tm_slot_names[s]);
+        else if (is >= 0 && is != s) w += (size_t)snprintf(out + w, sz - w, "\n%s = %d: a %s number, not a %s one",
+                                                        g_tm_slot_names[s], v, g_tm_slot_names[is], g_tm_slot_names[s]);
+        else w += (size_t)snprintf(out + w, sz - w, "\n%s = %d: there is no such %s piece in this game",
+                                   g_tm_slot_names[s], v, g_tm_slot_names[s]);
+        k++;
+    }
+    return k;
+}
+/* The outfit files edited outside the game: what in them was ignored is said once, then each is written
+ * again the game's way (the ignored lines: worn). */
+static void outfits_check(void) {
+    char msg[3000]; size_t w = 0; msg[0] = 0;
+    for (int n = 1; n <= TM_OUTFITS; n++) {
+        char p[600], bad[800]; TmOutfit o; transmog_outfit_path(n, p, sizeof p);
+        if (!transmog_outfit_read(p, &o)) continue;
+        if (outfit_bad_text(&o, bad, sizeof bad) && w < sizeof msg)
+            w += (size_t)snprintf(msg + w, sizeof msg - w, "%sOutfit %d (%s):%s", w ? "\n\n" : "", n, o.name, bad);
+        transmog_outfit_tidy(p);
+    }
+    if (w && g_gl && g_win && !g_hidden) {
+        char full[3300];
+        snprintf(full, sizeof full, "Some lines in your outfit files can't be used, so those slots show what is really worn:\n\n%s\n\n"
+                 "Mods > Outfits > Change a piece lists only what fits each slot.", msg);
+        info_box(SDL_MESSAGEBOX_WARNING, "Outfits", full, g_win);
+    }
+}
+static void look_text(int look, char* out, size_t sz) {
+    if (look == -1) snprintf(out, sz, "as worn");
+    else if (look == TM_EMPTY) snprintf(out, sz, "nothing");
+    else { const char* nm = tm_item_name(look); snprintf(out, sz, "%s%s(%d)", nm, nm[0] ? "  " : "", look); }
+}
+/* Change a piece: a slot, then the look from the list of the game's items of that slot. */
+static void outfit_pieces(int n, const char* path, TmOutfit* o) {
+    tm_items_load();
+    static const int LO[TM_SLOTS] = { 13000, 16000, 14000, 17000, 12000, 19000, 21000, 18000 };   /* (transmog.c's slots) */
+    static const int HI[TM_SLOTS] = { 13999, 16999, 15999, 17999, 12999, 20999, 21999, 18999 };
+    int sel = 0;
+    for (;;) {
+        static char lab[TM_SLOTS][24], rgt[TM_SLOTS][90]; const char* items[TM_SLOTS]; const char* rights[TM_SLOTS];
+        for (int i = 0; i < TM_SLOTS; i++) {
+            int s = TM_ORDER[i];
+            snprintf(lab[i], sizeof lab[i], "%s", g_tm_slot_names[s]);
+            look_text(o->look[s], rgt[i], sizeof rgt[i]);
+            items[i] = lab[i]; rights[i] = rgt[i];
+        }
+        char title[120], dflt[24]; snprintf(dflt, sizeof dflt, "Outfit %d", n);
+        if (!strcmp(o->name, dflt) || !o->name[0]) snprintf(title, sizeof title, "Outfit %d: change a piece", n);
+        else snprintf(title, sizeof title, "Outfit %d, %s: change a piece", n, o->name);
+        int r = list_run(title, items, rights, TM_SLOTS, sel, "A / Enter: choose its look     B / Esc: back");
+        if (r < 0) return;
+        sel = r;
+        int s = TM_ORDER[r];
+        int cnt = 2; for (int i = 0; i < g_tm_nitems; i++) cnt += g_tm_items[i].id >= LO[s] && g_tm_items[i].id <= HI[s];
+        const char** li = malloc(sizeof *li * (size_t)cnt); const char** lr = malloc(sizeof *lr * (size_t)cnt);
+        int* val = malloc(sizeof *val * (size_t)cnt); char (*num)[8] = malloc(sizeof *num * (size_t)cnt);
+        if (!li || !lr || !val || !num) { free(li); free(lr); free(val); free(num); return; }
+        int k = 0, cur = 0;
+        li[k] = "As worn (what is really worn shows)"; lr[k] = ""; val[k++] = -1;
+        li[k] = "Nothing (as if nothing were worn there)"; lr[k] = ""; val[k++] = TM_EMPTY;
+        for (int i = 0; i < g_tm_nitems; i++) {
+            if (g_tm_items[i].id < LO[s] || g_tm_items[i].id > HI[s]) continue;
+            snprintf(num[k], sizeof num[k], "%d", g_tm_items[i].id);
+            li[k] = g_tm_items[i].name; lr[k] = num[k]; val[k] = g_tm_items[i].id; k++;
+        }
+        for (int i = 0; i < k; i++) if (val[i] == o->look[s]) cur = i;
+        char t2[120]; snprintf(t2, sizeof t2, "Outfit %d: the look for %s", n, g_tm_slot_names[s]);
+        int c = list_run(t2, li, lr, k, cur, s == 5 ? "A / Enter: wear it     B / Esc: back     (a weapon look only shows on the same kind of weapon)"
+                                                     : "A / Enter: wear it     B / Esc: back");
+        if (c >= 0) {
+            o->look[s] = (int16_t)val[c];
+            if (transmog_outfit_write(path, o)) outfit_changed();
+            else info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win);
+        }
+        free(li); free(lr); free(val); free(num);
+    }
+}
+/* a name no other outfit has: "Garen", else "Garen 2", "Garen 3"... */
+static void unique_name(int n, const char* base, char* out, size_t sz) {
+    for (int k = 1; k < 100; k++) {
+        if (k == 1) snprintf(out, sz, "%s", base); else snprintf(out, sz, "%s %d", base, k);
+        int clash = 0;
+        for (int m = 1; m <= TM_OUTFITS && !clash; m++) {
+            char p[600]; TmOutfit o; if (m == n) continue;
+            transmog_outfit_path(m, p, sizeof p);
+            clash = transmog_outfit_read(p, &o) && !strcmp(o.name, out);
+        }
+        if (!clash) return;
+    }
+}
+static void transmog_turn_on(void) { g_transmog = 1; transmog_enable(1); transmog_refresh(); settings_save(); }
+static void transmog_outfits(void) {
+    if (session_requested()) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Transmog is off while playing together.", g_win); return; }
+    if (!g_gl || !g_win || g_hidden) { info_box(SDL_MESSAGEBOX_INFORMATION, "Outfits", "Outfits are chosen inside the game window (Enhanced mode).", g_win); return; }
+    outfits_check();                                             /* the game's layout, names; what can't be used, said */
+    outfit_changed();                                            /* (outfit files edited since) */
+    int sel = 0;
+    for (;;) {
+        enum { ROWS = TM_OUTFITS + 1 };                          /* the outfits, then: take one off */
+        static char itxt[TM_OUTFITS][80], rtxt[TM_OUTFITS][200]; const char* items[ROWS]; const char* rights[ROWS];
+        TmOutfit all[TM_OUTFITS]; int have[TM_OUTFITS];
+        for (int i = 0; i < TM_OUTFITS; i++) {
+            char p[600]; transmog_outfit_path(i + 1, p, sizeof p);
+            have[i] = transmog_outfit_read(p, &all[i]);
+            outfit_label(i + 1, &all[i], have[i], itxt[i], sizeof itxt[i]);
+            if (have[i]) outfit_summary(i + 1, &all[i], rtxt[i], sizeof rtxt[i]); else rtxt[i][0] = 0;
+            items[i] = itxt[i]; rights[i] = rtxt[i];
+        }
+        items[TM_OUTFITS] = "Take a party member's outfit off"; rights[TM_OUTFITS] = "";
+        int r = list_run(g_transmog ? "Outfits: looks to put on any party member" : "Outfits (Transmog is off: Mods > Transmog shows them)",
+                         items, rights, ROWS, sel, "A / Enter: choose an outfit     B / Esc: back");
+        if (r < 0) return;
+        sel = r;
+        uint8_t names[TM_PARTY][17]; char text[600];
+        if (r == TM_OUTFITS) {
+            int m = pick_member("Take the outfit off", names);
+            if (m < 0) continue;
+            if (!transmog_wearing(names[m])) { notice("%s wears no outfit", (const char*)names[m]); continue; }
+            transmog_wear(names[m], 0);
+            notice("%s looks as they are again", (const char*)names[m]);
+            continue;
+        }
+        int n = r + 1, osel = 0;
+        char path[600]; transmog_outfit_path(n, path, sizeof path);
+        for (int stay = 1; stay;) {                                  /* this outfit's options, until Back */
+            TmOutfit o; int exists = transmog_outfit_read(path, &o);
+            char title[120]; outfit_label(n, &o, exists, title, sizeof title);
+            char who[120]; transmog_worn_by(n, who, sizeof who);
+            enum { A_NEW, A_PUT, A_OFF, A_PIECE, A_TAKE, A_EDIT, A_NAME, A_IMPORT, A_EXPORT, A_EMPTY, A_BACK };
+            const char* opt[12]; int act[12], k = 0; char offtxt[160];
+#define OPT(a, t) do { opt[k] = t; act[k] = a; k++; } while (0)
+            if (!exists) OPT(A_NEW, "Make a new outfit (everything as worn, then change pieces)");
+            if (exists) OPT(A_PUT, "Put it on a party member");
+            if (who[0]) { snprintf(offtxt, sizeof offtxt, "Take it off (%s)", who); OPT(A_OFF, offtxt); }
+            if (exists) OPT(A_PIECE, "Change a piece (choose from the game's items)");
+            OPT(A_TAKE, exists ? "Copy a party member's looks into it (replaces it)" : "Copy a party member's looks into it");
+            if (exists) { OPT(A_NAME, "Name it"); OPT(A_EDIT, "Edit its file (item numbers, in a text editor)"); }
+            OPT(A_IMPORT, "Import an outfit file here...");
+            if (exists) { OPT(A_EXPORT, "Export it to a folder..."); OPT(A_EMPTY, "Empty this outfit"); }
+            OPT(A_BACK, "Back");
+#undef OPT
+            if (osel >= k) osel = 0;
+            int c = list_run(title, opt, NULL, k, osel, "A / Enter: choose     B / Esc: back");
+            if (c < 0 || act[c] == A_BACK) break;
+            osel = c;
+            switch (act[c]) {
+            case A_NEW: {
+                TmOutfit t; memset(&t, 0, sizeof t); for (int s = 0; s < TM_SLOTS; s++) t.look[s] = -1;
+                char base[24]; snprintf(base, sizeof base, "Outfit %d", n); unique_name(n, base, t.name, sizeof t.name);
+                if (!transmog_outfit_write(path, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win); break; }
+                osel = 0;                                        /* next: Put it on */
+                break;
+            }
+            case A_PUT: {
+                int m = pick_member("Put it on", names);
+                if (m < 0) break;
+                transmog_wear(names[m], n);
+                if (!g_transmog) {
+                    snprintf(text, sizeof text, "Transmog is off, so %s's outfit won't show. Turn transmog on?", (const char*)names[m]);
+                    if (ask_yes("Outfits", text, "Turn it on")) transmog_turn_on();
+                }
+                notice("%s wears outfit %d now", (const char*)names[m], n);
+                break;
+            }
+            case A_OFF:
+                transmog_outfit_emptied(n);                       /* (taken off everyone wearing it; the file stays) */
+                notice("Outfit %d taken off %s", n, who);
+                break;
+            case A_PIECE: outfit_pieces(n, path, &o); break;
+            case A_TAKE: {
+                int m = pick_member("Copy the looks of", names);
+                if (m < 0) break;
+                if (exists) { snprintf(text, sizeof text, "Replace outfit %d (%s) with %s's looks?", n, o.name, (const char*)names[m]);
+                              if (!ask_yes("Outfits", text, "Replace it")) break; }
+                TmOutfit t; transmog_outfit_take(names[m], &t);
+                unique_name(n, (const char*)names[m], t.name, sizeof t.name);
+                if (!transmog_outfit_write(path, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win); break; }
+                outfit_changed();
+                notice("Outfit %d: %s's looks", n, (const char*)names[m]);
+                break;
+            }
+            case A_EDIT:
+                open_folder(path);
+                snprintf(text, sizeof text, "outfit_%02d.txt (in mods/transmog) opens in your text editor. Change the numbers "
+                         "(Item numbers for transmog lists them), save it, and come back: the game shows the change by itself.\n\n"
+                         "No text editor (Steam Deck in Game Mode)? Use Change a piece instead.", n);
+                info_box(SDL_MESSAGEBOX_INFORMATION, "Edit its file", text, g_win);
+                break;
+            case A_NAME: {
+                char* t = ask_text_any("Name this outfit", "A name for this outfit:", o.name, 40);
+                if (!t) break;
+                snprintf(o.name, sizeof o.name, "%s", t); free(t);
+                if (transmog_outfit_write(path, &o)) notice("Outfit %d is now called %s", n, o.name);
+                else info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win);
+                break;
+            }
+            case A_IMPORT: {
+                char from[1024]; TmOutfit t;
+                g_browse_ext = ".txt";
+                int got = browse("Import an outfit from", 0, from, sizeof from);
+                g_browse_ext = NULL;
+                if (got != 1) break;
+                if (!transmog_outfit_read(from, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "That file isn't an outfit (no name or slots in it). Nothing was changed.", g_win); break; }
+                if (exists) { snprintf(text, sizeof text, "Replace outfit %d (%s) with the imported one?", n, o.name);
+                              if (!ask_yes("Outfits", text, "Replace it")) break; }
+                if (!t.name[0]) { const char* b = strrchr(from, PATH_SEP); snprintf(t.name, sizeof t.name, "%.*s", (int)strcspn(b ? b + 1 : from, "."), b ? b + 1 : from); }
+                if (!transmog_outfit_write(path, &t)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "The outfit's file couldn't be written.", g_win); break; }
+                outfit_changed();
+                char bad[800], said[1100];
+                if (outfit_bad_text(&t, bad, sizeof bad)) {
+                    snprintf(said, sizeof said, "Imported as outfit %d (%s), but some lines can't be used, so those slots show what is really worn:\n%s", n, t.name, bad);
+                    info_box(SDL_MESSAGEBOX_WARNING, "Import", said, g_win);
+                } else notice("Outfit %d: %s (imported)", n, t.name);
+                break;
+            }
+            case A_EXPORT: {
+                char dir[1000];
+                if (browse("Export the outfit to", 1, dir, sizeof dir) != 1) break;
+                char base[48]; size_t w = 0;                     /* a file name from its name (letters, digits, - and _) */
+                for (const char* q = o.name; *q && w < sizeof base - 1; q++)
+                    base[w++] = isalnum((unsigned char)*q) || *q == '-' || *q == '_' ? *q : '_';
+                base[w] = 0;
+                char to[1100]; snprintf(to, sizeof to, "%s%c%s.txt", dir, PATH_SEP, w ? base : "outfit");
+                FILE* ex = fopen(to, "r");
+                if (ex) { fclose(ex); snprintf(text, sizeof text, "%s.txt is already there. Replace it?", w ? base : "outfit");
+                          if (!ask_yes("Export", text, "Replace it")) break; }
+                if (!transmog_outfit_write(to, &o)) { info_box(SDL_MESSAGEBOX_ERROR, "Outfits", "That folder couldn't be written to.", g_win); break; }
+                snprintf(text, sizeof text, "Saved as %s.txt in\n%s", w ? base : "outfit", dir);
+                info_box(SDL_MESSAGEBOX_INFORMATION, "Export", text, g_win);
+                break;
+            }
+            case A_EMPTY:
+                snprintf(text, sizeof text, "Empty outfit %d (%s)?\n\nIts file is deleted%s%s.", n, o.name,
+                         who[0] ? "; it is taken off " : "", who);
+                if (!ask_yes("Outfits", text, "Empty it")) break;
+                remove(path);
+                transmog_outfit_emptied(n);
+                notice("Outfit %d is empty", n);
+                stay = 0;
+                break;
+            }
+        }
+    }
+}
+
+/* Mods > How transmog works: mods/transmog/README.txt, written by the game (again when this text
+ * changes), read inside the game a part at a time ("## " starts one), or opened in a text editor. */
+#define TM_README TM_DIR "/README.txt"
+static const char TM_README_TEXT[] =
+    "TRANSMOG - READ ME\n"
+    "==================\n"
+    "The game writes this file. Read it inside the game with Mods > How transmog works.\n"
+    "\n"
+    "## What it does\n"
+    "A character looks as if they wore other equipment. What they really wear,\n"
+    "their stats and your save stay the same. Mods > Transmog turns it on and off.\n"
+    "While playing together (Wireless) everyone looks as they are.\n"
+    "\n"
+    "## Change one piece of equipment\n"
+    "Example: Riastea should wear another hat, the rest as she is.\n"
+    "1. Mods > Transmog: make sure it is ticked (on).\n"
+    "2. Mods > Outfits: choose an empty outfit > Make a new outfit.\n"
+    "   Everything in it is \"as worn\" for now.\n"
+    "3. Put it on a party member > Riastea.\n"
+    "4. Change a piece > head > choose the hat from the list.\n"
+    "Riastea wears the new hat at once; everything else is still what she\n"
+    "really wears. Change more pieces the same way. \"Nothing\" hides a slot\n"
+    "(no hat: the hair shows); \"As worn\" shows the real one again.\n"
+    "\n"
+    "## Outfits\n"
+    "Mods > Outfits keeps up to 10 outfits, like the save slots keep saves. The list\n"
+    "shows who wears each one. Choose one, then:\n"
+    "- Put it on a party member (1-4), or Take it off.\n"
+    "- Change a piece: choose a slot, then its look from the game's items.\n"
+    "- Copy a party member's looks into it: everything they look like now.\n"
+    "- Name it, Empty it.\n"
+    "- Import or Export it (see Sharing outfits).\n"
+    "The last row, Take a party member's outfit off, shows them as they are again.\n"
+    "\n"
+    "## Sharing outfits\n"
+    "Each outfit is a small text file: mods/transmog/outfit_01.txt ... outfit_10.txt.\n"
+    "- Export it to a folder: saves it there as <name>.txt, to send to someone.\n"
+    "- Import an outfit file here: puts an outfit file (.txt) someone sent you into\n"
+    "  that slot. A file that isn't an outfit changes nothing.\n"
+    "\n"
+    "## Editing the files\n"
+    "Optional; needs a text editor (not on Steam Deck in Game Mode: use Change a piece).\n"
+    "Choose an outfit > Edit its file. Each line is one slot, always in this order:\n"
+    "  name      = Knight\n"
+    "  head      = 12170   # Wonder helm\n"
+    "  torso     = worn\n"
+    "  arms      = worn\n"
+    "  legs      = empty   # nothing\n"
+    "  ...\n"
+    "\n"
+    "Write an item number, \"worn\" (what is really worn shows) or \"empty\" (as if\n"
+    "nothing were worn there). What comes after # is only for reading: the game\n"
+    "writes the item's name there. Mods > Item numbers for transmog lists every\n"
+    "item's number and name. Save the file and go back to the game: it shows the\n"
+    "change by itself.\n"
+    "\n"
+    "Numbers by slot: head 12xxx, torso 13xxx, arms 14xxx-15xxx, legs 16xxx,\n"
+    "feet 17xxx, accessory 18xxx, weapon 19xxx-20xxx, shield 21xxx. A weapon look\n"
+    "only shows on the same kind of weapon (a whip look only on a whip).\n"
+    "\n"
+    "A number that doesn't fit its slot (head = 13621 is a torso piece), or isn't an\n"
+    "item of the game, is ignored: that slot shows what is really worn, and the game\n"
+    "tells you which line it was (also when you import a file).\n"
+    "\n"
+    "## The files\n"
+    "In mods/transmog (next to the game):\n"
+    "- outfit_01.txt ... outfit_10.txt: the outfits.\n"
+    "- wearing.ini: who wears which outfit (the game writes it).\n"
+    "- transmog_items.txt: every item's number and name.\n"
+    "- README.txt: this file.\n"
+    "Next to the game, if you used transmog before the outfits:\n"
+    "- transmog_old.ini: your old transmog.ini. Its looks became outfits, worn by\n"
+    "  the same characters. The game doesn't read it anymore: delete it whenever\n"
+    "  you like.\n";
+static void transmog_readme_write(void) {
+    char cur[sizeof TM_README_TEXT + 1] = { 0 };
+    FILE* f = fopen(TM_README, "rb");
+    if (f) { size_t n = fread(cur, 1, sizeof cur - 1, f); cur[n] = 0; fclose(f); if (!strcmp(cur, TM_README_TEXT)) return; }
+    if ((f = fopen(TM_README, "wb"))) { fputs(TM_README_TEXT, f); fclose(f); }
+}
+static void transmog_readme(void) {
+    transmog_readme_write();
+    if (!g_gl || !g_win || g_hidden) { open_folder(TM_README); return; }
+    enum { MAXP = 16 };
+    static char head[MAXP][64], body[MAXP][1400]; int np = 0;
+    FILE* f = fopen(TM_README, "r");                             /* the parts: a "## " line, then its text */
+    char line[300];
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "## ", 3)) { if (np < MAXP) { snprintf(head[np], sizeof head[np], "%s", line + 3); body[np][0] = 0; np++; } continue; }
+        if (!np) continue;
+        char* b = body[np - 1]; size_t l = strlen(b);
+        if (!line[0]) { if (l && b[l - 1] != '\n') snprintf(b + l, sizeof body[0] - l, "\n"); continue; }
+        /* a line goes on the one before (the file's lines are wrapped), except a list item, an example, or after one */
+        const char* last = strrchr(b, '\n'); last = last ? last + 1 : b;
+        int example = line[0] == ' ' && strchr(line, '=') != NULL;          /* "  name = Knight" */
+        int after_example = last[0] == ' ' && strchr(last, '=') != NULL;
+#define TM_ITEM(t) (!strncmp((t), "- ", 2) || (isdigit((unsigned char)(t)[0]) && (t)[1] == '.' && (t)[2] == ' '))   /* "- " or "1. " */
+        int item = TM_ITEM(line), more = line[0] == ' ' && !example;   /* a list item; its next line */
+        int after_item = TM_ITEM(last);
+        const char* t = line; if (more) while (*t == ' ') t++;
+        if (l == 0 || b[l - 1] == '\n') snprintf(b + l, sizeof body[0] - l, "%s", line);
+        else if (item || example || after_example || (after_item && !more)) snprintf(b + l, sizeof body[0] - l, "\n%s", line);
+        else snprintf(b + l, sizeof body[0] - l, " %s", t);
+    }
+    if (f) fclose(f);
+    if (!np) { open_folder(TM_README); return; }
+    const char* items[MAXP + 1]; int sel = 0;
+    for (int i = 0; i < np; i++) items[i] = head[i];
+    items[np] = "Open README.txt in a text editor";
+    for (;;) {
+        int r = list_run("How transmog works (mods/transmog/README.txt)", items, NULL, np + 1, sel, "A / Enter: read     B / Esc: back");
+        if (r < 0) return;
+        if (r == np) { open_folder(TM_README); return; }
+        for (sel = r;;) {                                        /* a part; Next goes on to the following one */
+            const char* b[3] = { "Next", "Back", "Done" };
+            int last = sel == np - 1;
+            const char* bl[2] = { "Back", "Done" };
+            int c = last ? choice_any(head[sel], body[sel], bl, 2, 1, 0, NULL, NULL) + 1
+                         : choice_any(head[sel], body[sel], b, 3, 0, 1, NULL, NULL);
+            if (c == 0) { sel++; continue; }
+            if (c == 2) return;
+            break;                                               /* Back: the list */
+        }
+    }
+}
+
 static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
         if (cheats_action(id, &cmsg)) {
+            if (id == MI_CH_ALLOFF) enemy_info_set_reveal_all(0);  /* (the enemy info's cheat too) */
             if (id == MI_CH_HELP)
                 info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
                     "All cheats and codes... opens the big list: over a hundred cheats and the Action Replay codes that fit your ROM, "
@@ -3996,6 +4803,33 @@ static void do_action(int id) {
         transmog_refresh();
         notice(g_transmog ? "Transmog on" : "Transmog off");
         break;
+    case MI_TMREADME: transmog_readme(); break;               /* mods/transmog/README.txt, read inside the game */
+    case MI_ENEMYINFO:
+        g_enemy_info = !g_enemy_info;
+        mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);
+        notice(g_enemy_info ? "Enemy info on: choose Examine in a battle (mods/enemy_info/enemy_info.ini: how it learns)" : "Enemy info off");
+        break;
+    case MI_EIREVEAL:                                            /* Cheats: the enemy info shows everything */
+        mods_folder(); enemy_info_load(EI_DIR "/enemy_info.ini");
+        enemy_info_set_reveal_all(!enemy_info_reveal_all());
+        notice(enemy_info_reveal_all() ? (g_enemy_info ? "Enemy info: everything about every monster shown (a cheat)"
+                                                       : "Enemy info: everything shown (a cheat; Mods > Enemy info turns the panel on)")
+                                       : "Enemy info: only what you learned");
+        break;
+    case MI_BATTLELOG:
+        g_battle_log = !g_battle_log;
+        mods_folder(); battle_log_load(BL_DIR "/battle_log.ini"); battle_log_set(g_battle_log);
+        notice(g_battle_log ? "Battle log on: the current battle's lines in the top right corner (mods/battle_log/battle_log.ini)" : "Battle log off");
+        break;
+    case MI_BLOGFILE: {
+        const char* p = battle_log_file();                       /* the newest battle's file (none yet: battle_log.ini) */
+#ifndef _WIN32
+        char full[1400], cwd[1024];                              /* (a file:// link needs the full path) */
+        if (p[0] != '/' && getcwd(cwd, sizeof cwd)) { snprintf(full, sizeof full, "%s/%s", cwd, p); p = full; }
+#endif
+        open_folder(p);
+        break;
+    }
     case MI_TMEDIT:                                              /* adds the party's names and what they wear, then opens it */
         transmog_load(NULL);                                     /* what is in the file first: edits not reloaded yet stay */
         transmog_save();
@@ -4003,18 +4837,17 @@ static void do_action(int id) {
         notice("transmog.ini: replace \"worn\" with an item number, save, then Mods > Reload transmog.ini");
         break;
     case MI_TMITEMS: {                                           /* every piece of equipment's number, from the ROM, in the game's language */
-        int n = transmog_write_items("transmog_items.txt", g_fw_language);
+        int n = transmog_write_items(TM_DIR "/transmog_items.txt", g_fw_language);
         if (n < 0) { notice("Couldn't write transmog_items.txt (the item names weren't found in the ROM)"); break; }
-        open_folder("transmog_items.txt");
+        open_folder(TM_DIR "/transmog_items.txt");
         notice("transmog_items.txt: %d items, by slot", n);
         break;
     }
     case MI_TMRELOAD: {
-        int n = transmog_load(NULL);
+        int n = transmog_load(NULL);                             /* wearing.ini and the outfit files again */
         transmog_refresh();
-        if (transmog_ignored()) notice("transmog.ini: %d look%s; %d ignored (a number not of that slot: head 12xxx, torso 13xxx, arms 14-15xxx...)", n, n == 1 ? "" : "s", transmog_ignored());
-        else if (n) notice("transmog.ini: %d look%s%s", n, n == 1 ? "" : "s", g_transmog ? "" : " (turn Mods > Transmog on)");
-        else notice("transmog.ini: no looks found. Under a character's name, replace \"worn\" with an item number (torso = 13621)");
+        if (n) notice("Outfits reloaded: the party is dressed again%s", g_transmog ? "" : " (turn Mods > Transmog on)");
+        else notice("Outfits reloaded: no one wears one (Mods > Outfits: Put it on a party member)");
         break;
     }
     case MI_MODS_HELP:
@@ -4033,10 +4866,25 @@ static void do_action(int id) {
             "Export the game's songs writes each as a WAV file (with its loop) to music\\export, to hear which is which; "
             "a WAV with a loop works in the music folder too. "
             "music_pack_volume in settings.ini sets how loud they are. While playing together (Wireless) the game's own music plays.\n\n"
+            "Enemy info in battles: choose Examine in a battle, and a panel in the top right corner shows each enemy's HP and MP, its "
+            "weaknesses and resistances to the elements (fire, ice, wind, blast, earth, dark, light) and to status effects. You learn "
+            "each one by trying it on that monster (an attack, spell or skill of that element or effect, hit or resisted; an attack "
+            "under an Armamentalist's Fource counts for its element, a weapon's own extra effects count too; Eye for Trouble teaches more), for all "
+            "your save files (mods/enemy_info/enemy_info_learned.txt); the HP, MP, EXP and gold after 3 defeats; each of its two "
+            "drops once you got it (dropped or stolen) or used Eye for Trouble on it, with its chance (as your ROM has it). "
+            "mods/enemy_info/enemy_info.ini (in the mods folder next to the game) sets how "
+            "many defeats it takes and how many unknown weaknesses Eye for Trouble reveals, and show = always keeps the "
+            "panel up for the whole battle. \xc3\x97" "1 is as usual: \xc3\x97" "1.5 means it takes half as much again, \xc3\x97" "0.5 half, \xc3\x97" "0 nothing.\n\n"
+            "Battle log: the lines the game shows in the current battle, in order, the last ones in a panel in the top right corner "
+            "(the enemy info takes its place while Examine is open): the party's lines light blue, the monsters' orange, numbers "
+            "yellow, a line between the turns. The whole battle is kept: the mouse wheel over the panel or Page Up / Page Down "
+            "scroll back, End follows the battle again. mods/battle_log/battle_log.ini sets how many lines the panel shows, and "
+            "keep_file = 1 also keeps the last 5 battles in mods/battle_log, each in a file named after the time it was saved "
+            "(battle_log_2026-12-03_13-34-22.txt).\n\n"
             "Transmog: a character looks as if they wore other equipment, while what they really wear (and every number) stays the same. "
-            "Choose the looks opens transmog.ini with each character you have met, a line per slot and what is worn there; "
-            "replace \"worn\" with an item's number (Item numbers for transmog lists them all, from your game), "
-            "then Reload transmog.ini: the party is dressed again at once. "
+            "Outfits keeps up to 10 looks, each a text file (mods/transmog/outfit_01.txt ...): make one, put it on any party member, "
+            "change its pieces from the game's items, or import and export them to share. "
+            "How transmog works shows its README.txt (in mods/transmog). "
             "Your save isn't changed. While playing together (Wireless) everyone looks as they are.", g_win);
         break;
     case MI_HD_TEXT:
@@ -4056,6 +4904,16 @@ static void do_action(int id) {
     case MI_SAVE_EXPORT: save_export(); break;
     case MI_SAVE_IMPORT: save_import(); break;
     case MI_SAVE_SLOTS: save_slots(); break;
+    case MI_TMOUTFITS: transmog_outfits(); break;           /* Mods > Transmog > Outfits (like the save slots) */
+    case MI_SNAP_SAVE: sn_take(g_snap_slot - 1, 0); break;
+    case MI_SNAP_LOAD: sn_load(g_snap_slot - 1); break;
+    case MI_SNAPS: snapshots_window(); break;
+    case MI_SNAP_UNDO: sn_load(SN_UNDO); break;
+    case MI_SNAP_AUTO:
+        g_snap_auto = !g_snap_auto; g_sn_auto_at = 0; settings_save(); menu_sync();
+        sn_say("Snapshots", g_snap_auto ? "an automatic snapshot every 5 minutes of play" : "no automatic snapshots any more");
+        break;
+    case MI_SNAP_HELP: info_box(SDL_MESSAGEBOX_INFORMATION, "Snapshots", SNAP_HELP, g_win); break;
     case MI_OUTLINE0: case MI_OUTLINE0 + 1: case MI_OUTLINE0 + 2:
         g_gl_outline = id == MI_OUTLINE0 ? 1 : id == MI_OUTLINE0 + 1 ? 2 : 0;
         notice("Outlines: %s", g_gl_outline == 1 ? "thin" : g_gl_outline == 2 ? "medium" : "like the DS");
@@ -4176,12 +5034,12 @@ static void do_action(int id) {
         g_fullscreen = !g_fullscreen;
         g_menu_peek = 0;
         menu_strip(0);
-        if (g_fullscreen) { menu_show(0); SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP); }
+        if (g_fullscreen) { menu_show(0); window_fullscreen(g_win, 1); }
         else {
             /* back to a window: its frame (title bar, borders) first, then the
              * menu bar, then its size and a place on the screen (GitHub #11:
              * it came back frameless, stuck in the corner) */
-            SDL_SetWindowFullscreen(g_win, 0);
+            window_fullscreen(g_win, 0);
             SDL_SetWindowBordered(g_win, SDL_TRUE);
             SDL_SetWindowResizable(g_win, SDL_TRUE);
             window_fix_frame(g_win);
@@ -4202,6 +5060,7 @@ static void do_action(int id) {
         if (!ingame_menu_is_open()) ingame_menu_open();
         break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
+    case MI_AR_OVERLAY: g_battle_overlay = !g_battle_overlay; settings_save(); notice(g_battle_overlay ? "Battle overlay on" : "Battle overlay off"); break;
     case MI_RESEARCH: research_toggle(); break;
     case MI_RESEARCH_ABOUT: research_about(); break;
     case MI_COUNT_ME:
@@ -4274,6 +5133,9 @@ static void hotkey(int a) {
     case CA_SHOT: do_action(MI_SHOT); break;
     case CA_REPORT: do_action(MI_REPORT); break;
     case CA_HDTEXT: do_action(MI_HD_TEXT); break;
+    case CA_SNAP_TAKE: do_action(MI_SNAP_SAVE); break;
+    case CA_SNAP_LOAD: do_action(MI_SNAP_LOAD); break;
+    case CA_SNAPS: do_action(MI_SNAPS); break;
     case CA_MENU: if (g_gl) { if (ingame_menu_is_open()) ingame_menu_close(); else ingame_menu_open(); } break;
     }
 }
@@ -4424,7 +5286,9 @@ static void handle_events(void) {
         }
         switch (e.type) {
         case SDL_QUIT: quit_ask(); break;
-        case SDL_MOUSEWHEEL:                                     /* free camera: closer / further */
+        case SDL_MOUSEWHEEL:                                     /* the battle log: the wheel over it scrolls back; */
+            if (g_win && e.wheel.windowID == SDL_GetWindowID(g_win) && battle_log_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y)) break;
+                                                                 /* elsewhere, the free camera: closer / further */
             if (g_win && e.wheel.windowID == SDL_GetWindowID(g_win) && g_patch_free_camera) {
                 free_camera_zoom_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
                 notice("Camera distance %d%%", free_camera_zoom_percent());
@@ -4444,6 +5308,10 @@ static void handle_events(void) {
             }
             if (k == SDL_SCANCODE_RETURN && (e.key.keysym.mod & KMOD_ALT)) { if (in2) { second_window_fullscreen(); settings_save(); } else do_action(MI_FULL); break; }
             int a = controls_key_action(k, e.key.keysym.mod);
+            if (a < 0 && battle_log_shown(NULL) && (k == SDL_SCANCODE_PAGEUP || k == SDL_SCANCODE_PAGEDOWN || k == SDL_SCANCODE_END)) {
+                battle_log_scroll(k == SDL_SCANCODE_END ? 0 : k == SDL_SCANCODE_PAGEUP ? 5 : -5);   /* the battle log: back, forward, the newest */
+                break;
+            }
             if (a == CA_FULL && in2) { second_window_fullscreen(); settings_save(); break; }
             if (a >= 0) hotkey(a);
             break;
@@ -4479,6 +5347,8 @@ static void handle_events(void) {
             }
             break;
         case SDL_WINDOWEVENT:
+            if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED && !g_headless && !g_hidden && g_frame > 120)   /* (outfit files edited outside; */
+                { outfits_check(); transmog_reload_if_changed(); }                                                  /*  not at the start: read then) */
             if (e.window.event == SDL_WINDOWEVENT_CLOSE) {           /* two windows: closing the second one goes back to one */
                 if (g_win2 && e.window.windowID == SDL_GetWindowID(g_win2)) do_action(MI_STACKED);
                 else quit_ask();
@@ -4541,6 +5411,7 @@ void frontend_frame(void) {
     { extern double g_t2d_ms; static double last; pr->d2 = (float)(g_t2d_ms - last); last = g_t2d_ms; }
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
+    sn_frame();
     if (!g_headless) {                                          /* music packs: not while playing together (each DS's memory must match) */
         static int was = -1; int want = g_mus_pack && !session_running();
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }
@@ -4552,6 +5423,8 @@ void frontend_frame(void) {
         music_export_poll();
         const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
         if (cm && g_win) notice("%s", cm);
+        battle_log_frame();                                    /* Mods: battle log (every frame, also when frames aren't drawn) */
+        enemy_info_frame();                                    /* Mods: enemy info (the drops of a battle just won) */
     }
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);

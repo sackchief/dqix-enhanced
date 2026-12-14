@@ -2,3 +2,5 @@
 *.txt text
 *.sh text eol=lf
 *.ps1 text eol=crlf
+# not in the download players get (release zips, GitHub zips): RecompLauncher on Linux ran tests/relay_tls/run.sh (#63, #67)
+tests/ export-ignore

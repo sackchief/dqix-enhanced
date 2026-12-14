@@ -191,6 +191,10 @@ export class Research {
     this.sql.exec("CREATE TABLE IF NOT EXISTS sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, ver TEXT, size INTEGER)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS parts (id INTEGER, i INTEGER, data BLOB, PRIMARY KEY (id, i))");   // (a row holds 2 MB at most)
     this.sql.exec("CREATE TABLE IF NOT EXISTS sent (who TEXT, day TEXT, n INTEGER, PRIMARY KEY (who, day))");
+    // each session's SHA-256: a session sent again (the game didn't hear "kept" before it closed, so it sent it
+    // again next time) is the same bytes, and is answered with the id it already has
+    try { this.sql.exec("ALTER TABLE sessions ADD COLUMN hash TEXT"); } catch (e) { /* (there already) */ }
+    this.sql.exec("CREATE INDEX IF NOT EXISTS sessions_hash ON sessions (hash)");
   }
   forget(id) { this.sql.exec("DELETE FROM parts WHERE id = ?", id); this.sql.exec("DELETE FROM sessions WHERE id = ?", id); }
   async fetch(req) {
@@ -201,6 +205,9 @@ export class Research {
       const n = (this.sql.exec("SELECT n FROM sent WHERE who = ? AND day = ?", who, day).toArray()[0] || { n: 0 }).n;
       if (n >= RESEARCH_PER_DAY) return new Response("not kept: enough sessions from this PC today, thank you!");
       const data = new Uint8Array(await req.arrayBuffer());
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", data))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const same = this.sql.exec("SELECT id FROM sessions WHERE hash = ?", hash).toArray()[0];
+      if (same) return new Response(`kept ${same.id}`);
       // sessions of versions too old to replay go first, then the oldest, until this one fits
       const vers = this.sql.exec("SELECT ver, MAX(t) AS t FROM sessions GROUP BY ver ORDER BY t DESC").toArray().map((r) => r.ver);
       for (const old of vers.slice(RESEARCH_VERSIONS))
@@ -211,7 +218,7 @@ export class Research {
         if (!r) break;
         this.forget(r.id); total -= r.size;
       }
-      this.sql.exec("INSERT INTO sessions (t, ver, size) VALUES (?, ?, ?)", Date.now(), ver, data.length);
+      this.sql.exec("INSERT INTO sessions (t, ver, size, hash) VALUES (?, ?, ?, ?)", Date.now(), ver, data.length, hash);
       const id = this.sql.exec("SELECT last_insert_rowid() AS id").toArray()[0].id;
       for (let i = 0, o = 0; o < data.length; i++, o += 1048576)
         this.sql.exec("INSERT INTO parts (id, i, data) VALUES (?, ?, ?)", id, i, data.slice(o, o + 1048576));

@@ -342,3 +342,23 @@ uint32_t sound_read(int16_t* dst, uint32_t n) {
 }
 uint32_t sound_buffered(void) { return g_out_w - g_out_r; }
 void sound_discard(void) { g_out_r = g_out_w; }
+
+/* snapshots (snapshot.h): the mixer's channels and capture units. What was queued for the speakers is dropped. */
+#include "snapshot.h"
+void audio_snap(Snap* s) {
+    for (int i = 0; i < 16; i++) {
+        Chan* c = &g_ch[i];
+        SNAP(s, c->cnt); SNAP(s, c->keyon); SNAP(s, c->timer); SNAP(s, c->pos); SNAP(s, c->cur); snap_bytes(s, c->fifo, sizeof c->fifo);
+        SNAP(s, c->frpos); SNAP(s, c->fwpos); SNAP(s, c->froff); SNAP(s, c->flevel);
+        SNAP(s, c->adpcm_val); SNAP(s, c->adpcm_idx); SNAP(s, c->adpcm_val_loop); SNAP(s, c->adpcm_idx_loop); SNAP(s, c->adpcm_byte); SNAP(s, c->noise);
+        SNAP_OK(s, c->frpos < 32 && c->fwpos < 8 && c->flevel <= 64 && c->adpcm_idx >= 0 && c->adpcm_idx <= 88 && c->adpcm_idx_loop >= 0 && c->adpcm_idx_loop <= 88);
+    }
+    for (int i = 0; i < 2; i++) {
+        Cap* c = &g_cap[i];
+        SNAP(s, c->cnt); SNAP(s, c->timer); SNAP(s, c->pos); snap_bytes(s, c->fifo, sizeof c->fifo);
+        SNAP(s, c->frpos); SNAP(s, c->fwpos); SNAP(s, c->fwoff); SNAP(s, c->flevel);
+        SNAP_OK(s, c->frpos < 4 && c->fwpos < 16 && c->flevel <= 32 && c->fwoff < 0x800000u);
+    }
+    SNAP(s, g_mix_cycles);
+    if (s->loading) sound_discard();
+}

@@ -160,15 +160,20 @@ together; every part can still be changed on its own)
   makes it never count the hero as inside one.)
 - **Single screen**: one screen as big as it gets, switched with a trigger.
 - **Transmog** (Mods menu): a character looks as if they wore other
-  equipment, chosen in `transmog.ini`, while what they really wear and every
-  number stay the same (see [docs/MODS.md](docs/MODS.md)).
+  equipment, while what they really wear and every number stay the same:
+  up to 10 outfits, each a text file in `mods/transmog` to import and
+  export, put on any party member (see [docs/MODS.md](docs/MODS.md), or
+  Mods > How transmog works in the game).
 - **Cheats** (Cheats menu): *All cheats and codes* has hundreds of cheats
   and Action Replay codes, each checked against your own ROM when the game
   is built: party, battle, items, alchemy, speed and the camera, battling any
   monster or boss you choose, and challenges that make the game harder. They
   switch while you play, work with the USA and European versions, and also
   while playing together. *Battle cheats* heals, buffs, revives or defeats
-  any fighter in a battle (by mogelpeter). Below them, quick cheats for the
+  any fighter in a battle, and *Battle overlay* (off until ticked) puts a life bar and the
+  status icons under every enemy on the picture, with an *Effects* button
+  that opens the same buffs, debuffs, sleep and the rest for one fighter with
+  a click (by mogelpeter). Below them, quick cheats for the
   USA version: infinite HP and MP, every stat at 999, first strikes,
   critical hits, tension, metal battles, max gold, 99 of every item (by
   Duwang2). How the cheats work, and how to add your own:
@@ -338,7 +343,9 @@ behaves. "Research mode" shows in the window's title while it's on.
 **What's sent:** your button presses, and the save you started from and
 ended with, with every character's name and every tag-mode guest's name
 replaced. Also the settings a replay needs (like the language and the mode,
-never your name) and a list of the game's functions that ran. Nothing else
+never your name), a list of the game's functions that ran, and which map
+you were on and when you were in a battle, frame by frame (the same as a
+replay of the session shows, without replaying it). Nothing else
 from your PC: no screenshots, no files, nothing about you. It's anonymous,
 so sessions can't be traced back to you, or deleted later one by one.
 Short sessions, sessions with cheats on and sessions with friends aren't
@@ -365,13 +372,64 @@ Press **F10** in the game: it saves a report in `game\reports\` with a box
 to describe what happened. For multiplayer problems, also include
 `game\session\front.log`.
 
+**Windows Defender deletes the game or calls it a virus?** The game is built
+on your own PC, so your copy of `dqix.exe` is new to Microsoft and has no
+signature, and Defender is wary of programs it has never seen, more so of
+ones that go online (playing together, the player count, research mode).
+It's a false alarm (often named `Trojan:Win32/Bearfoos.A!ml`: the `!ml`
+means a guess, not a known virus). To keep it from happening again, add the game's folder
+as an exclusion: Windows Security > Virus & threat protection > Manage
+settings > Exclusions > Add an exclusion > Folder. If Defender took the exe,
+restore it from Protection history, or run the build again. It helps us if
+you tell us the name Defender gave it (shown in Protection history, such as
+`Trojan:Win32/...`).
+
 Questions, or stuck? Ask on the [Discord](https://discord.gg/CczgRv36NK).
+
+## How this relates to the DQIX decompilation project
+
+A big thank you to the [Dragon Quest IX decompilation project](https://github.com/DQIX/dqix-decomp)
+(DQIX/dqix-decomp) and everyone who works on it. Its goal is to rebuild the
+game's code as C that compiles back into the exact same game. DQIX Enhanced
+is a port: it runs the game's own code on PC, with improvements on top.
+
+**What we use from it:** its map of the game's code, the `symbols.txt` and
+`relocs.txt` files in `config/usa/arm9`. They say where each of the main
+processor's ~14,800 functions starts and ends, how it's encoded, and, for
+every call, which part of the game's swappable code (its overlays) it goes
+to. Our recompiler reads that map to cut the game into functions it can
+turn into C. About 1,300 of those functions have names there, which makes
+our research much faster. Without it, this project would have taken far
+longer to get running.
+
+**What the game you build doesn't use:** any of its decompiled C. Everything
+in this repository, the recompiler, the runtime that stands in for the DS,
+the renderers, multiplayer, the mods and the tools, is this project's own
+(with parts translated from melonDS, see below). Its files are public
+domain; we keep its notice in `config/LICENSE-dqix-decomp.txt`.
+
+**What doesn't depend on it:** a copy of the map lives in this repository,
+so nothing downloads anything from their project. The second processor's
+code (ARM7) isn't in their map; our recompiler finds its functions itself.
+
+We're also working on a decompilation of our own, with a different aim:
+understanding the parts of the game the project's features need (characters
+on the field, menus, the game's data), so they can be changed safely. Each
+function we rewrite is checked against the game's own as you play, and
+research mode's recordings are how we find out what the code does. Sessions
+go to this project's relay, not to them. That decompilation builds on theirs
+too: where they've already decompiled a function, we start from their C (and
+their names for the game's structures), rewrite it our way, and check it
+against the game; each such function says where it came from. Thank you
+again. If you'd like to help decompile the game in the open, their project
+welcomes contributors.
 
 ## About this project
 
-The function names and boundaries come from the public-domain Dragon Quest
-IX decompilation project. The wireless chip, the 3D renderer and the sound
-follow the melonDS emulator's research. How everything fits together, and
+The function names and boundaries come from the public-domain [Dragon Quest
+IX decompilation project](https://github.com/DQIX/dqix-decomp) (see above).
+The wireless chip, the 3D renderer and the sound follow the melonDS
+emulator's research. How everything fits together, and
 the tools for testing, are in [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 Dragon Quest IX is © Square Enix / Level-5 / Armor Project / Bird Studio /

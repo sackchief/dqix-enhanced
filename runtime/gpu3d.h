@@ -49,5 +49,15 @@ int  gpu3d_tex_size(uint32_t teximg, int* w, int* h);          /* 0 if no textur
 void gpu3d_decode_texture(uint32_t teximg, uint32_t pltt, uint8_t* rgba);   /* w*h RGBA8 */
 uint64_t gpu3d_texture_hash(uint32_t teximg, uint32_t pltt);   /* changes when its data/palette change */
 
+/* Texture memory beyond the DS's (mods): a second texture image memory (512 KB, pltt 0) and palette memory
+ * (96 KB, pltt 1), laid out like the DS's. Polygons drawn under the tag GX_TAG_EXTRA_TEX (gx_tag_begin) read
+ * their texels and palettes there; their palette base carries GX_PLTT_EXTRA (bit 15: the DS reads bits 0-12). */
+#define GX_TAG_EXTRA_TEX 0x40000000
+#define GX_PLTT_EXTRA    0x8000u
+uint8_t* gpu3d_extra_tex(int pltt);
+/* Under the tag, only palette bases (TEXPLTT_BASE values) from this one up are the extra memory's (the
+ * mod's own palettes; anything else drawn then, a shadow say, is the DS's). Default 0: all of them. */
+void gpu3d_extra_pltt_from(uint32_t base);
+
 /* Software renderer output (tests): one line, 6-bit colour | 5-bit alpha << 24. */
 const uint32_t* gpu3d_soft_line(int line);

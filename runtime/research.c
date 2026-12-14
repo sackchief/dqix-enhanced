@@ -94,6 +94,30 @@ static void cov_at_exit(void) {
 
 /* ---------------------------------------------------------------- the session */
 static int g_on;
+/* Where the player is (places.txt): each change of the code overlays loaded (ov000: a battle, ov017: the
+ * field, ...) and of the map number, with its frame, looked at every 15 frames. The same as a replay of the
+ * session would show (it's the game's own state), so a session can be sorted by place without replaying it.
+ * The map number is read on the USA version only (its field map record at 0x020fb3f0; elsewhere 0). */
+#include "cpu.h"
+uint64_t overlays_loaded_mask(void);
+#define PLACES_MAX 20000
+static char* g_places; static size_t g_places_len, g_places_cap; static int g_places_n;
+void research_places_tick(void) {
+    static uint64_t last_mask = ~0ull; static int last_map = -1;
+    if (!g_on || g_frame % 15 || g_places_n >= PLACES_MAX) return;
+    uint64_t mask = overlays_loaded_mask();
+    int map = rom_is_eur() ? 0 : (int)mem_read16(0x020fb3f0u);
+    if (mask == last_mask && map == last_map) return;
+    last_mask = mask; last_map = map;
+    char line[96]; int n = snprintf(line, sizeof line, "%llu %llx %d\n", (unsigned long long)g_frame, (unsigned long long)mask, map);
+    if (g_places_len + (size_t)n + 1 > g_places_cap) {
+        size_t cap = g_places_cap ? g_places_cap * 2 : 4096; char* q = realloc(g_places, cap);
+        if (!q) return;
+        g_places = q; g_places_cap = cap;
+    }
+    memcpy(g_places + g_places_len, line, (size_t)n + 1); g_places_len += (size_t)n; g_places_n++;
+}
+
 static const char* g_tainted;                         /* why this session can't be replayed (NULL: it can) */
 
 void research_init(void) {
@@ -171,7 +195,7 @@ int research_package(const char* settings, char* out, size_t outn) {
     snprintf(dir, sizeof dir, "research/%s-%04d%02d%02d-%02d%02d%02d", DQIX_VERSION, t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
              t->tm_hour, t->tm_min, t->tm_sec);
     MKDIR(dir);
-    static const char* names[] = { "info.txt", "input.txt", "boot.sav", "now.sav", "settings.txt", "coverage.txt" };
+    static const char* names[] = { "info.txt", "input.txt", "boot.sav", "now.sav", "settings.txt", "coverage.txt", "places.txt" };
     char p[700]; FILE* f;
     snprintf(p, sizeof p, "%s/input.txt", dir);
     if ((f = fopen(p, "w"))) { input_write_recording(f); fclose(f); }
@@ -182,6 +206,12 @@ int research_package(const char* settings, char* out, size_t outn) {
     write_file(dir, "settings.txt", settings ? settings : "", settings ? strlen(settings) : 0);
     snprintf(p, sizeof p, "%s/coverage.txt", dir);
     if ((f = fopen(p, "w"))) { cov_write(f); fclose(f); }
+    snprintf(p, sizeof p, "%s/places.txt", dir);
+    if ((f = fopen(p, "w"))) {
+        fprintf(f, "# where the player was: frame, the code overlays loaded (bit n: overlay n; bit 0 a battle), the map number (USA)\n");
+        if (g_places) fputs(g_places, f);
+        fclose(f);
+    }
     snprintf(p, sizeof p, "%s/info.txt", dir);
     if ((f = fopen(p, "w"))) {
         fprintf(f, "research session\nversion: %s (%s)\nframes: %llu\nfunctions: %d\n", DQIX_VERSION, DQIX_VERSION_DATE,
@@ -194,10 +224,10 @@ int research_package(const char* settings, char* out, size_t outn) {
         fclose(f);
     }
     snprintf(out, outn, "%s.zip", dir);
-    const char* use[6]; int k = 0;
-    for (int i = 0; i < 6; i++) if (i != 2 || boot) use[k++] = names[i];
+    const char* use[7]; int k = 0;
+    for (int i = 0; i < 7; i++) if (i != 2 || boot) use[k++] = names[i];
     int ok = zip_folder(dir, use, k, out);
-    for (int i = 0; i < 6; i++) remove_in(dir, names[i]);
+    for (int i = 0; i < 7; i++) remove_in(dir, names[i]);
 #ifdef _WIN32
     _rmdir(dir);
 #else

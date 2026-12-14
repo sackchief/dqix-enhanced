@@ -88,12 +88,18 @@ fi
 make_icon() {    # make_icon <rom> <dir> -> sets RES
     RES=
     mkdir -p "$2"
-    if $PY tools/rom_icon.py "$1" "$2/dqix.ico" && command -v windres >/dev/null 2>&1; then
-        cat > "$2/dqix.rc" <<'RC'
-1 ICON "dqix.ico"
+    command -v windres >/dev/null 2>&1 || return 0
+    # The exe's details (Properties > Details): a program that says what it is and which version looks less
+    # like an unknown one to antivirus programs (Windows Defender). (The compiler adds the manifest.)
+    icon=
+    ver=$(sed -n 's/^#define DQIX_VERSION "\(.*\)"/\1/p' runtime/version.h)
+    nums=$(printf '%s' "$ver" | tr -c '0-9' ' ' | awk '{ printf "%d,%d,%d,0", $1, $2, $3 }')
+    if $PY tools/rom_icon.py "$1" "$2/dqix.ico"; then icon='1 ICON "dqix.ico"'; fi
+    cat > "$2/dqix.rc" <<RC
+$icon
 1 VERSIONINFO
-FILEVERSION 0,0,0,0
-PRODUCTVERSION 0,0,0,0
+FILEVERSION $nums
+PRODUCTVERSION $nums
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -101,9 +107,15 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
+      VALUE "CompanyName", "DQIX Enhanced (github.com/sackchief/dqix-enhanced)"
       VALUE "FileDescription", "Dragon Quest IX"
-      VALUE "ProductName", "DQIX Enhanced"
+      VALUE "FileVersion", "$ver"
+      VALUE "InternalName", "dqix"
+      VALUE "LegalCopyright", "DQIX Enhanced contributors. Dragon Quest IX: Square Enix."
       VALUE "OriginalFilename", "dqix.exe"
+      VALUE "ProductName", "DQIX Enhanced"
+      VALUE "ProductVersion", "$ver"
+      VALUE "Comments", "Built on this PC from the player's own copy of the game."
     END
   END
   BLOCK "VarFileInfo"
@@ -112,8 +124,7 @@ BEGIN
   END
 END
 RC
-        if (cd "$2" && windres dqix.rc -O coff -o dqix_res.o); then RES="$2/dqix_res.o"; echo "   icon: the game's own"; fi
-    fi
+    if (cd "$2" && windres dqix.rc -O coff -o dqix_res.o); then RES="$2/dqix_res.o"; [ -n "$icon" ] && echo "   icon: the game's own"; fi
 }
 
 # An update (the game's own, or RecompLauncher's) unpacks the files with the date they

@@ -731,6 +731,18 @@ void session_window_close(void) {
     DestroyWindow(g_ses);
     g_ses = NULL;
 }
+/* Show a file in its folder, selected (frontend_sdl.c's show_in_folder; the shell does it, not an
+ * explorer.exe started by hand). full: a whole path, with backslashes. */
+void menu_win32_show_file(const char* full) {
+    wchar_t w[MAX_PATH];
+    if (!MultiByteToWideChar(CP_ACP, 0, full, -1, w, MAX_PATH)) return;
+    PIDLIST_ABSOLUTE item = ILCreateFromPathW(w);
+    if (!item) return;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    SHOpenFolderAndSelectItems(item, 0, NULL, 0);
+    ILFree(item);
+}
+
 #else
 int choice_box(SDL_Window* win, const char* title, const char* text, const char* const* buttons, int n, int def, int cancel,
                const char* check, int* checked) { (void)win; (void)title; (void)text; (void)buttons; (void)n; (void)def; (void)cancel; (void)check; (void)checked; return -1; }
@@ -766,3 +778,4 @@ void session_window_update(const SessionWindow* w) { (void)w; }
 int session_window_action(void) { return 0; }
 void session_window_close(void) {}
 #endif
+

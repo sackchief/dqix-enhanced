@@ -109,6 +109,8 @@ void report_write(const char* reason) {
                    "  DQIX_RTC=%lld DQIX_UTC_OFFSET=%lld DQIX_INPUT_FILE=input.txt dqix <rom> <extract> %llu 1 <save file>\n",
                 (long long)rtc_base(), (long long)rtc_utc_offset(), (unsigned long long)g_frame + 1);
         fprintf(f, "  in this folder (it reads wireless.bin from here)%s\n", g_wireless.mac_set ? ", with DQIX_MAC set to the mac line" : "");
+        { extern uint64_t g_snap_loaded_at;                       /* snapshot.c */
+          if (g_snap_loaded_at) fprintf(f, "  (a snapshot was loaded at frame %llu: the replay from the start doesn't reach this moment)\n", (unsigned long long)g_snap_loaded_at); }
         fclose(f);
     }
     if ((f = open_in(dir, "log.txt", "w"))) {

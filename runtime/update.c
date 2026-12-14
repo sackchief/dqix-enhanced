@@ -32,6 +32,7 @@ static int parse_version(const char* text, char* out, size_t n) {
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winhttp.h>
+#include <shellapi.h>                                          /* ShellExecuteExW */
 
 /* GET https://host/path into memory (at most `max` bytes) */
 static int https_get(const wchar_t* host, const wchar_t* path, char** out, size_t* len, size_t max, char* err, size_t en) {
@@ -127,76 +128,10 @@ const char* update_project_dir(void) {
     return a;
 }
 
-/* The updater (update\apply.bat), run after the game closes: arguments are
- * the game's process id and the version. No paths inside: it works from
- * the folder above its own. */
-static const char APPLY_BAT[] =
-    "@echo off\r\n"
-    "rem Written by the game to install an update. Safe to delete.\r\n"
-    "setlocal\r\n"
-    "rem some programs start others with NoDefaultCurrentDirectoryInExePath set: commands are then not\r\n"
-    "rem looked for in this folder, so everything here is called with its path\r\n"
-    "set NoDefaultCurrentDirectoryInExePath=\r\n"
-    "cd /d \"%~dp0..\"\r\n"
-    "title Dragon Quest IX - updating to %2\r\n"
-    "echo Updating Dragon Quest IX to %2.\r\n"
-    "echo Waiting for the game to close...\r\n"
-    "powershell -NoProfile -Command \"try { Wait-Process -Id %1 -Timeout 120 -ErrorAction Stop } catch {}\"\r\n"
-    "echo.\r\n"
-    "echo == Keeping a copy of the current version in update\\previous\r\n"
-    "if exist update\\previous rmdir /s /q update\\previous\r\n"
-    "robocopy . update\\previous /E /NFL /NDL /NJH /NJS /NP /XD game build rom extras update bookmarks reports release .git >nul\r\n"
-    "if errorlevel 8 goto fail\r\n"
-    "echo == Unpacking the new version\r\n"
-    "if exist update\\new rmdir /s /q update\\new\r\n"
-    "mkdir update\\new\r\n"
-    "tar -xf update\\download.zip -C update\\new\r\n"
-    "if errorlevel 1 goto fail\r\n"
-    "set \"SRC=\"\r\n"
-    "for /d %%d in (update\\new\\*) do if not defined SRC set \"SRC=%%d\"\r\n"
-    "if not defined SRC goto fail\r\n"
-    "if not exist \"%SRC%\\BUILD.bat\" goto fail\r\n"
-    "robocopy \"%SRC%\" . /E /NFL /NDL /NJH /NJS /NP >nul\r\n"
-    "if errorlevel 8 goto fail\r\n"
-    "rmdir /s /q update\\new\r\n"
-    "echo == Building the game again from your ROM (this can take a while)\r\n"
-    "set DQIX_NOPAUSE=1\r\n"
-    "call .\\BUILD.bat\r\n"
-    "if errorlevel 1 goto buildfail\r\n"
-    "del update\\download.zip >nul 2>&1\r\n"
-    "echo.\r\n"
-    "echo Done: Dragon Quest IX %2. Starting the game...\r\n"
-    "start \"\" \"game\\dqix.exe\"\r\n"
-    "exit /b 0\r\n"
-    ":fail\r\n"
-    "echo.\r\n"
-    "echo The update could not be installed. Nothing was changed in your game folder;\r\n"
-    "echo update\\rollback.bat puts the project files back as they were if needed.\r\n"
-    "pause\r\n"
-    "exit /b 1\r\n"
-    ":buildfail\r\n"
-    "echo.\r\n"
-    "echo The new version did not build (the text above says why). Your saves are safe.\r\n"
-    "echo To go back: double-click update\\rollback.bat (it restores the previous version and builds it).\r\n"
-    "pause\r\n"
-    "exit /b 1\r\n";
-
-static const char ROLLBACK_BAT[] =
-    "@echo off\r\n"
-    "rem Puts back the version from before the last update and builds it.\r\n"
-    "setlocal\r\n"
-    "rem some programs start others with NoDefaultCurrentDirectoryInExePath set: commands are then not\r\n"
-    "rem looked for in this folder, so everything here is called with its path\r\n"
-    "set NoDefaultCurrentDirectoryInExePath=\r\n"
-    "cd /d \"%~dp0..\"\r\n"
-    "if not exist update\\previous\\BUILD.bat ( echo There is no previous version here. & pause & exit /b 1 )\r\n"
-    "robocopy update\\previous . /E /NFL /NDL /NJH /NJS /NP >nul\r\n"
-    "if errorlevel 8 ( echo Copying back failed. & pause & exit /b 1 )\r\n"
-    "set DQIX_NOPAUSE=1\r\n"
-    "call .\\BUILD.bat\r\n"
-    "if errorlevel 1 ( pause & exit /b 1 )\r\n"
-    "start \"\" \"game\\dqix.exe\"\r\n";
-
+/* The updater, run after the game closes: tools\update\apply.bat, copied to update\ (the copy that
+ * runs isn't among the files the update replaces) with rollback.bat; arguments: the game's process
+ * id and the version. The scripts are files of the project, not text inside the game (a program
+ * carrying a script it hands to cmd.exe looks like a remote-control trojan to Windows Defender). */
 static int write_file_w(const wchar_t* path, const void* d, size_t n) {
     FILE* f = _wfopen(path, L"wb");
     if (!f) return 0;
@@ -218,19 +153,20 @@ int update_install(const char* branch, const char* version, char* err, size_t en
     swprintf(p, MAX_PATH + 64, L"%ls\\download.zip", dir);
     int ok = write_file_w(p, zip, len);
     free(zip);
-    swprintf(p, MAX_PATH + 64, L"%ls\\apply.bat", dir);
-    ok = ok && write_file_w(p, APPLY_BAT, sizeof APPLY_BAT - 1);
-    swprintf(p, MAX_PATH + 64, L"%ls\\rollback.bat", dir);
-    ok = ok && write_file_w(p, ROLLBACK_BAT, sizeof ROLLBACK_BAT - 1);
     if (!ok) { snprintf(err, en, "couldn't write to the update folder"); return 0; }
-    wchar_t cmd[MAX_PATH + 160];
-    swprintf(cmd, MAX_PATH + 160, L"cmd.exe /c \"\"%ls\\apply.bat\" %lu %hs\"", dir, (unsigned long)GetCurrentProcessId(), version && version[0] ? version : branch);
-    STARTUPINFOW si; memset(&si, 0, sizeof si); si.cb = sizeof si;
-    PROCESS_INFORMATION pi;
-    if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NEW_CONSOLE, NULL, root, &si, &pi)) {
-        snprintf(err, en, "couldn't start the updater (%lu)", GetLastError()); return 0;
+    static const wchar_t* const scripts[] = { L"apply.bat", L"rollback.bat" };
+    for (int i = 0; i < 2; i++) {
+        wchar_t from[MAX_PATH + 64];
+        swprintf(from, MAX_PATH + 64, L"%ls\\tools\\update\\%ls", root, scripts[i]);
+        swprintf(p, MAX_PATH + 64, L"%ls\\%ls", dir, scripts[i]);
+        if (!CopyFileW(from, p, FALSE)) { snprintf(err, en, "couldn't copy tools\\update\\%ls (%lu)", scripts[i], GetLastError()); return 0; }
     }
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    wchar_t args[96];
+    swprintf(args, 96, L"%lu %hs", (unsigned long)GetCurrentProcessId(), version && version[0] ? version : branch);
+    swprintf(p, MAX_PATH + 64, L"%ls\\apply.bat", dir);
+    SHELLEXECUTEINFOW se; memset(&se, 0, sizeof se); se.cbSize = sizeof se;
+    se.fMask = SEE_MASK_NOASYNC; se.lpVerb = L"open"; se.lpFile = p; se.lpParameters = args; se.lpDirectory = root; se.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&se)) { snprintf(err, en, "couldn't start the updater (%lu)", GetLastError()); return 0; }
     return 1;
 }
 

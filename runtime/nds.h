@@ -45,6 +45,9 @@ static inline int rom_is_eur(void) {
 #define SWRAM_SIZE    0x8000u
 #define WRAM7_SIZE    0x10000u
 extern uint8_t g_main_ram[MAIN_RAM_SIZE];
+#define EXTRA_RAM_SIZE (16u << 20)
+extern uint8_t* g_extra_ram;
+uint32_t mem_extra(void);   /* mem.c: memory beyond the DS's for mods (its address: 0x08000000, EXTRA_RAM_SIZE) */
 extern uint8_t g_itcm[ITCM_SIZE];
 extern uint8_t g_dtcm[DTCM_SIZE];
 extern uint8_t g_swram[SWRAM_SIZE];      /* shared WRAM, split by WRAMCNT */
@@ -147,6 +150,8 @@ typedef struct Core {
     uint8_t* io;                 /* register backing store */
     struct ThreadSys* threads;
     uint32_t tick;               /* function-call budget for forward progress */
+    int halted;                  /* waiting in a Halt (cp15 / swi): the instruction is in halt_at (a snapshot can be taken, snapshot.c) */
+    uint32_t halt_at;
 } Core;
 extern Core g_c9, g_c7;
 extern Cpu g_arm9, g_arm7;
