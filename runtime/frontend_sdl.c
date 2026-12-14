@@ -112,7 +112,7 @@ static void transmog_folder(void) {
         rename(FILES[i], to);
     }
 }
-static int g_enemy_info = 1;                                      /* Mods: enemy info in battles (enemy_info.c, mods/enemy_info/enemy_info.ini) */
+static int g_enemy_info = 0;                                      /* Mods: enemy info in battles (off on a new install: v36.7) (enemy_info.c, mods/enemy_info/enemy_info.ini) */
 static int g_battle_log = 0;                                      /* Mods: battle log (battle_log.c, mods/battle_log/battle_log.ini) */
 
 /* The mods' own files (enemy info, battle log) are in the mods folder next to the game, each mod in a
@@ -914,6 +914,10 @@ static void settings_load(void) {
         g_side_by_side = g_corner = g_two = g_single = 0; g_small_hide = 0; g_opt.lcd = 0; g_swap = 0;
         g_switched_to_dyn = 1;
     }
+    /* Once, v36.7: the features new in v36.6 off again (a player's crashes every few minutes; which one isn't known
+     * yet): enemy info, the battle log, the battle overlay and the automatic snapshot. Turned on again, they stay on. */
+    if (!strcmp(from_ver, "v36.6") || !strncmp(from_ver, "v36.6-nightly", 13) || !strcmp(from_ver, "v36.7-nightly1"))
+        g_enemy_info = g_battle_log = g_battle_overlay = g_snap_auto = 0;
     /* v35.1 left the DS Lite screen filter on (the old default) in widescreen: off, once (v35.2) */
     if (!strcmp(from_ver, "v35.1") && !g_classic && g_wide) g_opt.lcd = 0;
     /* the colour counts once the player picked one (before nightly5 it was saved either way) */
