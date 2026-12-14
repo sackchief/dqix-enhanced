@@ -11,9 +11,10 @@ the game's build here (tools/build-game.sh), after the code was recompiled once:
   <generated C>/mod_livepatch_tab.c  the table livepatch.c uses, and wrap_lp<n> for each function
   build/cheats-wrap.txt            the wrap lines for those functions (USA addresses; region.py moves them)
 
-A function wrap.txt already hooks, a Thumb function, and anything that isn't in a known
-function is left out: the code mods that touch those can't be switched live, and the
-Cheats menu doesn't offer them.
+A function wrap.txt hooks by name is wrapped all the same: the recompiler chains the two,
+with the hook outside. A function the runtime replaces (a wrap.txt line without a name), a
+Thumb function and anything that isn't in a known function is left out: the code mods that
+touch those can't be switched live, and the Cheats menu doesn't offer them.
 
 Prints "changed" when the wrap lines differ from the last build's (the code has to be
 recompiled again with them), else "same".
@@ -39,10 +40,10 @@ def plan(root):
     import catalog
     rom = catalog.Rom(root)
     _, entries, _ = catalog.build(root)
-    fixed = set()      # every function wrap.txt hooks already (the game's own lines and the cheats')
+    fixed = set()      # the functions the runtime replaces (no name: it defines them itself, so nothing can chain)
     for line in read(os.path.join(root, "wrap.txt")).splitlines():
         w = line.split("#")[0].split()
-        if len(w) >= 2:
+        if len(w) == 2:
             fixed.add((w[0], int(w[1], 16)))
     found, words = {}, {}
     for e in entries:
