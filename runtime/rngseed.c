@@ -90,6 +90,7 @@ char mod_rank_letter(int r) { static const char l[13] = "?KJIHGFEDCBAS"; return 
  * wrap.txt wraps it to keep what it answered; it is the game's own number, so it is right whatever the ingredients and the party are. It is forgotten when the
  * overlay (overlay 6) is unloaded. Same overlay address on both ROMs. */
 uint64_t overlays_loaded_mask(void);
+uint32_t lp_active_word(uint32_t addr);
 void wrap_alchchance_orig(Cpu* c);
 static int g_alch_have; static int g_alch_chance;
 void wrap_alchchance(Cpu* c) {
@@ -99,7 +100,7 @@ void wrap_alchchance(Cpu* c) {
 int mod_alchemy_now(ModAlchemy* a) {
     a->ok = a->chance = 0;
     if (!((overlays_loaded_mask() >> 6) & 1)) { g_alch_have = 0; return 0; }
-    uint32_t patch = ram32(0x0215E720u);                 /* "Alchemiracle: every time / never" puts mov r0,#100 / mov r0,#0 in place of the call: the chance is that, and the call is not made */
+    uint32_t patch = lp_active_word(0x0215CCC8u) | lp_active_word(0x0215CEBCu) | lp_active_word(0x0215E720u);   /* "Alchemiracle: every time / never": the call is replaced by mov r0,#100 / mov r0,#0 (only while its function runs, so ask the live patches) */
     if (patch == 0xE3A00064u || patch == 0xE3A00000u) { a->ok = 1; a->chance = patch == 0xE3A00064u ? 100 : 0; return 1; }
     if (!g_alch_have) return 0;
     a->ok = 1; a->chance = g_alch_chance < 0 ? 0 : g_alch_chance > 100 ? 100 : g_alch_chance;
