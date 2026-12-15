@@ -384,7 +384,7 @@ static void show(const ModUi* ui) {
         char* clip = g_map_k < 0 ? ui->clip_get() : NULL; int rk, sd, lc;
         if (clip && map_parse(clip, &rk, &sd, &lc)) snprintf(init, sizeof init, "%02X-%04X-%02X", rk, sd, lc);
         free(clip);
-        ui->menu_open(); ui->text(g_map_k < 0 ? "Add a map" : "Change the map", "Rank byte (02-F8), seed (0001-FFFF) and location (01-83), all hex: BB-SSSS-LL. The grotto is worked out from them as the game does for any map. Only a map not being followed can be changed.", init, 40);
+        ui->menu_open(); ui->text(g_map_k < 0 ? "Add a map" : "Change the map", "Rank byte (02-F8), seed (0001-FFFF) and location (01-96), all hex: BB-SSSS-LL. The grotto is worked out from them as the game does for any map. Only a map not being followed can be changed.", init, 40);
         g_wait = W_TEXT; break;
     }
     case S_SEARCH: ui->menu_open(); ui->text("Search cheats", "Words from the cheat's name or its page. All of them have to fit.", g_query, 60); g_wait = W_TEXT; break;
@@ -500,12 +500,12 @@ static int map_parse(const char* a, int* fq, int* seed, int* loc) {
     char* e; unsigned long x = strtoul(a, &e, 16); if (e == a || *e != '-') return 0;
     const char* q = e + 1; unsigned long y = strtoul(q, &e, 16); if (e == q || *e != '-') return 0;
     q = e + 1; unsigned long z = strtoul(q, &e, 16); if (e == q || *e) return 0;
-    if (x < 0x02 || x > 0xF8 || y < 1 || y > 0xFFFF || z < 1 || z > 0x83) return 0;
+    if (x < 0x02 || x > 0xF8 || y < 1 || y > 0xFFFF || z < 1 || z > 0x96) return 0;
     *fq = (int)x; *seed = (int)y; *loc = (int)z; return 1;
 }
 static void map_apply(const char* a, int k) {
     int fq, sd, lc;
-    if (!map_parse(a, &fq, &sd, &lc)) { snprintf(g_note, sizeof g_note, "Not a map code: BB-SSSS-LL in hex (rank byte 02-F8, seed 0001-FFFF, location 01-83)."); return; }
+    if (!map_parse(a, &fq, &sd, &lc)) { snprintf(g_note, sizeof g_note, "Not a map code: BB-SSSS-LL in hex (rank byte 02-F8, seed 0001-FFFF, location 01-96)."); return; }
     ModMaps mm; mod_maps_now(&mm);
     if (mm.total > 99) { snprintf(g_note, sizeof g_note, "The map list in this game looks wrong: nothing changed."); return; }
     uint32_t ops[2 * 16]; int n = 0;
