@@ -131,3 +131,5 @@ main 02010218 animdelta
 ov000 02163524 btlmgr
 # The Krak Pot works out the Alchemiracle chance (in %) here, for a recipe and for "Try your luck" (r0 = the pot object + 0x74): rngseed.c remembers it for the overlay
 ov006 02153f24 alchchance
+# ...and looks up the recipe the ingredients in the pot make (0 = none): the chance only means something while one is found
+ov006 0215fd60 alchmatch

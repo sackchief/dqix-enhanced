@@ -21,6 +21,7 @@
 #include "mod_ui.h"
 
 extern uint64_t g_frame;
+uint64_t overlays_loaded_mask(void);
 
 #define RNG32 0x020EEF30u
 #define RNG64 0x02108DDCu
@@ -40,6 +41,7 @@ void mod_seed_frame(void) {
         static char last[160]; char now[160]; ModGrotto g; ModAlchemy a;
         if (mod_alchemy_now(&a)) snprintf(now, sizeof now, "alchemy chance %d", a.chance);
         else if (mod_grotto_now(&g)) snprintf(now, sizeof now, "grotto %04X rank %d byte %02X type %d floors %d mrank %d boss %d level %d", g.seed, g.rank, g.rankbyte, g.type, g.floors, g.mrank, g.boss, g.level);
+        else if ((overlays_loaded_mask() >> 6) & 1) snprintf(now, sizeof now, "alchemy none");
         else now[0] = 0;
         if (strcmp(now, last)) { snprintf(last, sizeof last, "%s", now); if (now[0]) fprintf(stderr, "mod: %s at frame %llu\n", now, (unsigned long long)g_frame); }
     }
@@ -85,21 +87,27 @@ const char* mod_grotto_boss(int b) {
 }
 char mod_rank_letter(int r) { static const char l[13] = "?KJIHGFEDCBAS"; return r >= 1 && r <= 12 ? l[r] : '?'; }
 
-/* The Krak Pot (ov006): fn 02153f24 works out the Alchemiracle chance in percent, with r0 = the pot object + 0x74, when a recipe is picked (0215e720) and when the
- * ingredients are tried without one (0215ccc8, 0215cebc); the roll afterwards is rand64(10000) % 100 < the chance (0215e754) and the chance is kept at the object + 0x382.
- * wrap.txt wraps it to keep what it answered; it is the game's own number, so it is right whatever the ingredients and the party are. It is forgotten when the
- * overlay (overlay 6) is unloaded. Same overlay address on both ROMs. */
-uint64_t overlays_loaded_mask(void);
+/* The Krak Pot (ov006): fn 02153f24 works out the Alchemiracle chance in percent, with r0 = the pot object + 0x74. "Try your luck" asks it as soon as the ingredients in the pot
+ * make a recipe (fn 0215fd60 looks the recipe up, 0 = none; the call at 0215ccc8) and again when the mix starts (0215cebc), where the roll follows: rand64(10000) % 100 < the chance
+ * (0215cef0); the chance is kept at the object + 0x382. So the number is known while the ingredients are chosen. A mix with "Use a recipe" works none out.
+ * wrap.txt wraps both functions to keep what they answered; it is the game's own number, so it is right whatever the ingredients and the party are. It counts only while the
+ * ingredients make a recipe, and is forgotten when the overlay (overlay 6) is unloaded. Same overlay address on both ROMs. */
 uint32_t lp_active_word(uint32_t addr);
 void wrap_alchchance_orig(Cpu* c);
-static int g_alch_have; static int g_alch_chance;
+void wrap_alchmatch_orig(Cpu* c);
+static int g_alch_have, g_alch_chance, g_alch_match;
 void wrap_alchchance(Cpu* c) {
     wrap_alchchance_orig(c);
     g_alch_chance = (int)(int16_t)(c->r[0] & 0xFFFF); g_alch_have = 1;
 }
+void wrap_alchmatch(Cpu* c) {
+    wrap_alchmatch_orig(c);
+    g_alch_match = c->r[0] != 0;
+}
 int mod_alchemy_now(ModAlchemy* a) {
     a->ok = a->chance = 0;
-    if (!((overlays_loaded_mask() >> 6) & 1)) { g_alch_have = 0; return 0; }
+    if (!((overlays_loaded_mask() >> 6) & 1)) { g_alch_have = g_alch_match = 0; return 0; }
+    if (!g_alch_match) return 0;                          /* the ingredients in the pot make no recipe (yet): no chance */
     uint32_t patch = lp_active_word(0x0215CCC8u) | lp_active_word(0x0215CEBCu) | lp_active_word(0x0215E720u);   /* "Alchemiracle: every time / never": the call is replaced by mov r0,#100 / mov r0,#0 (only while its function runs, so ask the live patches) */
     if (patch == 0xE3A00064u || patch == 0xE3A00000u) { a->ok = 1; a->chance = patch == 0xE3A00064u ? 100 : 0; return 1; }
     if (!g_alch_have) return 0;
