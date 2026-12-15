@@ -129,3 +129,5 @@ ov024 021eb5d0 actrecalc
 # The game's animation delta (every frame) and the battle's effect manager getter: challenges.c shows status effects at once.
 main 02010218 animdelta
 ov000 02163524 btlmgr
+# The Krak Pot works out the Alchemiracle chance (in %) here, for a recipe and for "Try your luck" (r0 = the pot object + 0x74): rngseed.c remembers it for the overlay
+ov006 02153f24 alchchance

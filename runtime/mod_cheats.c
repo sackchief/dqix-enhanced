@@ -376,6 +376,10 @@ static uint32_t g_mod_nospell;
 #define MC_SWITCH_RANDBOSS 0x02F5A61Cu
 #define MC_SWITCH_NOABIL 0x02F5A628u
 uint32_t g_mod_noabil;
+/* "Set the seed" (catalog.py, Seed page, rngseed.c): the generators' states written once */
+void mod_seed_frame(void);
+void mod_seed_set_write(uint32_t off, uint32_t w);
+#define MC_SWITCH_SEEDSET 0x02F5A63Cu         /* "Set the seed": the same three words, once */
 static uint32_t g_tough_st[24]; static uint16_t g_tough_max[24], g_tough_mon[24];   /* the monsters done: battle stats, the maximum HP they got, which monster */
 static uint32_t mc_r32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
 static uint16_t mc_r16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 2); return v; }
@@ -490,6 +494,9 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_LOWEXP) { g_mod_lowexp = 1; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_VANISH) { g_vanish_armed = 1; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOFLEE) { g_mod_noflee = 1; return 1; }
+    if ((a & 0x0FFFFFFFu) >= MC_SWITCH_SEEDSET && (a & 0x0FFFFFFFu) < MC_SWITCH_SEEDSET + 12) {
+        uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mod_seed_set_write((a & 0x0FFFFFFFu) - MC_SWITCH_SEEDSET, w); return 1;
+    }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_FIRST) { g_mod_first = 1; return 1; }
     if ((a & 0x0FFFFFFFu) >= MC_SWITCH_LEGSTAT && (a & 0x0FFFFFFFu) < MC_SWITCH_LEGSTAT + 16) {
         uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); g_mod_legstat[((a & 0x0FFFFFFFu) - MC_SWITCH_LEGSTAT) >> 2] = w; return 1;
@@ -752,6 +759,7 @@ uint32_t mod_cheats_in(uint32_t v) {
     mc_track_hp();
     mc_battle_locks();
     mc_challenges();
+    mod_seed_frame();
     g_mod_vanish = g_vanish_armed;                       /* the cheat is on: vanished (the window's button switches it) */
     if (g_mod_vanish != g_vanish_prev) {
         if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: vanish %s at frame %llu\n", g_mod_vanish ? "on" : "off", (unsigned long long)g_frame);

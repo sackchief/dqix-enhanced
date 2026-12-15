@@ -16,6 +16,7 @@
 #include <math.h>
 #include "mod_hud.h"
 #include "text.h"
+#include "mod_ui.h"
 
 typedef struct { int x, y, w, h, kind, a; } Hit;
 enum { H_BUTTON = 1, H_TARGET, H_EFFECT, H_PANEL };
@@ -243,10 +244,44 @@ static int pick_target(const ModHud* d) {
     return -1;
 }
 
+/* The field overlays (Cheats > Grotto overlay, Alchemy overlay): one small plate in the picture's top left corner. In a grotto: its name, rank and level, seed, type, floors, boss
+ * and the lowest monster rank (rngseed.c mod_grotto_now, the same as the Seed page); in the Krak Pot: the Alchemiracle chance the game worked out for the last mix (mod_alchemy_now). */
+static const uint8_t* field_draw(int ww, int wh, const float* lay, int* shown) {
+    char ln[5][96]; int n = 0;
+    ModGrotto g; ModAlchemy al;
+    if (mod_alchemy_pot_open()) {
+        if (mod_overlay_field(2) && mod_alchemy_now(&al)) snprintf(ln[n++], sizeof ln[0], "Alchemiracle chance: %d%%", al.chance);
+    } else if (mod_overlay_field(1) && mod_grotto_now(&g)) {
+        snprintf(ln[n++], sizeof ln[0], "%s", g.name[0] ? g.name : "Grotto");
+        snprintf(ln[n++], sizeof ln[0], "Rank %d (%c)  Lv %d  Seed %04X", g.rank, mod_rank_letter(g.rank), g.level, g.seed);
+        snprintf(ln[n++], sizeof ln[0], "%s, %d floors", mod_grotto_kind(g.type), g.floors);
+        snprintf(ln[n++], sizeof ln[0], "Boss: %s", mod_grotto_boss(g.boss));
+        snprintf(ln[n++], sizeof ln[0], "Monsters from rank %d (%c)", g.mrank, mod_rank_letter(g.mrank));
+    }
+    if (!n || !text_ready() || ww < 64 || wh < 64 || lay[5] <= 0 || lay[8] <= 0) { if (g_hash) g_force = 1; g_hash = 0; return NULL; }
+    memcpy(L, lay, sizeof L); K = L[2] * L[5] / L[8];
+    unsigned h = 2166136261u;
+    h = mix(h, (unsigned)ww); h = mix(h, (unsigned)wh); for (int i = 0; i < 10; i++) h = mix(h, (unsigned)(int)(lay[i] * 8));
+    for (int i = 0; i < n; i++) for (const char* c = ln[i]; *c; c++) h = mix(h, (unsigned char)*c);
+    *shown = 1;
+    if (h == g_hash && !g_force) return NULL;
+    g_hash = h; g_force = 0;
+    if (ww * wh > CAP) { free(R); free(A); free(OUT); CAP = ww * wh; R = (uint32_t*)malloc((size_t)CAP * 4); A = (uint8_t*)malloc((size_t)CAP); OUT = (uint8_t*)malloc((size_t)CAP * 4); if (!R || !A || !OUT) { CAP = 0; return NULL; } }
+    W = ww; H = wh; memset(R, 0, (size_t)W * H * 4); memset(A, 0, (size_t)W * H);
+    g_nhit = 0;
+    float px = 7.0f * K; if (px < 12) px = 12; int pad = (int)(px * 0.5f), lh = (int)(px * 1.25f), tmax = 0;
+    for (int i = 0; i < n; i++) { int t = tw(px, ln[i]); if (t > tmax) tmax = t; }
+    int w = tmax + 2 * pad, hh = n * lh + 2 * pad - (lh - (int)px), mg = (int)(4 * K), x = mg, y = wh - hh - mg;   /* the window's bottom left corner: the 3D picture fills the window (widescreen) whichever DS screen it is on */
+    window(x, y, w, hh, 215);
+    for (int i = 0; i < n; i++) txt(x + pad, y + pad + i * lh, px, i == 0 && n > 1 ? GOLD : WHITE, ln[i]);
+    for (int i = 0; i < W * H; i++) { uint32_t c = R[i]; OUT[i * 4] = (uint8_t)(c >> 16); OUT[i * 4 + 1] = (uint8_t)(c >> 8); OUT[i * 4 + 2] = (uint8_t)c; OUT[i * 4 + 3] = A[i]; }
+    return OUT;
+}
+
 const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown) {
     *shown = 0;
     ModHud d; mod_hud_scan(&d);
-    if (!d.inbattle || !mod_overlay_on() || !text_ready() || ww < 64 || wh < 64 || lay[5] <= 0 || lay[8] <= 0 || lay[9] < 0) { g_open = 0; g_nhit = 0; g_press = -1; g_was_down = down; return NULL; }
+    if (!d.inbattle || !mod_overlay_on() || !text_ready() || ww < 64 || wh < 64 || lay[5] <= 0 || lay[8] <= 0 || lay[9] < 0) { g_open = 0; g_nhit = 0; g_press = -1; g_was_down = down; if (d.inbattle) { g_force = 1; return NULL; } return field_draw(ww, wh, lay, shown); }
     memcpy(L, lay, sizeof L); K = L[2] * L[5] / L[8];
     /* mouse: which button is under it, and a click (down and up on the same one) */
     int hover = -1;
