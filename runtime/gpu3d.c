@@ -1289,7 +1289,7 @@ static u32 render_pixel(const HPoly* p, u8 vr, u8 vg, u8 vb, s16 s, s16 t) {
     int wire = polyalpha == 0;
     if (blendmode == 2) {
         if (r_disp & (1 << 1)) { vg = vr; vb = vr; }                /* highlight */
-        else { u32 tr, tg, tb; expand5(r_toon[vr >> 1], &tr, &tg, &tb); vr = (u8)tr; vg = (u8)tg; vb = (u8)tb; }   /* toon */
+        else { u32 tr, tg, tb; expand5(r_toon[(vr >> 1) & 31], &tr, &tg, &tb); vr = (u8)tr; vg = (u8)tg; vb = (u8)tb; }   /* toon (&31: a loaded snapshot's colours may be any value) */
     }
     if ((r_disp & 1) && ((p->texparam >> 26) & 7) != 0) {
         u16 tc; u8 ta;
@@ -1308,7 +1308,7 @@ static u32 render_pixel(const HPoly* p, u8 vr, u8 vg, u8 vb, s16 s, s16 t) {
         }
     } else { r = vr; g = vg; b = vb; a = polyalpha; }
     if (blendmode == 2 && (r_disp & (1 << 1))) {
-        u32 hr, hg, hb; expand5(r_toon[vr >> 1], &hr, &hg, &hb);
+        u32 hr, hg, hb; expand5(r_toon[(vr >> 1) & 31], &hr, &hg, &hb);
         r += hr; g += hg; b += hb;
         if (r > 63) r = 63; if (g > 63) g = 63; if (b > 63) b = 63;
     }

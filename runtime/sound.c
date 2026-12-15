@@ -64,6 +64,7 @@ static void fifo_buffer(int n) {
         if (rep & 1) c->froff = loop;
         else if (rep & 2) return;                                   /* one-shot: done */
     }
+    if (c->froff >= total) return;  /* nothing left (without repeat, or a loaded snapshot's position): total - froff would wrap */
     u32 burst = 16;
     if (c->froff + 16 > total) burst = total - c->froff;
     u32 src = ch_src(n);
@@ -352,13 +353,15 @@ void audio_snap(Snap* s) {
         SNAP(s, c->frpos); SNAP(s, c->fwpos); SNAP(s, c->froff); SNAP(s, c->flevel);
         SNAP(s, c->adpcm_val); SNAP(s, c->adpcm_idx); SNAP(s, c->adpcm_val_loop); SNAP(s, c->adpcm_idx_loop); SNAP(s, c->adpcm_byte); SNAP(s, c->noise);
         SNAP_OK(s, c->frpos < 32 && c->fwpos < 8 && c->flevel <= 64 && c->adpcm_idx >= 0 && c->adpcm_idx <= 88 && c->adpcm_idx_loop >= 0 && c->adpcm_idx_loop <= 88);
+        SNAP_OK(s, c->timer < 0x1000000u);                             /* the mixer counts it down one period at a time */
     }
     for (int i = 0; i < 2; i++) {
         Cap* c = &g_cap[i];
         SNAP(s, c->cnt); SNAP(s, c->timer); SNAP(s, c->pos); snap_bytes(s, c->fifo, sizeof c->fifo);
         SNAP(s, c->frpos); SNAP(s, c->fwpos); SNAP(s, c->fwoff); SNAP(s, c->flevel);
-        SNAP_OK(s, c->frpos < 4 && c->fwpos < 16 && c->flevel <= 32 && c->fwoff < 0x800000u);
+        SNAP_OK(s, c->frpos < 4 && c->fwpos < 16 && c->flevel <= 32 && c->fwoff < 0x800000u && c->timer < 0x1000000u);
     }
     SNAP(s, g_mix_cycles);
+    SNAP_OK(s, g_mix_cycles < 1024);
     if (s->loading) sound_discard();
 }
