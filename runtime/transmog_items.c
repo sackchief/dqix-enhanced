@@ -276,3 +276,43 @@ int transmog_write_items(const char* path, int language) {
     free(d);
     return total;
 }
+
+/* ---------------------------------------------------------------- one item's name (the trade menu) */
+typedef struct { int id; uint32_t at; } NameAt;
+static uint8_t* g_names; static uint32_t g_names_len, g_names_pool; static NameAt* g_name_at; static int g_name_n, g_name_lang;
+static int by_name_id(const void* a, const void* b) { return ((const NameAt*)a)->id - ((const NameAt*)b)->id; }
+
+/* The name of any item number in the game's language (g_fw_language), as UTF-8: 1 found, 0 no such item (out is "") */
+int item_name_get(int id, char* out, size_t cap) {
+    static const char* const CODE[] = { "en", "en", "fr", "de", "it", "es" };
+    int language = g_fw_language;
+    if (language < 1 || language > 5) language = 1;
+    if (g_rom_size >= 16 && g_rom[15] == 'E' && (language == 3 || language == 4)) language = 1;
+    if (!g_names || g_name_lang != language) {
+        free(g_names); free(g_name_at); g_names = NULL; g_name_at = NULL; g_name_n = 0;
+        uint32_t glen;
+        const uint8_t* g = rom_file("data/prm/itemname.gp2", &glen);
+        char file[32]; snprintf(file, sizeof file, "itemname_%s.nat", CODE[language]);
+        if (g) g_names = gpc_file(g, glen, file, &g_names_len);
+        g_name_lang = language;
+        if (g_names && g_names_len >= 4) {
+            uint32_t count = rd32(g_names) & 0xFFF; g_names_pool = 4 + 16 * count;
+            if (g_names_pool <= g_names_len && (g_name_at = malloc(sizeof(NameAt) * (count ? count : 1)))) {
+                for (uint32_t k = 0; k < count; k++) {
+                    const uint8_t* r = g_names + 4 + 16 * k;
+                    uint32_t a = rd32(r);
+                    if (g_names_pool + a >= g_names_len || !memchr(g_names + g_names_pool + a, 0, g_names_len - g_names_pool - a)) continue;
+                    g_name_at[g_name_n].id = (int)(rd32(r + 12) & 0xFFFF); g_name_at[g_name_n].at = a; g_name_n++;
+                }
+                qsort(g_name_at, (size_t)g_name_n, sizeof *g_name_at, by_name_id);
+            }
+        }
+    }
+    if (cap) out[0] = 0;
+    if (!g_name_at || !cap) return 0;
+    NameAt key = { id, 0 };
+    const NameAt* f = bsearch(&key, g_name_at, (size_t)g_name_n, sizeof *g_name_at, by_name_id);
+    if (!f) return 0;
+    decode_name((const char*)g_names + g_names_pool + f->at, out, cap);
+    return out[0] != 0;
+}

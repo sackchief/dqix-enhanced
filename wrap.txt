@@ -129,3 +129,10 @@ ov024 021eb5d0 actrecalc
 # The game's animation delta (every frame) and the battle's effect manager getter: challenges.c shows status effects at once.
 main 02010218 animdelta
 ov000 02163524 btlmgr
+
+# The game's Misc. menu (X on the field) gets a last entry, Trade (trade.c). func_ov002_02156080 makes the list of its entries (every
+# caller works from that list), func_02041b70 adds an entry's line to the menu's text, func_02042058 appends text to a buffer (the
+# entry's help text here).
+ov002 02156080 tradelist
+main 02041b70 listadd
+main 02042058 textadd
