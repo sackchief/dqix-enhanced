@@ -386,8 +386,11 @@ void card_snap(Snap* s) {
     snap_bytes(s, g_card_buf, sizeof g_card_buf); SNAP(s, g_card_len); SNAP(s, g_card_pos);
     int owner = g_card_owner ? g_card_owner->id : -1; SNAP(s, owner);
     SNAP_OK(s, owner >= -1 && owner <= 1 && g_card_len <= sizeof g_card_buf && g_card_pos <= g_card_len);
+    SNAP_OK(s, !(g_card_len & 3) && !(g_card_pos & 3));              /* whole words are read at the position */
     if (s->loading) g_card_owner = owner < 0 ? NULL : owner ? &g_c7 : &g_c9;
     SNAP(s, g_card_t0); SNAP(s, g_card_xfer); SNAP(s, g_card_gap2);
+    /* the game waits for the word: a start far in the future or a longer gap than ROMCTRL holds would freeze it */
+    SNAP_OK(s, g_card_xfer <= 8 && g_card_gap2 <= 0x3F && g_card_t0 <= time_cycles() + (1u << 24));
     SNAP(s, g_bk_cmd); SNAP(s, g_bk_status); SNAP(s, g_bk_addr); SNAP(s, g_bk_count);
     snap_bytes(s, g_scene_map, sizeof g_scene_map); snap_bytes(s, g_scene_movie, sizeof g_scene_movie); SNAP(s, g_scene_movie_frame);
     if (s->loading) { g_scene_map[sizeof g_scene_map - 1] = 0; g_scene_movie[sizeof g_scene_movie - 1] = 0; }

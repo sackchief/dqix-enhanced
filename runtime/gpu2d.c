@@ -173,7 +173,7 @@ static void render_text_bg(Engine* e, int eng, int bg, int y, BgLine* out) {
                 const TxTag* t = &rowtags[(px >> 1) * 2 + (px & 1)];
                 if (t->inst && tx_inst_of(t)) {
                     out->tag[x] = t; out->tagged = 1;
-                    out->ucol[x] = t->under ? pal16(e->pal + (palbase + t->under) * 2) | PX_OPAQUE : 0;
+                    out->ucol[x] = t->under & 15 ? pal16(e->pal + (palbase + (t->under & 15)) * 2) | PX_OPAQUE : 0;   /* (&15: as for sprites below) */
                 }
             }
 #ifdef DQIX_PIXDBG
@@ -342,7 +342,8 @@ static void render_objs(Engine* e, int eng, int y, ObjLine* out) {
                     TxTag* tt = bp ? tx_vram_tags(bp) : NULL;
                     if (tt && tt[tx & 1].inst && tx_inst_of(&tt[tx & 1])) {
                         tag = &tt[tx & 1];
-                        ucol = tag->under ? pal16(e->pal + 0x200 + ((a2 >> 12) * 16 + tag->under) * 2) | PX_OPAQUE : 0;
+                        /* (&15: a colour of the sprite's palette; a loaded snapshot's tag may hold any byte) */
+                        ucol = tag->under & 15 ? pal16(e->pal + 0x200 + ((a2 >> 12) * 16 + (tag->under & 15)) * 2) | PX_OPAQUE : 0;
                     }
                 }
                 /* HD text: labels the game has as pictures, in sprites */
