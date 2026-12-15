@@ -95,19 +95,21 @@ char mod_rank_letter(int r) { static const char l[13] = "?KJIHGFEDCBAS"; return 
 uint32_t lp_active_word(uint32_t addr);
 void wrap_alchchance_orig(Cpu* c);
 void wrap_alchmatch_orig(Cpu* c);
-static int g_alch_have, g_alch_chance, g_alch_match;
+static int g_alch_have, g_alch_chance, g_alch_match; static uint32_t g_alch_obj;
 void wrap_alchchance(Cpu* c) {
     wrap_alchchance_orig(c);
     g_alch_chance = (int)(int16_t)(c->r[0] & 0xFFFF); g_alch_have = 1;
 }
 void wrap_alchmatch(Cpu* c) {
+    g_alch_obj = c->r[0];                                 /* (the pot object) */
     wrap_alchmatch_orig(c);
     g_alch_match = c->r[0] != 0;
 }
 int mod_alchemy_now(ModAlchemy* a) {
     a->ok = a->chance = 0;
     if (!((overlays_loaded_mask() >> 6) & 1)) { g_alch_have = g_alch_match = 0; return 0; }
-    if (!g_alch_match) return 0;                          /* the ingredients in the pot make no recipe (yet): no chance */
+    uint32_t st = g_main_ram[(g_alch_obj + 0x390u) & (MAIN_RAM_SIZE - 1)];   /* the pot's step: 102/103 = the ingredients make a recipe, on to the mix; back to choosing (1, 3) or idle (0): the chance is gone */
+    if (!g_alch_match || st < 100 || st >= 150) return 0;   /* the ingredients in the pot make no recipe (yet): no chance */
     uint32_t patch = lp_active_word(0x0215CCC8u) | lp_active_word(0x0215CEBCu) | lp_active_word(0x0215E720u);   /* "Alchemiracle: every time / never": the call is replaced by mov r0,#100 / mov r0,#0 (only while its function runs, so ask the live patches) */
     if (patch == 0xE3A00064u || patch == 0xE3A00000u) { a->ok = 1; a->chance = patch == 0xE3A00064u ? 100 : 0; return 1; }
     if (!g_alch_have) return 0;
