@@ -37,6 +37,7 @@
 #include "saveslots.h"
 #include "snapshot.h"
 #include "mod_ui.h"
+#include "trade.h"
 #include "research.h"
 #include "frontend.h"
 #include "gl_render.h"
@@ -5337,6 +5338,7 @@ static void handle_events(void) {
 /* The lists of cheats and codes (mod_cheatmenu.c, from DQIX-Enhanced-AR by mogelpeter) in the in-game menu: what they
  * need from the window, as function pointers (the other players' consoles, dqixcore, have no window). */
 static void mu_open(void) { ingame_menu_open(); }
+static void mu_close(void) { ingame_menu_close(); }
 static void mu_list(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) { ingame_list_begin(title, items, rights, n, sel, foot); }
 static int mu_list_result(void) { return ingame_list_result(); }
 static void mu_text(const char* title, const char* prompt, const char* initial, int max) { ingame_text_begin(title, prompt, initial, max); SDL_StartTextInput(); }
@@ -5357,10 +5359,12 @@ static char* mu_clip_get(void) {
 }
 static void mu_restart(void) { restart_with(NULL); }
 static void mu_quit(void) { backup_flush(); settings_save(); exit(0); }
+static void mu_toast(const char* title, const char* text) { ingame_toast(title, text, 5000); }
 static void mod_ui_frame(void) {
-    static const ModUi ui = { mu_open, mu_list, mu_list_result, mu_text, mu_text_result, mu_dialog, mu_dialog_result, mu_busy, mu_clip_set, mu_clip_get, mu_restart, mu_quit };
+    static const ModUi ui = { mu_open, mu_list, mu_list_result, mu_text, mu_text_result, mu_dialog, mu_dialog_result, mu_busy, mu_clip_set, mu_clip_get, mu_restart, mu_quit, mu_close };
     if (!g_win || !g_gl) return;
     mod_ui_tick(&ui);
+    trade_ui_tick(&ui, mu_toast);                              /* the Trade entry of the game's Misc. menu (trade.c) */
 }
 
 void frontend_frame(void) {
