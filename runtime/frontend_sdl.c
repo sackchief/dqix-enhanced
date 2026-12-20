@@ -43,6 +43,7 @@
 #include "discord.h"
 #include "music.h"
 #include "transmog.h"
+#include "recreate.h"
 #include "enemy_info.h"
 #include "battle_log.h"
 #include "cheats.h"
@@ -2659,14 +2660,67 @@ static const char* CONTROLS_TEXT =
     "F11 or Alt+Enter fullscreen (mouse at the top: menu bar)   F12 screenshot   F10 bug report   ` in-game menu   Esc leave fullscreen (in a window: the in-game menu)\n"
     "In fullscreen, double-click outside the touch screen to go back to the window.";
 
-/* the in-game menu's values (left / right): the volume */
+/* Mods > Recreate a character (recreate.c): the member chosen, and its values, changed at once */
+static int g_rc_member;
+static int rc_value(int id, char* out, size_t n) {
+    RcLook l;
+    if (!recreate_read(g_rc_member, &l)) { g_rc_member = 0; if (!recreate_read(0, &l)) { snprintf(out, n, "-"); return 0; } }
+    switch (id) {
+    case MI_RC_WHO: snprintf(out, n, "%d  %s", g_rc_member + 1, (const char*)l.name); break;
+    case MI_RC_SEX: snprintf(out, n, "%s", l.woman ? "Woman" : "Man"); break;
+    case MI_RC_FACE: snprintf(out, n, l.face > RC_CREATOR ? "%d (extra)" : "%d", l.face); break;
+    case MI_RC_HAIR: snprintf(out, n, l.hair > RC_CREATOR ? "%d (extra)" : "%d", l.hair); break;
+    case MI_RC_HAIRCOL: if (l.hair > RC_CREATOR) snprintf(out, n, "its own"); else snprintf(out, n, "%d", l.hair_colour + 1); break;
+    case MI_RC_EYES: snprintf(out, n, "%d", l.eye_colour + 1); break;
+    case MI_RC_SKIN: snprintf(out, n, "%d", l.skin + 1); break;
+    case MI_RC_HEIGHT: snprintf(out, n, "%d%%", (l.height * 100 + 2048) / 4096); break;
+    case MI_RC_WIDTH: snprintf(out, n, "%d%%", (l.width * 100 + 2048) / 4096); break;
+    default: snprintf(out, n, "-"); return 0;
+    }
+    return 1;
+}
+static int rc_wrap(int v, int dir, int lo, int hi) { v += dir; return v < lo ? hi : v > hi ? lo : v; }
+static int rc_step(int v, int dir) {
+    v = ((v + RC_BODY_STEP / 2) / RC_BODY_STEP) * RC_BODY_STEP + dir * RC_BODY_STEP;
+    return v < RC_BODY_MIN ? RC_BODY_MAX : v > RC_BODY_MAX ? RC_BODY_MIN : v;
+}
+static void rc_adjust(int id, int dir) {
+    RcLook l;
+    if (id == MI_RC_WHO) {
+        for (int i = 1; i <= 4; i++) { int k = (g_rc_member + dir * i + 8) % 4; if (recreate_read(k, &l)) { g_rc_member = k; break; } }
+        return;
+    }
+    const char* why = recreate_blocked();
+    if (why) { notice("%s", why); return; }
+    if (!recreate_read(g_rc_member, &l)) return;
+    switch (id) {
+    case MI_RC_SEX: {
+        char msg[200];
+        if (recreate_gear_blocks(g_rc_member, !l.woman, msg, sizeof msg)) { notice("%s", msg); return; }
+        l.woman = !l.woman; break;
+    }
+    case MI_RC_FACE: l.face = rc_wrap(l.face, dir, 1, RC_FACES); break;
+    case MI_RC_HAIR: l.hair = rc_wrap(l.hair, dir, 1, RC_HAIRS); break;
+    case MI_RC_HAIRCOL: if (l.hair > RC_CREATOR) { notice("This hairstyle has its own colour"); return; } l.hair_colour = rc_wrap(l.hair_colour, dir, 0, RC_HAIR_COLOURS - 1); break;
+    case MI_RC_EYES: l.eye_colour = rc_wrap(l.eye_colour, dir, 0, RC_EYES - 1); break;
+    case MI_RC_SKIN: l.skin = rc_wrap(l.skin, dir, 0, RC_SKINS - 1); break;
+    case MI_RC_HEIGHT: l.height = rc_step(l.height, dir); break;
+    case MI_RC_WIDTH: l.width = rc_step(l.width, dir); break;
+    default: return;
+    }
+    if (!recreate_write(g_rc_member, &l)) notice("%s", recreate_blocked() ? recreate_blocked() : "Not changed");
+}
+
+/* the in-game menu's values (left / right): the volume, the re-creator's */
 static void settings_save(void);
 static void menu_sync(void);
 static int menu_value_get(int id, char* out, size_t n) {
     if (id == MI_VOLUME) { if (g_mute) snprintf(out, n, "Off"); else snprintf(out, n, "%d%%", g_volume); return 1; }
+    if (id >= MI_RC_WHO && id <= MI_RC_WIDTH) return rc_value(id, out, n);
     snprintf(out, n, "-"); return 0;
 }
 static void menu_value_adjust(int id, int dir) {
+    if (id >= MI_RC_WHO && id <= MI_RC_WIDTH) { rc_adjust(id, dir); return; }
     if (id != MI_VOLUME) return;
     if (g_mute && dir > 0) g_mute = 0;
     else { g_volume += dir * 10; g_volume = g_volume < 0 ? 0 : g_volume > 100 ? 100 : g_volume; g_mute = 0; }
@@ -4942,6 +4996,41 @@ static void do_action(int id) {
 #ifndef _WIN32
         notice("Volume %d%% (- and = change it)", g_volume);
 #endif
+        break;
+    case MI_RC_WHO: case MI_RC_SEX: case MI_RC_FACE: case MI_RC_HAIR: case MI_RC_HAIRCOL: case MI_RC_EYES:
+    case MI_RC_SKIN: case MI_RC_HEIGHT: case MI_RC_WIDTH: {                 /* (a menu bar: one step on) */
+        static const char* what[] = { "Character", "Body", "Face", "Hairstyle", "Hair colour", "Eye colour", "Skin", "Height", "Width" };
+        rc_adjust(id, 1);
+        char v[64]; if (rc_value(id, v, sizeof v)) notice("%s: %s", what[id - MI_RC_WHO], v);
+        break;
+    }
+    case MI_RC_NAME: {
+        const char* why = recreate_blocked(); RcLook l;
+        if (why || !recreate_read(g_rc_member, &l)) { info_box(SDL_MESSAGEBOX_INFORMATION, "Rename", why ? why : "There is no party yet.", g_win); break; }
+        char* t = ask_text_any("Rename", "A new name: up to 10 letters, digits, spaces and . - '", (const char*)l.name, RC_NAME_MAX);
+        if (!t) break;
+        uint8_t nm[RC_NAME_MAX + 1] = { 0 };
+        if (strlen(t) <= RC_NAME_MAX) memcpy(nm, t, strlen(t));
+        free(t);
+        if (!recreate_name_ok(nm)) { info_box(SDL_MESSAGEBOX_INFORMATION, "Rename", "Not changed: use up to 10 letters, digits, spaces and . - ' (not starting with a space).", g_win); break; }
+        memcpy(l.name, nm, sizeof l.name);
+        if (recreate_write(g_rc_member, &l)) notice("Renamed %s (save in the game to keep it)", (const char*)nm);
+        break;
+    }
+    case MI_RC_UNDO:
+        if (!recreate_can_undo(g_rc_member)) notice("Nothing to undo for this character");
+        else if (recreate_undo(g_rc_member)) notice("The character's look and name are as before");
+        else notice("%s", recreate_blocked() ? recreate_blocked() : "Not now");
+        break;
+    case MI_RC_HELP:
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Recreate a character",
+                 "Changes a party member's looks and name while you play: choose the character, then change each value "
+                 "(left and right in the in-game menu; in the menu bar, each click goes one step on). The model changes after a moment.\n\n"
+                 "Faces and hairstyles 1-10 are the character creator's; 11-14 are four it doesn't offer (the extra hairstyles have their own colour). "
+                 "Height and width go from 88% to 113%.\n\n"
+                 "Only while walking around, never while playing together. Gear only one body can wear has to come off before changing the body.\n\n"
+                 "To keep the new look, save in the game as usual (it is part of your adventure log). Undo puts back the look and name from before your first change to that character.",
+                 g_win);
         break;
     case MI_MUTE: g_mute = !g_mute; volume_window_refresh(); notice(g_mute ? "Sound off" : "Volume %d%%", g_volume); break;
     case MI_CONTROLS_EDIT:

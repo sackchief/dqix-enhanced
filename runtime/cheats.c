@@ -8,8 +8,10 @@
  *
  * Everything reads and writes the DS's main RAM between the game's frames
  * (cheats_frame), or changes one answer of one of the game's functions
- * (the wrap_* below). Nothing happens unless a cheat is on. The USA version
- * only (these addresses are the USA one's); never while playing together. */
+ * (the wrap_* below). Nothing happens unless a cheat is on. The USA and the
+ * European version: the RAM addresses below are the same in both (all past the
+ * code, which is where the European ROM differs), and the hooks are in wrap.txt,
+ * which the build moves for the European ROM. Never while playing together. */
 #include "cheats.h"
 #include "cpu.h"
 #include "enemy_info.h"
@@ -95,7 +97,7 @@ static const int XP_MULT[5] = { 1, 2, 3, 4, 8 };
 static char g_path[512] = "cheats.ini";
 static int g_blocked;
 
-int cheats_available(void) { return !g_blocked && g_rom && !rom_is_eur(); }
+int cheats_available(void) { return !g_blocked && g_rom; }
 static int on(void) { return cheats_available(); }
 
 static void save(void) {
@@ -197,7 +199,7 @@ int cheats_action(int id, const char** msg) {
     if (id < MI_CH_FIRST || id > MI_CH_LAST) return 0;
     *msg = NULL;
     if (!cheats_available()) {
-        *msg = g_blocked ? "Cheats are off while playing together" : "Cheats work with the USA version of the game only";
+        *msg = g_blocked ? "Cheats are off while playing together" : "Cheats need the game loaded";
         return 1;
     }
     switch (id) {

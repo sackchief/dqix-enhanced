@@ -38,6 +38,8 @@ enum {
      * matches the settings is ticked */
     MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
     MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
+    MI_RC_WHO = 390, MI_RC_SEX, MI_RC_FACE, MI_RC_HAIR, MI_RC_HAIRCOL, MI_RC_EYES, MI_RC_SKIN,   /* Mods > Recreate a character */
+    MI_RC_HEIGHT, MI_RC_WIDTH, MI_RC_NAME, MI_RC_UNDO, MI_RC_HELP,
     MI_SNAP_SAVE = 380, MI_SNAP_LOAD, MI_SNAPS, MI_SNAP_UNDO, MI_SNAP_AUTO, MI_SNAP_HELP,   /* Game > Snapshots */
     /* the Cheats menu: 400.. (cheats.h) */
 };

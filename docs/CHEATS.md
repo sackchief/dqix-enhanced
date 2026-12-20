@@ -2,7 +2,7 @@
 
 *Cheats > All cheats and codes...* and *Cheats > Battle cheats...* are by
 mogelpeter. *Cheats* below them in the menu are the quick cheats by Duwang2
-(`runtime/cheats.c`, the USA version).
+(`runtime/cheats.c`; the USA and European versions since v36.9).
 
 ## How it fits together
 

@@ -1,6 +1,6 @@
 /* Cheats (cheats.c): the Cheats menu. From Duwang2's Cheats menu (#40), which
- * patched them into the exe; here they're part of the runtime. The USA
- * version only (the game's memory map is the USA one), and never while
+ * patched them into the exe; here they're part of the runtime. The USA and
+ * European versions (the same RAM addresses), and never while
  * playing together (every DS's memory must stay the same). */
 #pragma once
 
@@ -19,7 +19,7 @@ enum {
 
 void cheats_load(const char* path);          /* cheats.ini: the cheats chosen last time */
 void cheats_block(int blocked);              /* playing together (or a replay): every cheat off for now */
-int  cheats_available(void);                 /* the USA version, not blocked */
+int  cheats_available(void);                 /* a game loaded, not blocked */
 /* A Cheats menu item (MI_CH_*): 1 if it was one. *msg: what to say in the notice (or NULL). */
 int  cheats_action(int id, const char** msg);
 int  cheats_checked(int id);                 /* its tick */

@@ -183,6 +183,29 @@ How it works and what it covers:
 - While playing together (Wireless) and in replays of bug reports, everyone
   looks as they are: the games must stay identical in memory.
 
+## Recreate a character
+
+*Mods > Recreate a character* changes a party member's looks and name while
+you play: body (man or woman), face, hairstyle, hair colour, eye colour, skin,
+height and width, and *Rename...*. In the in-game menu, left and right change a
+value; in the menu bar, each click goes one step on. The model changes a moment
+later. Save in the game as usual to keep it: it is part of your adventure log.
+
+- Faces and hairstyles 1-10 are the character creator's own; 11-14 are four
+  it doesn't offer (the extra hairstyles keep their own colour).
+- Height and width go from 88% to 113%.
+- Only while walking around, never while playing together. Gear only one body
+  can wear has to come off before changing the body.
+- *Undo* puts back the looks and name from before your first change to that
+  character (until the game is closed).
+
+How it works (`runtime/recreate.c`): the look is part of the character's
+record in RAM (the same addresses in the USA and European games): the face and
+hairstyle are items in the equipment list, a byte holds the body, skin and eye
+colour, the next the hair colour, then the body's width and height. The model is
+made again the way transmog does it. The ranges were found by trying each value
+in the game; asa-o's DQIX save editor and Exaltys's preview sheets agreed.
+
 ## Modified ROMs (ROM hacks)
 
 A ROM hack of Dragon Quest IX (USA or Europe) can be built like the game

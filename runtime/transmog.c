@@ -34,6 +34,7 @@
 #include <ctype.h>
 #include "nds.h"
 #include "transmog.h"
+#include "recreate.h"
 
 #define OBJ_CHARDATA   0x150   /* object -> the character's data */
 #define CHAR_EQUIPMENT 0x488   /* in it: the equipment (func_02052e14) */
@@ -746,6 +747,7 @@ void wrap_party_frame(Cpu* c) {
     uint32_t field = c->r[0];
     wrap_party_frame_orig(c);
     test_reload();
+    recreate_frame();                                          /* (the character re-creator) */
     if (!g_refresh || g_blocked || (getenv("DQIX_INPUT_FILE") && !getenv("DQIX_TRANSMOG_IN_REPLAYS"))) return;
     if (!g_field || field != g_field) return;                  /* not a field the game has checked models on */
     /* One at a time: the members' models are made one after another (about
