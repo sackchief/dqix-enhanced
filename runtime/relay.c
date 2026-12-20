@@ -546,6 +546,30 @@ char* relay_rooms(char* why, size_t wn) {
     return out;
 }
 
+static char g_lan[64];                                            /* the host's home address (relay_set_lan) */
+void relay_set_lan(const char* addr) { snprintf(g_lan, sizeof g_lan, "%s", addr ? addr : ""); }
+
+int relay_near(const char* code, char* out, size_t n) {
+    out[0] = 0;
+    const char* base = relay_url();
+    if (!base || !base[0]) return 0;
+    size_t bl = strlen(base); while (bl && base[bl - 1] == '/') bl--;
+    char url[700], why[200]; snprintf(url, sizeof url, "%.*s/near/%s?app=dqix-enhanced&ver=%s", (int)bl, base, code, DQIX_VERSION);
+    Ws* w = ws_open(url, why, sizeof why);
+    if (!w) return 0;
+    uint8_t* m; size_t mn; int ok = 0;
+    if (ws_recv(w, &m, &mn)) {
+        /* "192.168.1.5:5000" (digits, dots and one colon), or "-" / an older relay's message: none */
+        int good = mn > 6 && mn < n && mn < 32;
+        for (size_t i = 0; good && i < mn; i++) good = (m[i] >= '0' && m[i] <= '9') || m[i] == '.' || m[i] == ':';
+        if (good) { memcpy(out, m, mn); out[mn] = 0; ok = strchr(out, ':') != NULL; if (!ok) out[0] = 0; }
+        free(m);
+    }
+    ws_close(w); ws_destroy(w);
+    if (ok) rlog("relay: the host is in the same place: %s", out);
+    return ok;
+}
+
 static int begin(const char* code, int host, char* why, size_t wn, int* id) {
     static int once;
     if (!once) { once = 1; mx_init(&R.mx); for (int i = 0; i < MAXC; i++) R.c[i].s = BADSOCK; R.listen = BADSOCK; }
@@ -556,7 +580,9 @@ static int begin(const char* code, int host, char* why, size_t wn, int* id) {
      * v34.2); older builds and other projects get its "for DQIX Enhanced only" message */
     char url[1200]; int ul = snprintf(url, sizeof url, "%.*s/room/%s?role=%s&app=dqix-enhanced&proto=%d&ver=%s", (int)bl, base, code, host ? "host" : "join", RELAY_PROTO, DQIX_VERSION);
     if (host && g_list_on && ul > 0 && ul < (int)sizeof url)          /* an open room: listed for everyone (relay_set_listing) */
-        snprintf(url + ul, sizeof url - (size_t)ul, "&open=1&name=%s&note=%s", g_list_name, g_list_note);
+        ul += snprintf(url + ul, sizeof url - (size_t)ul, "&open=1&name=%s&note=%s", g_list_name, g_list_note);
+    if (host && g_lan[0] && ul > 0 && ul < (int)sizeof url)            /* for a friend in the same place (relay_near) */
+        snprintf(url + ul, sizeof url - (size_t)ul, "&lan=%s", g_lan);
     double t0 = now_ms();
     Ws* w = ws_open(url, why, wn);
     if (!w) { rlog("relay: %s", why); return 0; }

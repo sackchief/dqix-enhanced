@@ -24,6 +24,10 @@
 // own PC (runtime/relay.c), so the session itself doesn't know the difference.
 
 const CODE = /^\/room\/([A-HJ-NP-Z2-9]{8})$/;
+// /near/<code>: the host's address on its home network, only to a friend whose internet address is the host's
+// (the same house or the same PC): they connect directly, with the least delay. Anyone else gets "-".
+const NEAR = /^\/near\/([A-HJ-NP-Z2-9]{8})$/;
+const LAN = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}):\d{1,5}$/;
 
 // Who may use this relay: DQIX Enhanced from protocol 2 (v34.2) on. The game
 // says so in the address (&app=dqix-enhanced&proto=N, runtime/relay.c). Older
@@ -77,6 +81,18 @@ export default {
     if (url.pathname === "/rooms") return rooms(req, url, env);
     if (url.pathname === "/research") return research(req, url, env);
     if (url.pathname.startsWith("/research/")) return researchAdmin(url, env);
+    const near = url.pathname.match(NEAR);
+    if (near) {                                     // a friend in the same place as the host: its home address (Room.near)
+      if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
+      let text = "";
+      try {
+        const r = await env.ROOMS.get(env.ROOMS.idFromName(near[1])).fetch("https://relay/~near", { headers: { "x-ip": req.headers.get("CF-Connecting-IP") || "" } });
+        if (r.ok) text = await r.text();
+      } catch (e) { /* the relay answers nothing: the friend uses the relay */ }
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept(); server.send(text || "-"); server.close(1000, "near");
+      return new Response(null, { status: 101, webSocket: client });
+    }
     const m = url.pathname.match(CODE);
     if (!m) return new Response("not found\n", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only\n", { status: 426 });
@@ -494,8 +510,16 @@ export class Room {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  // the host's home address for a friend in the same place (NEAR above); nothing for anyone else
+  async near(req) {
+    const st = await this.ctx.storage.get("near");
+    const ip = req.headers.get("x-ip") || "";
+    return new Response(this.host() && st && ip && st.ip === ip ? st.lan : "-");
+  }
+
   async fetch(req) {
     if (new URL(req.url).pathname === "/~versions") return this.versions(await req.json());
+    if (new URL(req.url).pathname === "/~near") return this.near(req);
     const role = new URL(req.url).searchParams.get("role");
     if (role === "host") {
       if (this.host()) return this.refuse("Someone is already hosting with this code.");
@@ -504,6 +528,9 @@ export class Room {
       server.serializeAttachment({ role: "host", t: Date.now() });
       server.send(msg(3, 0, new Uint8Array([1])));
       const q = new URL(req.url).searchParams, code = (new URL(req.url).pathname.match(CODE) || [])[1];
+      const lan = String(q.get("lan") || ""), ip = req.headers.get("CF-Connecting-IP") || "";
+      if (LAN.test(lan) && ip) await this.ctx.storage.put("near", { lan, ip });   // (kept only while the host is here)
+      else await this.ctx.storage.delete("near");
       if (q.get("open") === "1" && code) {                       // open to anyone: listed
         await this.ctx.storage.put("open", { code, name: clean(q.get("name"), 24), note: clean(q.get("note"), 60), ver: clean(q.get("ver"), 24) });
         await this.listing(false);
@@ -562,7 +589,7 @@ export class Room {
 
   gone(ws) {
     const a = ws.deserializeAttachment() || {};
-    if (a.role === "host") this.ctx.waitUntil(this.listing(true));
+    if (a.role === "host") { this.ctx.waitUntil(this.listing(true)); this.ctx.waitUntil(this.ctx.storage.delete("near")); }
     else if (a.role === "join") this.ctx.waitUntil(this.listing(false));
     if (a.role === "host") {
       for (const w of this.ctx.getWebSockets()) {

@@ -4809,7 +4809,7 @@ static void do_action(int id) {
     }
     case MI_MUSPACK: {
         g_mus_pack = !g_mus_pack;
-        int n = music_enable(g_mus_pack && !session_running());
+        int n = music_enable(g_mus_pack);
         if (!g_mus_pack) notice("Music packs off: the game's own music (from the next song)");
         else notice(n ? "Music packs: %d songs replaced (from the next time each starts)" : "Music packs on (the music folder has no songs yet)", n);
         break;
@@ -5465,8 +5465,8 @@ void frontend_frame(void) {
     pr->audio_ms = (int)(sound_buffered() * 1000 / 32768);
     handle_events();
     sn_frame();
-    if (!g_headless) {                                          /* music packs: not while playing together (each DS's memory must match) */
-        static int was = -1; int want = g_mus_pack && !session_running();
+    if (!g_headless) {                                          /* music packs (playing together: only the songs every player has, music.c) */
+        static int was = -1; int want = g_mus_pack;
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }
         transmog_block(session_running());                     /* transmog: the same (it changes what the game loads) */
         cheats_block(session_running());                       /* cheats: the same (they change the game's memory) */

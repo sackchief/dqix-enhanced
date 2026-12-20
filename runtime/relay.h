@@ -10,6 +10,7 @@
  * the same as over a direct connection. */
 #pragma once
 #include <stddef.h>
+#include <stdint.h>
 
 /* the relay's address: DQIX_RELAY (tests), else the one built in (empty = none yet) */
 const char* relay_url(void);
@@ -23,6 +24,12 @@ void relay_show_code(const char* code, char* out, size_t n);   /* "DQ-ABCD-2345"
 /* host: friends arriving through the relay are connected to 127.0.0.1:port.
  * 1 = waiting at the relay; 0 = not possible (why says so). */
 int relay_host_start(const char* code, int port, char* why, size_t wn);
+/* host: its address on its home network ("192.168.1.5:port"), told to the relay with the room: the relay
+ * gives it only to a friend whose internet address is the host's (the same house or PC: relay_near). */
+void relay_set_lan(const char* addr);
+/* friend: the host's home address if the relay sees both in the same place (out: "192.168.1.5:port"), so the
+ * friend can connect directly, with the least delay. 1 = one; 0 = none (or the relay is older). Blocks. */
+int relay_near(const char* code, char* out, size_t n);
 /* friend: connects to the relay; *port gets a port on this PC to connect to
  * (once). 1 = the host is there; 0 = not (why says so: wrong code...). */
 int relay_join_start(const char* code, int* port, char* why, size_t wn);

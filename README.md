@@ -244,6 +244,14 @@ Erinn, or visit and invite through Pavo.
 
 Joining with a code goes through DQIX Enhanced's own relay, which only
 serves DQIX Enhanced's newest version: older versions are asked to update.
+Friends on the same home network as the host (or two games on one PC) join
+with the code too, but connect straight to the host, with the least delay:
+the relay only tells them the host's home address when it sees both in the
+same place.
+
+Music packs work while playing together for the songs every player has a
+recording of (the same file names); the other songs play as the game's own
+for everyone, so every player's game stays the same.
 
 If friends can't connect, the host's router didn't open the port by itself.
 Either forward TCP port 27900 to the host's PC, or all join a free virtual

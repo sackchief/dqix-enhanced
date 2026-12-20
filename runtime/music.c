@@ -359,6 +359,38 @@ static void start(int player, int song) {
     s->player = player; s->base = g_fader[player & 15];
 }
 
+/* Playing together (session.c): DQIX_SESSION_SONGS names the songs every player has a recording of (commas).
+ * Every console on every PC, the hidden ones too, silences exactly those, so the games stay the same; the
+ * player's own window plays the recording. The other songs are the game's own for everyone. */
+static int session_has(const char* name) {                     /* -1: not playing together; 0 / 1 */
+    const char* e = getenv("DQIX_SESSION_SONGS");
+    if (!e) return -1;
+    size_t n = strlen(name);
+    for (const char* p = e; *p; ) {
+        const char* c = strchr(p, ',');
+        size_t l = c ? (size_t)(c - p) : strlen(p);
+        if (l == n && !strncmp(p, name, n)) return 1;
+        if (!c) break;
+        p = c + 1;
+    }
+    return 0;
+}
+static int test_setup(void);
+int music_session_offer(char* out, size_t n) {                 /* the songs this player's pack replaces, for the lobby */
+    size_t w = 0; int k = 0; out[0] = 0;
+    test_setup();
+    if (!g_on) return 0;
+    scan_rom();
+    for (int i = 0; i < g_nsongs; i++) {
+        if (!g_songs[i].file[0]) continue;
+        size_t l = strlen(g_songs[i].name);
+        if (w + l + 2 >= n) break;
+        if (w) out[w++] = ',';
+        memcpy(out + w, g_songs[i].name, l); w += l; out[w] = 0; k++;
+    }
+    return k;
+}
+
 static int g_prepared[16];
 /* a snapshot was loaded: the songs of the game as it was before it must not go on playing (the game starts its own again) */
 void music_stop_all(void) { for (int i = 0; i < NSTREAM; i++) if (g_st[i].on) stream_close(&g_st[i]); memset(g_prepared, 0, sizeof g_prepared); }
@@ -366,11 +398,14 @@ static int lg_on(void) { static int l = -1; if (l < 0) l = getenv("DQIX_MUSICLOG
 static void seq_cmd(int player, uint32_t base, int prepare) {
     player &= 15;
     int muted = 0, song = find_song(base, &muted);
+    int in = song >= 0 ? session_has(g_songs[song].name) : -1;
+    int mute = song < 0 ? 0 : in < 0 ? g_on && g_songs[song].file[0] : in;   /* playing together: the shared list decides */
+    int play = mute && g_on && g_songs[song].file[0];
     if (lg_on()) fprintf(stderr, "music f%llu player %d %s %s%s\n", (unsigned long long)g_frame, player, prepare ? "prepare" : "start",
-                         song >= 0 ? g_songs[song].name : "(not a song)", song >= 0 && g_songs[song].file[0] && g_on ? " (from the pack)" : "");
+                         song >= 0 ? g_songs[song].name : "(not a song)", play ? " (from the pack)" : mute ? " (silenced, no recording here)" : "");
     if (song >= 0) {
         snprintf(g_now, sizeof g_now, "%s", g_songs[song].name); g_announce = 1;
-        if (g_on && g_songs[song].file[0] && !muted) {
+        if (mute && !muted) {
             uint8_t* d = ram(base, g_songs[song].len);
             if (d) {
                 silence(d, g_songs[song].len);
@@ -379,24 +414,28 @@ static void seq_cmd(int player, uint32_t base, int prepare) {
                 if (!dup) { if (g_nmuted == 64) { memmove(g_muted, g_muted + 1, sizeof(Muted) * 63); g_nmuted--; } g_muted[g_nmuted++] = (Muted){ base, song }; }
             }
         }
-        else if (muted && (!g_on || !g_songs[song].file[0])) {    /* silenced earlier, no file now: the notes back */
+        else if (muted && !mute) {                                /* silenced earlier, not to be now: the notes back */
             uint8_t* d = ram(base, g_songs[song].len);
             if (d) memcpy(d, g_rom + g_songs[song].rom_off, g_songs[song].len);
         }
     }
-    if (prepare) g_prepared[player] = song + 1;
-    else start(player, g_on ? song : -1);
+    if (prepare) g_prepared[player] = song < 0 ? 0 : play ? song + 1 : -1;   /* (-1: a song, the game's own) */
+    else start(player, play ? song : -1);
 }
 
 /* An ARM9 -> ARM7 word on the sound channel: the address of a command list
  * (SNDCommand: next, id, arg[4]). */
-void music_pxi(uint32_t data) {
+static int test_setup(void) {                                          /* tests: DQIX_MUSIC=folder (also in replays), DQIX_MUSICLOG */
     static int lg = -1;
-    if (lg < 0) {                                                       /* tests: DQIX_MUSIC=folder (also in replays), DQIX_MUSICLOG */
+    if (lg < 0) {
         lg = getenv("DQIX_MUSICLOG") != NULL;
         if (getenv("DQIX_MUSIC")) { music_set_folder(getenv("DQIX_MUSIC")); g_on = 1; fprintf(stderr, "music: %d songs in the pack\n", music_reload()); }
     }
-    if (!g_on && !g_nmuted && !lg) return;
+    return lg;
+}
+void music_pxi(uint32_t data) {
+    int lg = test_setup();
+    if (!g_on && !g_nmuted && !lg && !getenv("DQIX_SESSION_SONGS")) return;
     uint32_t a = data;
     if ((a >> 24) != 0x02) return;
     for (int n = 0; a && n < 256; n++) {
@@ -409,7 +448,7 @@ void music_pxi(uint32_t data) {
         case 0: seq_cmd((int)a0, a1, 0); break;                    /* START_SEQ: player, data, offset, bank */
         case 1: for (int i = 0; i < NSTREAM; i++) if (g_st[i].on && g_st[i].player == (int)(a0 & 15)) stream_close(&g_st[i]); break;   /* STOP_SEQ */
         case 2: seq_cmd((int)a0, a1, 1); break;                    /* PREPARE_SEQ */
-        case 3: { int p = (int)(a0 & 15); if (g_prepared[p]) start(p, g_on ? g_prepared[p] - 1 : -1); g_prepared[p] = 0; break; }   /* START_PREPARED_SEQ */
+        case 3: { int p = (int)(a0 & 15); if (g_prepared[p] > 0) start(p, g_on ? g_prepared[p] - 1 : -1); else if (g_prepared[p] < 0) start(p, -1); g_prepared[p] = 0; break; }   /* START_PREPARED_SEQ */
         case 4: for (int i = 0; i < NSTREAM; i++) if (g_st[i].on && g_st[i].player == (int)(a0 & 15)) g_st[i].paused = a1 != 0; break;   /* PAUSE_SEQ */
         case 6:                                                         /* PLAYER_PARAM: player, offset, data, size */
             if (a1 == 6 && a3 == 2 && a0 < 16) { int p = (int)a0;      /* extFader (this SDK: the player's number, not a mask) */

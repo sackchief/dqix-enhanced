@@ -36,6 +36,10 @@ extensions): the file's contents say whether it is OGG or FLAC.
   window's title, so you can tell which one is playing.
 - **Mods > Reload the music** after adding files: each takes over the next
   time its song starts.
+- **Playing together:** a song is replaced only if every player has a
+  recording of it (by its name), for everyone at once: each player's game must
+  stay the same, and the pack changes the song in the game's memory. The
+  others play as the game's own. (`runtime/music.c`, `DQIX_SESSION_SONGS`.)
 - **Mods > Export the game's songs** writes every song as a WAV file to
   `music\export` (about 650 MB, a minute or two), made from the ROM's own
   sequences and instruments: close to the game's sound, not exact. Each

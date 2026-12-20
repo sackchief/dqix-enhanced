@@ -92,7 +92,37 @@ static double now_ms(void);
 static void flog(const char* fmt, ...);
 static uint64_t build_id(void);
 /* message types */
-enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_HASH, M_LEAVE, M_PING, M_PONG, M_REFUSE, M_CHAT };
+enum { M_HELLO = 1, M_WELCOME, M_LOBBY, M_START, M_INPUT, M_HASH, M_LEAVE, M_PING, M_PONG, M_REFUSE, M_CHAT, M_SONGS };
+/* Music packs: each player's replaced songs (at the end of a friend's hello; M_SONGS can update them); the host sends the
+ * songs every player has with M_START, and every console silences those (music.c, DQIX_SESSION_SONGS). */
+#define SONGS_MAX 2048
+static char g_songs_of[SESSION_MAX][SONGS_MAX];
+int music_session_offer(char* out, size_t n);
+static void songs_shared(char* out, size_t n, int players) {   /* the names in every player's list */
+    out[0] = 0; size_t w = 0;
+    for (const char* p = g_songs_of[0]; *p; ) {
+        const char* c = strchr(p, ','); size_t l = c ? (size_t)(c - p) : strlen(p);
+        int all = l > 0;
+        for (int k = 1; k < players && all; k++) {
+            int found = 0;
+            for (const char* q = g_songs_of[k]; *q && !found; ) {
+                const char* d = strchr(q, ','); size_t m = d ? (size_t)(d - q) : strlen(q);
+                found = m == l && !strncmp(p, q, l);
+                if (!d) break; q = d + 1;
+            }
+            all = found;
+        }
+        if (all && w + l + 2 < n) { if (w) out[w++] = ','; memcpy(out + w, p, l); w += l; out[w] = 0; }
+        if (!c) break; p = c + 1;
+    }
+}
+static void songs_set(const char* list) {                      /* for this process and the hidden consoles it starts */
+#ifdef _WIN32
+    _putenv_s("DQIX_SESSION_SONGS", list[0] ? list : " ");
+#else
+    setenv("DQIX_SESSION_SONGS", list, 1);
+#endif
+}
 #define MAGIC "DQIXMP01"
 #define HASH_EVERY 120
 
@@ -402,6 +432,8 @@ static void host_hello(Peer* p, Rd* r) {
     Console c = { 0 };
     get_console(r, &c);
     uint64_t theirs = r->pos + 8 <= r->n ? r_u64(r) : 0;
+    char songs[SONGS_MAX] = "";                                       /* their pack's songs (after the build) */
+    if (r->pos + 4 <= r->n) { uint32_t sn = r_u32(r); const uint8_t* sd = sn < SONGS_MAX ? r_get(r, sn) : NULL; if (sd) { memcpy(songs, sd, sn); songs[sn] = 0; } }
     flog("they say hello: %s, version %s, build %016llx%s", r->bad ? "(unreadable)" : c.name, ver, (unsigned long long)theirs,
          strcmp(magic, MAGIC) ? " (not a DQIX session program)" : "");
     Buf b = { 0 };
@@ -415,6 +447,7 @@ static void host_hello(Peer* p, Rd* r) {
     lock();
     int k = g_n++;
     g_con[k] = c; p->index = k; p->hello = 1; g_ping[k] = 0;
+    snprintf(g_songs_of[k], SONGS_MAX, "%s", songs);
     unlock();
     b_u8(&b, (uint8_t)k); b_u64(&b, build_id());
     send_msg(p, M_WELCOME, &b); free(b.d);
@@ -483,12 +516,15 @@ static void spawn_hidden(int k) {
     snprintf(extra[6], 200, "DQIX_UTC_OFFSET=%lld", (long long)g_utc_off);
     snprintf(extra[7], 200, "DQIX_NOWINDOW=1");
     snprintf(extra[8], 200, "DQIX_NO_SETTINGS=1");
+    static char songs[SONGS_MAX + 32];                              /* the songs every console silences (music.c) */
+    snprintf(songs, sizeof songs, "DQIX_SESSION_SONGS=%s", getenv("DQIX_SESSION_SONGS") ? getenv("DQIX_SESSION_SONGS") : " ");
     char** cur = env_list();
     int ne = 0; for (char** e = cur; *e; e++) ne++;
-    char** env = calloc((size_t)ne + 10, sizeof(char*));
+    char** env = calloc((size_t)ne + 11, sizeof(char*));
     int m = 0;
     for (char** e = cur; *e; e++) if (strncmp(*e, "DQIX_", 5) && **e != '=') env[m++] = *e;
     for (int i = 0; i < 9; i++) env[m++] = extra[i];
+    env[m++] = songs;
     env[m] = NULL;
 #ifdef _WIN32
     char exe[MAX_PATH]; GetModuleFileNameA(NULL, exe, MAX_PATH);
@@ -799,6 +835,11 @@ static void host_start(void) {
     b_u8(&b, (uint8_t)g_n); b_u8(&b, (uint8_t)g_delay); b_u64(&b, (uint64_t)g_rtc); b_u64(&b, (uint64_t)g_utc_off);
     char shm[64]; snprintf(shm, sizeof shm, "%s", ""); (void)shm;
     for (int k = 0; k < g_n; k++) put_console(&b, &g_con[k]);
+    music_session_offer(g_songs_of[0], SONGS_MAX);                  /* the host's own pack */
+    char shared[SONGS_MAX]; songs_shared(shared, sizeof shared, g_n);
+    b_u32(&b, (uint32_t)strlen(shared)); b_put(&b, shared, strlen(shared));
+    songs_set(shared);
+    flog("music packs: the songs every player has: %s", shared[0] ? shared : "(none)");
     size_t wfc_at = b.n;
     put_wfc(&b);
     for (int i = 1; i < SESSION_MAX; i++) if (g_peer[i].s != BADSOCK && g_peer[i].hello) send_msg(&g_peer[i], M_START, &b);
@@ -1057,6 +1098,9 @@ static void handle(int i, int type, Rd* r) {
         g_n = n; g_delay = d; g_rtc = rtc;
         for (int k = 0; k < n; k++) get_console(r, &g_con[k]);
         unlock();
+        { uint32_t sn = r_u32(r); const uint8_t* sd = sn < SONGS_MAX ? r_get(r, sn) : NULL; char shared[SONGS_MAX] = "";
+          if (sd) { memcpy(shared, sd, sn); shared[sn] = 0; }
+          songs_set(shared); flog("music packs: the songs every player has: %s", shared[0] ? shared : "(none)"); }
         if (r->bad) { news("the start message was damaged"); g_state = 5; break; }
         g_wfc_rd = *r;
         do_start();
@@ -1068,6 +1112,12 @@ static void handle(int i, int type, Rd* r) {
     case M_PING: { Buf b = { 0 }; b_put(&b, r->d, r->n); send_msg(p, M_PONG, &b); free(b.d); break; }
     case M_PONG: { double t = now_ms(); if (p->index > 0 && p->index < SESSION_MAX) { lock(); g_ping[p->index] = (int)(t - p->ping_sent); unlock(); } break; }
     case M_CHAT: if (g_state == 2 || g_state == 3) got_chat(i, r); break;
+    case M_SONGS:
+        if (g_host && p->index > 0 && p->index < SESSION_MAX) {
+            uint32_t n = r_u32(r); const uint8_t* d = n < SONGS_MAX ? r_get(r, n) : NULL;
+            lock(); g_songs_of[p->index][0] = 0; if (d) { memcpy(g_songs_of[p->index], d, n); g_songs_of[p->index][n] = 0; } unlock();
+        }
+        break;
     case M_REFUSE: {
         char why[96]; r_str(r, why, 96); news("%s", why);
         if (g_running) {                                           /* removed during the game: the others' DSes switched off, this game goes on alone */
@@ -1095,7 +1145,8 @@ static void peer_lost(int i) {
             free(b.d);
         } else {                                                   /* left the lobby: the others move up */
             lock();
-            for (int j = k; j + 1 < g_n; j++) { g_con[j] = g_con[j + 1]; g_ping[j] = g_ping[j + 1]; }
+            for (int j = k; j + 1 < g_n; j++) { g_con[j] = g_con[j + 1]; g_ping[j] = g_ping[j + 1]; memcpy(g_songs_of[j], g_songs_of[j + 1], SONGS_MAX); }
+            if (g_n > 0) g_songs_of[g_n - 1][0] = 0;
             g_n--;
             for (int j = 1; j < SESSION_MAX; j++) if (g_peer[j].index > k) g_peer[j].index--;
             unlock();
@@ -1263,6 +1314,7 @@ static void host_reachability(void) {
     int relayed = 0;
     if (relay_url()[0] && !getenv("DQIX_NO_RELAY")) {
         relay_new_code(code, sizeof code);
+        if (lan[0]) relay_set_lan(home);                           /* a friend in the same place connects directly (relay_near) */
         if (getenv("DQIX_ROOM_OPEN")) relay_set_listing(g_name, getenv("DQIX_ROOM_NOTE"));   /* open to anyone: listed */
         relayed = relay_host_start(code, g_port, rwhy, sizeof rwhy);
         if (relayed) relay_show_code(code, shown, sizeof shown);
@@ -1411,20 +1463,23 @@ static int home_address(const char* host) {
     return a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168);
 }
 
-static int start_join(const char* host, int port) {
+static int start_join_t(const char* host, int port, int timeout_ms, int quiet);
+static int start_join(const char* host, int port) { return start_join_t(host, port, 10000, 0); }
+static int start_join_t(const char* host, int port, int timeout_ms, int quiet) {
     struct sockaddr_storage a; socklen_t al;
-    if (!resolve(host, port, &a, &al)) { news("can't find %s", host); return 0; }
+    if (!resolve(host, port, &a, &al)) { if (!quiet) news("can't find %s", host); return 0; }
     { char t[80]; flog("connecting to %s ...", addr_text((struct sockaddr*)&a, t, sizeof t)); }
     sock_t s = socket(a.ss_family, SOCK_STREAM, 0);
     if (s == BADSOCK) { flog("no socket (error %d)", sock_errno()); return 0; }
     double t0 = now_ms();
-    if (connect_within(s, (struct sockaddr*)&a, al, 10000) != 0) {
+    if (connect_within(s, (struct sockaddr*)&a, al, timeout_ms) != 0) {
         int e = sock_errno();
         flog("connect failed after %.1f s, socket error %d (%s)", (now_ms() - t0) / 1000.0, e,
              e == 10060 || e == 110 ? "timed out: nothing answered - the host's port is closed or a firewall drops it" :
              e == 10061 || e == 111 ? "refused: the host's PC answered, but nothing listens on that port" :
              e == 10065 || e == 10051 || e == 113 || e == 101 ? "no route to that address" : "see the number");
         closesock(s);
+        if (quiet) return 0;
         if (home_address(host)) news("can't connect to %s:%d: that is an address inside your friend's home network, which "
                                      "can't be reached from elsewhere. Ask your friend for the code their game shows.", host, port);
         else news("can't connect to %s:%d (is the host waiting, and its port open?)", host, port);
@@ -1438,6 +1493,8 @@ static int start_join(const char* host, int port) {
     my_console(&me);
     Buf b = { 0 };
     b_put(&b, MAGIC, 8); b_str(&b, DQIX_VERSION, 32); put_console(&b, &me); b_u64(&b, build_id());
+    { char mine[SONGS_MAX]; music_session_offer(mine, sizeof mine);           /* the songs this pack replaces (M_SONGS) */
+      b_u32(&b, (uint32_t)strlen(mine)); b_put(&b, mine, strlen(mine)); }
     send_msg(&g_peer[0], M_HELLO, &b);
     free(b.d);
     return 1;
@@ -1558,7 +1615,15 @@ void session_boot(void) {
         flog_open("joining with a code");
         g_state = 1;
         news("connecting with the code %s", g_addr);
-        char why[256]; int lp = 0;
+        char why[256], near[64]; int lp = 0;
+        /* the host in the same place (the same house or PC, as the relay sees it): straight to its home
+         * address, with the least delay; if that doesn't answer quickly (a firewall), through the relay */
+        if (!getenv("DQIX_NO_NEAR") && relay_near(code, near, sizeof near)) {
+            char* c = strrchr(near, ':'); *c = 0;
+            flog("the host is in the same place (%s:%s): trying it directly", near, c + 1);
+            if (start_join_t(near, atoi(c + 1), 2000, 1)) { news("connected directly (the host is on your network): waiting for the host to let you in"); return; }
+            flog("no direct answer: through the relay");
+        }
         if (!relay_join_start(code, &lp, why, sizeof why)) { news("%s", why); g_state = 5; }
         else if (!start_join("127.0.0.1", lp)) g_state = 5;
         else news("connected to the relay: waiting for the host to let you in");
