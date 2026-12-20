@@ -44,6 +44,7 @@
 #include "music.h"
 #include "transmog.h"
 #include "recreate.h"
+#include "modstore.h"
 #include "enemy_info.h"
 #include "battle_log.h"
 #include "cheats.h"
@@ -87,6 +88,7 @@ static int g_smooth = 0;                                          /* Enhanced: s
 static int g_discord = 1;                                         /* Modern > Show on Discord what I'm playing (discord.c) */
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
+static char g_mus_in_use[48];                                     /* the downloaded pack played (music/packs/<it>), "" the music folder */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, mods/transmog: the outfits, wearing.ini) */
 /* Transmog's files are in a folder of their own, mods/transmog/ next to the game. transmog_folder()
  * makes it and moves transmog_items.txt of earlier versions, next to the game, into it (one that is
@@ -864,6 +866,7 @@ static void settings_load(void) {
         else if (!strcmp(key, "hd_text")) g_hd_text = atoi(val) != 0;
         else if (!strcmp(key, "texture_packs")) g_tex_pack = atoi(val) != 0;
         else if (!strcmp(key, "music_packs")) g_mus_pack = atoi(val) != 0;
+        else if (!strcmp(key, "music_pack_in_use")) snprintf(g_mus_in_use, sizeof g_mus_in_use, "%s", strchr(val, '/') || strchr(val, '\\') || strstr(val, "..") ? "" : val);
         else if (!strcmp(key, "transmog")) g_transmog = atoi(val) != 0;
         else if (!strcmp(key, "enemy_info")) g_enemy_info = atoi(val) != 0;
         else if (!strcmp(key, "battle_log")) g_battle_log = atoi(val) != 0;
@@ -950,6 +953,7 @@ static void settings_save(void) {
     fprintf(f, "texture_packs = %d\n", g_tex_pack);
     fprintf(f, "# Mods: music packs (OGG / FLAC recordings in the music folder played instead of the game's songs): 0 or 1\n");
     fprintf(f, "music_packs = %d\n", g_mus_pack);
+    fprintf(f, "music_pack_in_use = %s\n", g_mus_in_use);
     fprintf(f, "# Mods: transmog (characters look as if they wore other equipment: Mods > Outfits; mods/transmog/README.txt): 0 or 1\n");
     fprintf(f, "transmog = %d\n", g_transmog);
     fprintf(f, "# Mods: enemy info in battles (HP, weaknesses, resistances; more in mods/enemy_info/enemy_info.ini): 0 or 1\n");
@@ -1272,7 +1276,7 @@ void frontend_init(int argc, char** argv) {
         if (!g_wireless.mac_set && !g_headless) { wireless_mac_new(); settings_save(); }
     }
     wireless_apply(1);                                          /* read by firmware_init */
-    if (!g_headless) { music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
+    if (!g_headless) { char md[300]; modstore_folder(g_mus_in_use, md, sizeof md); music_set_folder(md); music_set_volume(g_mus_vol); music_enable(g_mus_pack); }   /* music packs (music.c; off in replays and sessions) */
     if (!g_headless) { transmog_folder(); transmog_readme_write(); transmog_set_item_names(tm_name_for); transmog_load(TM_DIR "/wearing.ini"); transmog_enable(g_transmog); }   /* transmog (transmog.c; off in replays and sessions) */
     mods_folder();                                              /* the mods' folders: mods/<mod>/ */
     enemy_info_load(EI_DIR "/enemy_info.ini"); enemy_info_set(g_enemy_info);   /* Mods: enemy info in battles */
@@ -4827,6 +4831,66 @@ static void do_action(int id) {
         break;
     }
     case MI_MUSEXPORT: music_export_start(); break;
+    case MI_MUSSTORE: {
+        char t[300]; int ok;
+        if (modstore_poll(t, sizeof t, &ok) == 1) {
+            if (ask_yes("Music pack store", t, "Stop the download")) modstore_cancel();
+            break;
+        }
+        notice("Getting the list of packs...");
+        MsPack* packs = NULL; char why[300];
+        int n = modstore_catalog(&packs, why, sizeof why);
+        if (n < 0) { info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", why, g_win); free(packs); break; }
+        if (n == 0) {
+            info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", "No packs are listed yet.\n\nMade one? docs/MUSIC-STORE.md says how to share it: you keep it on your own Google Drive, Dropbox or GitHub, and the project lists the link.", g_win);
+            free(packs); break;
+        }
+        static char lab[64][64], rgt[64][96]; const char* items[64]; const char* rights[64];
+        if (n > 64) n = 64;
+        for (int i = 0; i < n; i++) {
+            snprintf(lab[i], sizeof lab[i], "%s", packs[i].name);
+            snprintf(rgt[i], sizeof rgt[i], "%s%s%s%s", packs[i].by[0] ? "by " : "", packs[i].by,
+                     packs[i].by[0] && packs[i].size[0] ? ", " : "", packs[i].size);
+            items[i] = lab[i]; rights[i] = rgt[i];
+        }
+        int r = list_run("Music pack store", items, rights, n, 0, "A / Enter: about it     B / Esc: back");
+        if (r >= 0) {
+            MsPack* p = &packs[r];
+            char host[120] = "", msg[1200];
+            { const char* h = strstr(p->link, "://"); if (h) { h += 3; size_t l = strcspn(h, "/:?"); snprintf(host, sizeof host, "%.*s", (int)(l < 100 ? l : 100), h); } }
+            char size[48] = ""; if (p->size[0]) snprintf(size, sizeof size, "\nSize: %s", p->size);
+            snprintf(msg, sizeof msg, "%s%s%s\n\n%s%s%s%s\n\nIt downloads from its creator's link (%s): DQIX Enhanced only lists it. The game goes on while it downloads; "
+                     "then it is used at once (Mods > Use a music pack switches back).",
+                     p->name, p->by[0] ? ", by " : "", p->by, p->about, p->songs[0] ? "\nSongs: " : "", p->songs, size, host);
+            if (ask_yes("Music pack store", msg, "Download and use")) {
+                if (modstore_install_start(p)) notice("Downloading %s...", p->name);
+                else info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", "Another pack is still downloading.", g_win);
+            }
+        }
+        free(packs);
+        break;
+    }
+    case MI_MUSUSE: {
+        static char names[63][48]; static char lab[64][80]; const char* items[64]; const char* rights[64]; static char rgt[64][24];
+        int n = modstore_installed(names, 63);
+        snprintf(lab[0], sizeof lab[0], "Your own recordings (the music folder)"); items[0] = lab[0];
+        snprintf(rgt[0], sizeof rgt[0], "%s", g_mus_in_use[0] ? "" : "in use"); rights[0] = rgt[0];
+        int sel = 0;
+        for (int i = 0; i < n; i++) {
+            snprintf(lab[i + 1], sizeof lab[i + 1], "%s", names[i]); items[i + 1] = lab[i + 1];
+            int on = !strcmp(names[i], g_mus_in_use); if (on) sel = i + 1;
+            snprintf(rgt[i + 1], sizeof rgt[i + 1], "%s", on ? "in use" : ""); rights[i + 1] = rgt[i + 1];
+        }
+        int r = list_run("Use a music pack", items, rights, n + 1, sel, "A / Enter: use it     B / Esc: back");
+        if (r < 0) break;
+        snprintf(g_mus_in_use, sizeof g_mus_in_use, "%s", r ? names[r - 1] : "");
+        char md[300]; modstore_folder(g_mus_in_use, md, sizeof md); music_set_folder(md);
+        int k = music_reload();
+        if (!g_mus_pack) { g_mus_pack = 1; music_enable(1); }
+        settings_save(); menu_sync();
+        notice("%s: %d songs replaced (from the next time each starts)", r ? names[r - 1] : "Your own recordings", k);
+        break;
+    }
     case MI_TRANSMOG:
         g_transmog = !g_transmog;
         transmog_enable(g_transmog);
@@ -5468,6 +5532,21 @@ void frontend_frame(void) {
     if (!g_headless) {                                          /* music packs (playing together: only the songs every player has, music.c) */
         static int was = -1; int want = g_mus_pack;
         if (want != was) { if (was >= 0 || !want) music_enable(want); was = want; }
+        {   /* the music pack store's download: how far, then used at once */
+            static unsigned long long last; char t[300]; int ok = 0;
+            int st = modstore_poll(t, sizeof t, &ok);
+            if (st == 1 && g_frame - last >= 120) { last = g_frame; notice("%s", t); }
+            else if (st == 0) {
+                if (ok) {
+                    char folder[48]; int k = modstore_last(folder, sizeof folder);
+                    snprintf(g_mus_in_use, sizeof g_mus_in_use, "%s", folder);
+                    char md[300]; modstore_folder(g_mus_in_use, md, sizeof md); music_set_folder(md);
+                    music_reload(); if (!g_mus_pack) { g_mus_pack = 1; music_enable(1); was = 1; }
+                    settings_save();
+                    notice("Music pack %s: %d recordings, in use (from the next time each song starts)", folder, k);
+                } else info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", t, g_win);
+            }
+        }
         transmog_block(session_running());                     /* transmog: the same (it changes what the game loads) */
         cheats_block(session_running());                       /* cheats: the same (they change the game's memory) */
         char nm[64]; if (music_now(nm, sizeof nm) && g_mus_names && g_win) notice("Music: %s", nm);   /* Mods > Show each song's name */

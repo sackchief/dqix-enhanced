@@ -1,0 +1,15 @@
+# DQIX Enhanced: the music pack store's list (Mods > Music pack store).
+#
+# The project hosts no music: each pack stays on its creator's own storage (Google Drive, Dropbox,
+# GitHub...), and this list only links to it. A pack is added here when the project accepts it
+# (docs/MUSIC-STORE.md: how to share one). The game reads this file from the repository's main branch.
+#
+# One block per pack:
+#   [Pack name]
+#   by    = who made it
+#   about = one line about it
+#   link  = the zip's share link (Google Drive "Anyone with the link", Dropbox, or any https address)
+#   size  = 230 MB
+#   songs = 45
+#
+# (No packs yet.)

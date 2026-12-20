@@ -191,6 +191,8 @@ const MenuItem g_menu_items[] = {
         IT(MI_MUSPACK, "&Music packs (the recordings in the music folder)", NULL),
         IT(MI_MUSRELOAD, "R&eload the music", NULL),
         IT(MI_MUSFOLDER, "O&pen the music folder (and its list of the songs)", NULL),
+        IT(MI_MUSSTORE, "Music pack s&tore: packs players share (download one)...", NULL),
+        IT(MI_MUSUSE, "Use a music pac&k (your own or a downloaded one)...", NULL),
         IT(MI_MUSNAMES, "&Show each song's name as it starts", NULL),
         IT(MI_MUSEXPORT, "E&xport the game's songs (WAV files with their loops, to music\\export: about 650 MB)", NULL),
         SEP,

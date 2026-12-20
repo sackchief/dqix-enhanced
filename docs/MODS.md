@@ -24,6 +24,8 @@ a pack's pictures come first.
 
 ## Music packs
 
+Shared packs: *Mods > Music pack store* ([MUSIC-STORE.md](MUSIC-STORE.md)).
+
 OGG (Vorbis), FLAC or WAV recordings in the `music` folder play instead of the
 game's songs. Each is named after the song it replaces: `BG_012.ogg`,
 `ME_003.flac`. A title after the name is fine (`BG_012 - Town.flac`), and

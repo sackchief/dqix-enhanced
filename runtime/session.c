@@ -1615,13 +1615,13 @@ void session_boot(void) {
         flog_open("joining with a code");
         g_state = 1;
         news("connecting with the code %s", g_addr);
-        char why[256], near[64]; int lp = 0;
+        char why[256], nearby[64]; int lp = 0;
         /* the host in the same place (the same house or PC, as the relay sees it): straight to its home
          * address, with the least delay; if that doesn't answer quickly (a firewall), through the relay */
-        if (!getenv("DQIX_NO_NEAR") && relay_near(code, near, sizeof near)) {
-            char* c = strrchr(near, ':'); *c = 0;
-            flog("the host is in the same place (%s:%s): trying it directly", near, c + 1);
-            if (start_join_t(near, atoi(c + 1), 2000, 1)) { news("connected directly (the host is on your network): waiting for the host to let you in"); return; }
+        if (!getenv("DQIX_NO_NEAR") && relay_near(code, nearby, sizeof nearby)) {
+            char* c = strrchr(nearby, ':'); *c = 0;
+            flog("the host is in the same place (%s:%s): trying it directly", nearby, c + 1);
+            if (start_join_t(nearby, atoi(c + 1), 2000, 1)) { news("connected directly (the host is on your network): waiting for the host to let you in"); return; }
             flog("no direct answer: through the relay");
         }
         if (!relay_join_start(code, &lp, why, sizeof why)) { news("%s", why); g_state = 5; }

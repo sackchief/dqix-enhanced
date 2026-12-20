@@ -1,0 +1,40 @@
+name: Share a music pack
+description: Ask for your music pack to be listed in the game's music pack store (Mods > Music pack store).
+title: "Music pack: "
+labels: ["music pack"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing! The project doesn't host packs: yours stays on your own Google Drive, Dropbox or GitHub, and the store lists its link.
+        How to make a pack: docs/MUSIC-STORE.md (one zip of BG_ / ME_ recordings, .ogg, .flac or .wav).
+  - type: input
+    id: name
+    attributes: { label: Pack name, placeholder: "Orchestral Arrangements" }
+    validations: { required: true }
+  - type: input
+    id: by
+    attributes: { label: Made by (the name to show) }
+    validations: { required: true }
+  - type: input
+    id: about
+    attributes: { label: One line about it }
+  - type: input
+    id: link
+    attributes: { label: "Link to the zip (Google Drive: share it with \"Anyone with the link\")" }
+    validations: { required: true }
+  - type: input
+    id: size
+    attributes: { label: Size, placeholder: "230 MB" }
+  - type: input
+    id: songs
+    attributes: { label: How many songs it replaces }
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Before it's listed
+      options:
+        - label: The recordings are my own work (my own performances, arrangements or recordings), or I have permission to share them.
+          required: true
+        - label: I'll keep the link working, and I'll say here if I want the pack taken off the list.
+          required: true
