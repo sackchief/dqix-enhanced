@@ -430,6 +430,11 @@ uint32_t g_mod_recalc[16]; int g_mod_nrecalc;
  * 0 stays 0, 6 and up are left alone; the second counter is held at 0, so an effect already in the second stage stops rolling to end). One op, five
  * words: it takes effect the moment it is clicked, on every console of a session alike. */
 #define MC_SWITCH_EFFECT 0x02F5A62Cu
+/* Every timed buff and debuff the round tick counts (ov000 021599f4), by its first counter in the battle stats (the second is 0x23 further): dazzle, Fizzle,
+ * Vanish, Feel the Burn, Rotstopper, Reverse Cycle, Alma Mater, the Fources, Holy Impregnable, fire and ice resistance, the eight stat effects, blocking,
+ * evasion, no MP cost, Rough 'n' Tumble, Eerie Light, Twocus Pocus. Bounce (0x61) is left as it is; ailments have their own three (0x5C-0x5E). */
+static const uint8_t timed_effects[] = { 0x5F, 0x60, 0x62, 0x63, 0x64, 0x66, 0x67, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73,
+                                         0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7B, 0x7D };
 static void mc_effect(uint32_t w) {
     uint32_t st = 0x02000000u | (w & 0xFFFFFFu), kind = w >> 24;
     if (st < 0x02000000u || st + 0xA0 >= 0x02000000u + MAIN_RAM_SIZE) return;
@@ -446,7 +451,13 @@ static void mc_effect(uint32_t w) {
     else if (kind == 4) { s[0x14] |= 0x02; s[0x22] |= 0x02; }
     else if (kind == 5) s[0x14] |= 0x08;
     else if (kind == 6) s[0x14] |= 0x20;
-    else if (kind == 7) for (int j = 0; j < 8; j++) { if (s[0x6E + j] && s[0x6E + j] < 6) s[0x6E + j] = 6; s[0x91 + j] = 0; }
+    else if (kind == 7) {
+        for (size_t j = 0; j < sizeof timed_effects; j++) {
+            int c = timed_effects[j];
+            if (s[c] && s[c] < 6) s[c] = 6;
+            s[c + 0x23] = 0;
+        }
+    }
 }
 /* Code mods that run live (livepatch.c): a write to 02F60000 + 4n says "instruction site n is patched with this word" this frame. */
 int lp_set(uint32_t addr, uint32_t word);

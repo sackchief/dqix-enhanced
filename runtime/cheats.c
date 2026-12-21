@@ -265,22 +265,22 @@ static void battle_cheats(void) {
         if (S.coup && (r8(b + 0x3B) & 0x98) != 0x98) w8(b + 0x3B, (uint8_t)(r8(b + 0x3B) | 0x98));
     }
 }
-/* Buffs and debuffs that never wear off: a combatant's current stats hold, per effect, a flag
- * in the status word at +0x14 and a countdown at +0x83 + i; each round the battle takes 1 off
- * and ends the effect with a chance by the countdown (1, .875, .75, .625, ~0, 0, 0, 0): kept at
- * 6, it is 5 after the tick, where the chance is 0. The six stat levels (+0x6E..+0x73), magic
- * and breath resistance (+0x74, +0x75) and Bounce (+0x61); ailments aren't. */
-static const uint8_t perm_slot[9] = { 0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x61 };
-static const uint32_t perm_flag[9] = { 0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000, 0x10000, 0x20000, 0x200 };
+/* Buffs and debuffs that never wear off: a combatant's current stats hold, per timed effect, a
+ * first countdown and, 0x23 bytes further, a second one; each round after the first ran out the
+ * battle takes 1 off the second and ends the effect with a chance by it (1, .875, .75, .625 at
+ * most, 0 from 4 up): kept at 6, it is 5 after the tick, where the chance is 0. Listed by the first
+ * counter: dazzle, Fizzle, Bounce, Vanish, Feel the Burn, Rotstopper, Reverse Cycle, Alma Mater,
+ * the Fources, Holy Impregnable, fire and ice resistance, the eight stat effects, blocking,
+ * evasion, no MP cost, Rough 'n' Tumble, Eerie Light, Twocus Pocus; ailments aren't. */
+static const uint8_t perm_slot[] = { 0x5F, 0x60, 0x61, 0x62, 0x63, 0x64, 0x66, 0x67, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73,
+                                     0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7B, 0x7D };
 static void perm_buffs(void) {
     if (!S.perm_buffs || !in_battle()) return;
     for (int i = 0; i < N_OBJ; i++) {
         uint32_t o = object(i);
         if (!o || !(r16(o) & 0x80)) continue;             /* a combatant (as the game's own round tick: flag 0x80) */
         uint32_t st = cur_primary(o); if (!st) continue;
-        uint32_t fl = r32(st + 0x14);
-        for (int k = 0; k < 9; k++) {
-            if (!(fl & perm_flag[k])) continue;
+        for (size_t k = 0; k < sizeof perm_slot; k++) {
             uint32_t cd = st + perm_slot[k] + 0x23;
             uint8_t v = r8(cd);
             if (v >= 1 && v <= 5) w8(cd, 6);
