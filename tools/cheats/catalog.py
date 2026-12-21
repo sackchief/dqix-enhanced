@@ -1194,6 +1194,8 @@ def build(root):
                 used.add(twin["id"])
                 e.update(id=twin["id"], name=twin["name"], note=twin["note"] or e["note"], status="tested",
                          mode=twin["mode"], file=twin["file"], on=twin["on"], also=twin.get("also", ""))
+                if e["mode"] == "once":
+                    e["keys"] = []                              # (only a button: no keys to name)
         choice = [e for e in made if e["kind"] in ("live", "code")]
         if folder["one"] and len(choice) > 1 and len({e["kind"] for e in choice}) == 1:
             gid = "group:" + f"{zlib.crc32(folder['name'].encode('utf-8')) & 0xFFFFFFFF:08x}"
