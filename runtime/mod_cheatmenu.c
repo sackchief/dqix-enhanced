@@ -150,11 +150,13 @@ static void add_word(char* out, size_t n, const char* a, const char* b) {
     size_t u = strlen(out);
     if (u < n) snprintf(out + u, n - u, "%s%s%s", u ? ", " : "", a, b);
 }
+/* a guest of a session can't switch a button-and-switch cheat (the switches are the host's), but keeps its button */
+static int button_only(const Ent* e) { return locked(e) && !strcmp(e->kind, "live") && !strcmp(e->mode, "both"); }
 /* the right-hand column of a switch: what it is now and what to know about it */
 static void state_text(const Ent* e, char* out, size_t n) {
     out[0] = 0;
     if (!strcmp(e->kind, "ui")) { snprintf(out, n, "open"); return; }
-    if (locked(e)) { snprintf(out, n, "locked"); return; }
+    if (locked(e)) { snprintf(out, n, button_only(e) ? "Use" : "locked"); return; }
     int toggle = !strcmp(e->mode, "toggle"), once = !strcmp(e->mode, "once");
     if (e->keys[0] && !once) add_word(out, n, "hold ", e->keys);
     add_word(out, n, once ? "Use" : ent_on(e) ? (toggle ? "Vanished" : "On") : "Off", "");
@@ -395,6 +397,7 @@ static void choose_row(int at) {
     } else if (r->kind == R_CHECK || r->kind == R_ONCE) {
         Ent* e = &g_e[r->idx];
         if (!strcmp(e->kind, "ui")) { open_battle(); return; }
+        if (button_only(e)) { use_now(r->idx); return; }
         if (locked(e)) { info(label(e), lock_why(e), S_PAGE); return; }
         if (g_explain || (!strcmp(e->kind, "live") && !strcmp(e->mode, "both"))) { g_entry = r->idx; g_screen = S_CHEAT; return; }
         if (!strcmp(e->mode, "once")) use_now(r->idx);

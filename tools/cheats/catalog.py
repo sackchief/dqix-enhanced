@@ -1150,7 +1150,9 @@ def build(root):
             if c.get("own"):
                 note = clean(note + (" " if note else "") + "(From your usrcheat.dat.)")
             continuous = any(a >> 28 == 0xA for a, b in c["ops"])      # "A" ops copy one value to another all the time
-            one_shot = len(r["keys"]) <= 1 and not continuous and not re.search(KEEP_SWITCH, c["name"], re.I)
+            # a code that waits for keys is a button and a switch (mode "both"): the button runs it as if they were held, which is too early for one that
+            # needs a screen open at that moment (99 of the bag item under the cursor, #106); switched on it waits for the keys, as on a DS
+            one_shot = not r["keys"] and not continuous and not re.search(KEEP_SWITCH, c["name"], re.I)
             base = dict(id=db_id(folder["name"], c["name"], c["ops"]), name=prefix + shown, prefix=prefix,
                         note=note, cat=page, group="",
                         status="untested", mode=("once" if one_shot else "always" if continuous or re.search(r"push enemy away", c["name"], re.I) else "both") if len(r["keys"]) <= 1 else "always", ops=[],
@@ -1192,6 +1194,8 @@ def build(root):
                 used.add(twin["id"])
                 e.update(id=twin["id"], name=twin["name"], note=twin["note"] or e["note"], status="tested",
                          mode=twin["mode"], file=twin["file"], on=twin["on"], also=twin.get("also", ""))
+                if e["mode"] == "once":
+                    e["keys"] = []                              # (only a button: no keys to name)
         choice = [e for e in made if e["kind"] in ("live", "code")]
         if folder["one"] and len(choice) > 1 and len({e["kind"] for e in choice}) == 1:
             gid = "group:" + f"{zlib.crc32(folder['name'].encode('utf-8')) & 0xFFFFFFFF:08x}"
