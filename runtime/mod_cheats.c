@@ -446,7 +446,11 @@ static void mc_effect(uint32_t w) {
     else if (kind == 4) { s[0x14] |= 0x02; s[0x22] |= 0x02; }
     else if (kind == 5) s[0x14] |= 0x08;
     else if (kind == 6) s[0x14] |= 0x20;
-    else if (kind == 7) for (int j = 0; j < 8; j++) { if (s[0x6E + j] && s[0x6E + j] < 6) s[0x6E + j] = 6; s[0x91 + j] = 0; }
+    else if (kind == 7) {
+        for (int j = 0; j < 8; j++) { if (s[0x6E + j] && s[0x6E + j] < 6) s[0x6E + j] = 6; s[0x91 + j] = 0; }
+        if (s[0x6A] && s[0x6A] < 6) s[0x6A] = 6;                                  /* an Armamentalist's Fource has counters of its own */
+        s[0x8D] = 0;
+    }
 }
 /* Code mods that run live (livepatch.c): a write to 02F60000 + 4n says "instruction site n is patched with this word" this frame. */
 int lp_set(uint32_t addr, uint32_t word);

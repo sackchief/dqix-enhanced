@@ -269,7 +269,8 @@ static void battle_cheats(void) {
  * in the status word at +0x14 and a countdown at +0x83 + i; each round the battle takes 1 off
  * and ends the effect with a chance by the countdown (1, .875, .75, .625, ~0, 0, 0, 0): kept at
  * 6, it is 5 after the tick, where the chance is 0. The six stat levels (+0x6E..+0x73), magic
- * and breath resistance (+0x74, +0x75) and Bounce (+0x61); ailments aren't. */
+ * and breath resistance (+0x74, +0x75) and Bounce (+0x61); ailments aren't. An Armamentalist's
+ * Fource is counted the same way (+0x6A), its flag in the status word at +0x18. */
 static const uint8_t perm_slot[9] = { 0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x61 };
 static const uint32_t perm_flag[9] = { 0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000, 0x10000, 0x20000, 0x200 };
 static void perm_buffs(void) {
@@ -285,6 +286,8 @@ static void perm_buffs(void) {
             uint8_t v = r8(cd);
             if (v >= 1 && v <= 5) w8(cd, 6);
         }
+        uint8_t fource = r8(st + 0x6A + 0x23);
+        if ((r32(st + 0x18) & 0x80) && fource >= 1 && fource <= 5) w8(st + 0x6A + 0x23, 6);
     }
 }
 static const char* battle_info(void) {
