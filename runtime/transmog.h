@@ -1,6 +1,7 @@
 /* Transmog: characters look as if they wore other equipment (transmog.c). */
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 
 enum { TM_SLOTS = 8 };                        /* torso, legs, arms, feet, head, weapon, shield, accessory */
 enum { TM_EMPTY = -2 };                       /* a look: as if nothing were worn there ("empty") */
@@ -44,3 +45,5 @@ int  transmog_reload_if_changed(void);                     /* the files again; t
  * names from the ROM in that language (1 English, 2 French, 3 German,
  * 4 Italian, 5 Spanish): the number of items, or -1 (transmog_items.c). */
 int  transmog_write_items(const char* path, int language);
+/* The name of any item number, in the game's language, as UTF-8: 1 found, 0 no such item (transmog_items.c). */
+int  item_name_get(int id, char* out, size_t cap);
