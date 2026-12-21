@@ -414,6 +414,7 @@ static void alchemy_track(void) {
     if (!six) g_krak_pot = 0;
     was = six;
 }
+int mod_alchemy_pot_open(void) { return g_krak_pot; }
 
 /* Widescreen: DS pixels to add left and right of the 3D picture. 16:9 in a
  * window; in fullscreen, as wide as the monitor (up to 2:1 more). */
@@ -722,6 +723,8 @@ static int g_session_port = SESSION_PORT;
 static int g_update_auto = 1;                    /* look for a new stable version at start */
 static int g_battle_overlay = 0;                 /* Cheats > Battle overlay: life bars, status icons and the Effects button on the 3D picture in a battle (mod_hud.c) */
 int mod_overlay_on(void) { return g_battle_overlay; }
+static int g_grotto_overlay = 0, g_alchemy_overlay = 0;     /* Cheats > Grotto overlay / Alchemy overlay: a small panel in the field (mod_hud.c) */
+int mod_overlay_field(int which) { return which == 1 ? g_grotto_overlay : which == 2 ? g_alchemy_overlay : 0; }
 /* the game's language as the columns of game/cheats/monsters-lang.tsv: 0 en, 1 de, 2 fr, 3 es, 4 it (g_fw_language: 1 en, 2 fr, 3 de, 4 it, 5 es) */
 int mod_hud_game_language(void) { static const int col[6] = { 0, 0, 2, 1, 4, 3 }; return col[g_fw_language >= 1 && g_fw_language <= 5 ? g_fw_language : 1]; }
 static int g_snap_slot = 1;                      /* snapshots: the quick slot (Ctrl+F5 takes, Ctrl+F7 loads), 1..8 */
@@ -833,6 +836,8 @@ static void settings_load(void) {
         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
         if (!strcmp(key, "battle_overlay")) { g_battle_overlay = atoi(val) != 0; continue; }
+        if (!strcmp(key, "grotto_overlay")) { g_grotto_overlay = atoi(val) != 0; continue; }
+        if (!strcmp(key, "alchemy_overlay")) { g_alchemy_overlay = atoi(val) != 0; continue; }
         if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_mode")) { g_research = atoi(val) != 0; continue; }
         if (!strcmp(key, "research_asked")) { g_research_asked = atoi(val) != 0; continue; }
@@ -1035,6 +1040,8 @@ static void settings_save(void) {
     fprintf(f, "update_check = %d\n", g_update_auto);
     fprintf(f, "# Cheats menu: the battle overlay (life bars under the enemies, their status icons, an Effects button): 0 or 1\n");
     fprintf(f, "battle_overlay = %d\n", g_battle_overlay);
+    fprintf(f, "# Cheats menu: a small panel in the field with the rank, floors, boss and seed of the grotto you are in / the Alchemiracle chance in the Krak Pot: 0 or 1\n");
+    fprintf(f, "grotto_overlay = %d\nalchemy_overlay = %d\n", g_grotto_overlay, g_alchemy_overlay);
     fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
     fprintf(f, "player_count = %d\n", g_count_me);
     fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
@@ -2577,6 +2584,8 @@ static void menu_sync(void) {
     menu_check(MI_PAUSE, g_paused);
     menu_check(MI_UPDATE_AUTO, g_update_auto);
     menu_check(MI_AR_OVERLAY, g_battle_overlay);
+    menu_check(MI_AR_GROTTO_OVL, g_grotto_overlay);
+    menu_check(MI_AR_ALCH_OVL, g_alchemy_overlay);
     menu_check(MI_COUNT_ME, g_count_me);
     menu_check(MI_RESEARCH, g_research);
     menu_check(MI_TURBO, g_turbo);
@@ -5183,6 +5192,8 @@ static void do_action(int id) {
         break;
     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
     case MI_AR_OVERLAY: g_battle_overlay = !g_battle_overlay; settings_save(); notice(g_battle_overlay ? "Battle overlay on" : "Battle overlay off"); break;
+    case MI_AR_GROTTO_OVL: g_grotto_overlay = !g_grotto_overlay; settings_save(); notice(g_grotto_overlay ? "Grotto overlay on" : "Grotto overlay off"); break;
+    case MI_AR_ALCH_OVL: g_alchemy_overlay = !g_alchemy_overlay; settings_save(); notice(g_alchemy_overlay ? "Alchemy overlay on" : "Alchemy overlay off"); break;
     case MI_RESEARCH: research_toggle(); break;
     case MI_RESEARCH_ABOUT: research_about(); break;
     case MI_COUNT_ME:

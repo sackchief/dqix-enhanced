@@ -228,6 +228,8 @@ const MenuItem g_menu_items[] = {
         IT(MI_AR_ALL, "&All cheats and codes (also while playing together)...", NULL),
         IT(MI_AR_BATTLE, "Battle c&heats (in a battle: heal, buff, defeat...)...", NULL),
         IT(MI_AR_OVERLAY, "Battle &overlay (enemy life bars, status icons, an Effects button)", NULL),
+        IT(MI_AR_GROTTO_OVL, "&Grotto overlay (rank, floors, boss and seed of the grotto you are in)", NULL),
+        IT(MI_AR_ALCH_OVL, "Al&chemy overlay (the Alchemiracle chance in the Krak Pot)", NULL),
         SEP,
         SUB("&Party"),
             IT(MI_CH_INF_HP, "Infinite &HP (in battles)", NULL),
