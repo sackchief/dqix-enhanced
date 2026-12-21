@@ -1150,7 +1150,9 @@ def build(root):
             if c.get("own"):
                 note = clean(note + (" " if note else "") + "(From your usrcheat.dat.)")
             continuous = any(a >> 28 == 0xA for a, b in c["ops"])      # "A" ops copy one value to another all the time
-            one_shot = len(r["keys"]) <= 1 and not continuous and not re.search(KEEP_SWITCH, c["name"], re.I)
+            # a code that waits for keys is a button and a switch (mode "both"): the button runs it as if they were held, which is too early for one that
+            # needs a screen open at that moment (99 of the bag item under the cursor, #106); switched on it waits for the keys, as on a DS
+            one_shot = not r["keys"] and not continuous and not re.search(KEEP_SWITCH, c["name"], re.I)
             base = dict(id=db_id(folder["name"], c["name"], c["ops"]), name=prefix + shown, prefix=prefix,
                         note=note, cat=page, group="",
                         status="untested", mode=("once" if one_shot else "always" if continuous or re.search(r"push enemy away", c["name"], re.I) else "both") if len(r["keys"]) <= 1 else "always", ops=[],
