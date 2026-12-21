@@ -4,8 +4,8 @@
 #pragma once
 #include <stdint.h>
 
-#define RC_FACES         14     /* 1-10 the character creator's, 11-14 four it doesn't offer */
-#define RC_HAIRS         14     /* the same for hairstyles */
+#define RC_FACES         14     /* 1-10 the character creator's; 11 a man's extra, 12-14 a woman's three extras */
+#define RC_HAIRS         14     /* the same for hairstyles (the extras have their own colour) */
 #define RC_CREATOR       10     /* the creator's own: 1-10 */
 #define RC_HAIR_COLOURS  10     /* 0-9 */
 #define RC_EYES          10     /* 0-9 */
@@ -29,5 +29,8 @@ int  recreate_undo(int member);                       /* back to the look before
 int  recreate_can_undo(int member);
 int  recreate_gear_blocks(int member, int woman, char* why, int n);   /* 1: worn gear doesn't fit that body (why) */
 int  recreate_name_ok(const uint8_t* name);
+int  recreate_choices(int woman, int* out);           /* the faces (or hairstyles: the same) that body has: out gets 1-14, returns how many */
+int  recreate_fits(int woman, int n);                 /* face / hairstyle n has a model for that body */
+int  recreate_fix(int woman, int n);                  /* n, or the nearest that body has (an extra: its first extra) */
 const char* recreate_blocked(void);                   /* why it can't be used now, or NULL */
 void recreate_frame(void);                            /* once a frame on the field (transmog's party hook) */

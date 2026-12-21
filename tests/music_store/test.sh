@@ -35,6 +35,6 @@ P
 python3 server.py $W/c.pem $W/c.key $PORT $W > $W/srv.log 2>&1 & SRV=$!
 while ! grep -q ready $W/srv.log 2>/dev/null; do sleep 0.1; done
 mkdir -p $W/game && cd $W/game
-set +e; SSL_CERT_FILE=$W/c.pem DQIX_MUSIC_CATALOG=https://localhost:$PORT/catalog.txt timeout 60 $W/h; rc=$?; set -e
+set +e; SSL_CERT_FILE=$W/c.pem DQIX_MUSIC_CATALOG=https://localhost:$PORT/catalog.txt timeout 60 $W/h https://localhost:$PORT/pack.zip https://localhost:$PORT/page; rc=$?; set -e
 echo "files: $(ls music/packs/*/ | tr '\n' ' ')"
-[ $rc = 0 ] && [ -f "music/packs/Test Pack_ Orchestral/BG_002.flac" ] && [ ! -f "music/packs/Test Pack_ Orchestral/notes.txt" ] && echo "ALL OK" || { echo "FAILED ($rc)"; exit 1; }
+[ $rc = 0 ] && python3 -c "import zipfile,sys; z=zipfile.ZipFile('music/share/My Pack.zip'); assert z.testzip() is None; n=sorted(z.namelist()); print('zip:', n); assert n==['BG_002.flac','ME_001 - Fanfare.ogg','pack.txt']" && [ -f "music/packs/Test Pack_ Orchestral/BG_002.flac" ] && [ ! -f "music/packs/Test Pack_ Orchestral/notes.txt" ] && echo "ALL OK" || { echo "FAILED ($rc)"; exit 1; }

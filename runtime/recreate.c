@@ -45,6 +45,7 @@ static uint32_t member_record(int k) {
     return (d >> 24) == 0x02 ? d : 0;
 }
 
+static int part_model(uint32_t d, int k, int woman);
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 int recreate_read(int member, RcLook* out) {
@@ -92,6 +93,20 @@ int recreate_gear_blocks(int member, int woman, char* why, int n) {
     return 0;
 }
 
+/* Faces 9020-9029 and hairstyles 9000-9009 have a man's and a woman's model; of the extras (9030-9033,
+ * 9010-9013) the first is a man's only, the other three a woman's only: on the other body none is drawn. */
+int recreate_fits(int woman, int n) { return n >= 1 && n <= RC_CREATOR ? 1 : n == RC_CREATOR + 1 ? !woman : n > RC_CREATOR + 1 && n <= RC_FACES ? woman : 0; }
+int recreate_fix(int woman, int n) {
+    if (recreate_fits(woman, n)) return n;
+    if (n > RC_CREATOR) return woman ? RC_CREATOR + 2 : RC_CREATOR + 1;
+    return 1;
+}
+int recreate_choices(int woman, int* out) {
+    int k = 0;
+    for (int n = 1; n <= RC_FACES; n++) if (recreate_fits(woman, n)) out[k++] = n;
+    return k;
+}
+
 static int name_char_ok(uint8_t c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '-' || c == '\'';
 }
@@ -119,12 +134,14 @@ int recreate_write(int member, const RcLook* l) {
     keep_undo(member, d);
     uint8_t h = mem_read8(d + EQ_HAIRCOL);
     uint8_t b = (uint8_t)((l->woman & 1) | (clampi(l->skin, 0, RC_SKINS - 1) << 1) | (clampi(l->eye_colour, 0, RC_EYES - 1) << 4));
-    int colour = l->hair > RC_CREATOR ? 0 : clampi(l->hair_colour, 0, RC_HAIR_COLOURS - 1);   /* the four extras: their own colours (others: a white blob) */
+    int woman = l->woman & 1;
+    int face = recreate_fix(woman, clampi(l->face, 1, RC_FACES)), hair = recreate_fix(woman, clampi(l->hair, 1, RC_HAIRS));
+    int colour = hair > RC_CREATOR ? 0 : clampi(l->hair_colour, 0, RC_HAIR_COLOURS - 1);   /* the extras: their own colours (others: a white blob) */
     h = (uint8_t)((h & 0xf0) | colour);
     mem_write8(d + EQ_BODY, b);
     mem_write8(d + EQ_HAIRCOL, h);
-    mem_write16(d + EQ_FACE, (uint16_t)(FACE_ITEM + clampi(l->face, 1, RC_FACES)));
-    mem_write16(d + EQ_HAIR, (uint16_t)(HAIR_ITEM + clampi(l->hair, 1, RC_HAIRS)));
+    mem_write16(d + EQ_FACE, (uint16_t)(FACE_ITEM + face));
+    mem_write16(d + EQ_HAIR, (uint16_t)(HAIR_ITEM + hair));
     mem_write16(d + EQ_WIDTH, (uint16_t)clampi(l->width, RC_BODY_MIN, RC_BODY_MAX));
     mem_write16(d + EQ_HEIGHT, (uint16_t)clampi(l->height, RC_BODY_MIN, RC_BODY_MAX));
     if (memcmp(l->name, now.name, sizeof now.name) && recreate_name_ok(l->name)) {
@@ -197,8 +214,29 @@ static void test_write(void) {
             a.face, a.hair, a.hair_colour, a.eye_colour, a.skin, a.woman, (const char*)a.name);
 }
 
+/* (test) DQIX_RECREATE_SCAN=member:offset:from:to: from frame 1800, every 120 frames the next item (from..to)
+ * at that equipment offset (0x48c face, 0x48e hair), the models made again; 100 frames later the look
+ * cache's models for parts 2-4 (a man's / a woman's) and the object count of the member logged */
+static void test_scan(void) {
+    static int on = -1; static unsigned mb, off; static int from, to;
+    if (on < 0) { on = 0; const char* e = getenv("DQIX_RECREATE_SCAN"); if (e && sscanf(e, "%u:%x:%d:%d", &mb, &off, &from, &to) == 4) on = 1; }
+    if (!on || g_frame < 1800) return;
+    unsigned long long t = g_frame - 1800; int step = (int)(t / 120), ph = (int)(t % 120);
+    if (from + step > to) return;
+    uint32_t d = member_record((int)mb); if (!d) return;
+    static int wrote = -1, logged = -1;
+    if (ph < 20 && wrote != step) { wrote = step; mem_write16(d + off, (uint16_t)(from + step)); transmog_refresh(); }
+    if (ph >= 100 && logged != step) {
+        logged = step;
+        fprintf(stderr, "scan item %d woman %d:", from + step, mem_read8(d + EQ_BODY) & 1);
+        for (int k = 2; k <= 4; k++) fprintf(stderr, " part%d man %d woman %d", k, part_model(d, k, 0), part_model(d, k, 1));
+        fprintf(stderr, "\n");
+    }
+}
+
 void recreate_frame(void) {
     g_party_at = g_frame;
     test_pokes();
     test_write();
+    test_scan();
 }

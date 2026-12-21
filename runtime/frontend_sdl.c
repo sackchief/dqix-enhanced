@@ -44,6 +44,7 @@
 #include "music.h"
 #include "transmog.h"
 #include "recreate.h"
+#include "rceditor.h"
 #include "modstore.h"
 #include "enemy_info.h"
 #include "battle_log.h"
@@ -2481,8 +2482,9 @@ static void present_gl(void) {
         for (int i = 0; i < 4; i++) v.log[i] = (float)lr[i];
     }
     {   /* playing together: the chat box (not in screenshots or reports: those draw again without it) */
-        int r[4]; const uint8_t* c = chat_draw(w, h, r);
-        if (c) { int lw, lh; chat_layer_size(&lw, &lh); gl_set_chat(c, lw, lh); }
+        int r[4], ed = rced_shown(); const uint8_t* c = ed ? rced_draw(w, h, r) : chat_draw(w, h, r);   /* (the re-creator's screen in its place: never in a session) */
+        static int was_ed; if (was_ed != ed) { was_ed = ed; if (!ed) { chat_draw(w, h, r); } }
+        if (c) { int lw, lh; if (ed) rced_layer_size(&lw, &lh); else chat_layer_size(&lw, &lh); gl_set_chat(c, lw, lh); }
         for (int i = 0; i < 4; i++) v.chat[i] = (float)r[i];
         if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.chat[2] = 0;   /* a bug report's window.png: never the chat */
     }
@@ -2664,67 +2666,14 @@ static const char* CONTROLS_TEXT =
     "F11 or Alt+Enter fullscreen (mouse at the top: menu bar)   F12 screenshot   F10 bug report   ` in-game menu   Esc leave fullscreen (in a window: the in-game menu)\n"
     "In fullscreen, double-click outside the touch screen to go back to the window.";
 
-/* Mods > Recreate a character (recreate.c): the member chosen, and its values, changed at once */
-static int g_rc_member;
-static int rc_value(int id, char* out, size_t n) {
-    RcLook l;
-    if (!recreate_read(g_rc_member, &l)) { g_rc_member = 0; if (!recreate_read(0, &l)) { snprintf(out, n, "-"); return 0; } }
-    switch (id) {
-    case MI_RC_WHO: snprintf(out, n, "%d  %s", g_rc_member + 1, (const char*)l.name); break;
-    case MI_RC_SEX: snprintf(out, n, "%s", l.woman ? "Woman" : "Man"); break;
-    case MI_RC_FACE: snprintf(out, n, l.face > RC_CREATOR ? "%d (extra)" : "%d", l.face); break;
-    case MI_RC_HAIR: snprintf(out, n, l.hair > RC_CREATOR ? "%d (extra)" : "%d", l.hair); break;
-    case MI_RC_HAIRCOL: if (l.hair > RC_CREATOR) snprintf(out, n, "its own"); else snprintf(out, n, "%d", l.hair_colour + 1); break;
-    case MI_RC_EYES: snprintf(out, n, "%d", l.eye_colour + 1); break;
-    case MI_RC_SKIN: snprintf(out, n, "%d", l.skin + 1); break;
-    case MI_RC_HEIGHT: snprintf(out, n, "%d%%", (l.height * 100 + 2048) / 4096); break;
-    case MI_RC_WIDTH: snprintf(out, n, "%d%%", (l.width * 100 + 2048) / 4096); break;
-    default: snprintf(out, n, "-"); return 0;
-    }
-    return 1;
-}
-static int rc_wrap(int v, int dir, int lo, int hi) { v += dir; return v < lo ? hi : v > hi ? lo : v; }
-static int rc_step(int v, int dir) {
-    v = ((v + RC_BODY_STEP / 2) / RC_BODY_STEP) * RC_BODY_STEP + dir * RC_BODY_STEP;
-    return v < RC_BODY_MIN ? RC_BODY_MAX : v > RC_BODY_MAX ? RC_BODY_MIN : v;
-}
-static void rc_adjust(int id, int dir) {
-    RcLook l;
-    if (id == MI_RC_WHO) {
-        for (int i = 1; i <= 4; i++) { int k = (g_rc_member + dir * i + 8) % 4; if (recreate_read(k, &l)) { g_rc_member = k; break; } }
-        return;
-    }
-    const char* why = recreate_blocked();
-    if (why) { notice("%s", why); return; }
-    if (!recreate_read(g_rc_member, &l)) return;
-    switch (id) {
-    case MI_RC_SEX: {
-        char msg[200];
-        if (recreate_gear_blocks(g_rc_member, !l.woman, msg, sizeof msg)) { notice("%s", msg); return; }
-        l.woman = !l.woman; break;
-    }
-    case MI_RC_FACE: l.face = rc_wrap(l.face, dir, 1, RC_FACES); break;
-    case MI_RC_HAIR: l.hair = rc_wrap(l.hair, dir, 1, RC_HAIRS); break;
-    case MI_RC_HAIRCOL: if (l.hair > RC_CREATOR) { notice("This hairstyle has its own colour"); return; } l.hair_colour = rc_wrap(l.hair_colour, dir, 0, RC_HAIR_COLOURS - 1); break;
-    case MI_RC_EYES: l.eye_colour = rc_wrap(l.eye_colour, dir, 0, RC_EYES - 1); break;
-    case MI_RC_SKIN: l.skin = rc_wrap(l.skin, dir, 0, RC_SKINS - 1); break;
-    case MI_RC_HEIGHT: l.height = rc_step(l.height, dir); break;
-    case MI_RC_WIDTH: l.width = rc_step(l.width, dir); break;
-    default: return;
-    }
-    if (!recreate_write(g_rc_member, &l)) notice("%s", recreate_blocked() ? recreate_blocked() : "Not changed");
-}
-
-/* the in-game menu's values (left / right): the volume, the re-creator's */
+/* the in-game menu's values (left / right): the volume */
 static void settings_save(void);
 static void menu_sync(void);
 static int menu_value_get(int id, char* out, size_t n) {
     if (id == MI_VOLUME) { if (g_mute) snprintf(out, n, "Off"); else snprintf(out, n, "%d%%", g_volume); return 1; }
-    if (id >= MI_RC_WHO && id <= MI_RC_WIDTH) return rc_value(id, out, n);
     snprintf(out, n, "-"); return 0;
 }
 static void menu_value_adjust(int id, int dir) {
-    if (id >= MI_RC_WHO && id <= MI_RC_WIDTH) { rc_adjust(id, dir); return; }
     if (id != MI_VOLUME) return;
     if (g_mute && dir > 0) g_mute = 0;
     else { g_volume += dir * 10; g_volume = g_volume < 0 ? 0 : g_volume > 100 ? 100 : g_volume; g_mute = 0; }
@@ -4680,6 +4629,241 @@ static void transmog_readme(void) {
     }
 }
 
+/* ---- Mods > Music pack store: the packs listed, with a card about the one selected; sharing your own ---- */
+static MsPack* g_st_packs; static int g_st_n;
+static char g_st_inst[64][48]; static int g_st_ninst;
+static int st_installed(const char* name) {               /* the folder name a pack installs to, if it is there */
+    char f[48]; size_t k = 0;
+    for (const char* p = name; *p && k + 1 < sizeof f && k < 40; p++) { unsigned char c = (unsigned char)*p; f[k++] = isalnum(c) || c == ' ' || c == '-' || c == '_' || c == '.' ? (char)c : '_'; }
+    while (k && (f[k - 1] == ' ' || f[k - 1] == '.')) k--;
+    f[k] = 0;
+    for (int i = 0; i < g_st_ninst; i++) if (!strcmp(g_st_inst[i], f)) return i;
+    return -1;
+}
+static int st_in_use(const char* name) { int i = st_installed(name); return i >= 0 && !strcmp(g_st_inst[i], g_mus_in_use); }
+#define ST_W 440
+#define ST_H 300
+static uint32_t g_st_pic[ST_W * ST_H];
+static void st_fill(int x, int y, int w, int h, uint32_t c) { for (int j = y; j < y + h && j < ST_H; j++) for (int i = x; i < x + w && i < ST_W; i++) g_st_pic[j * ST_W + i] = c; }
+static const uint32_t* st_picture(int row, int* w, int* h) {
+    if (!text_ready()) return NULL;
+    st_fill(0, 0, ST_W, ST_H, 0x141C38);
+    st_fill(0, 0, ST_W, 2, 0x5A6CA8); st_fill(0, ST_H - 2, ST_W, 2, 0x5A6CA8); st_fill(0, 0, 2, ST_H, 0x5A6CA8); st_fill(ST_W - 2, 0, 2, ST_H, 0x5A6CA8);
+    int x = 16, y = 14; const int tw = ST_W - 32;
+    char t[700];
+    if (row == 0) {
+        text_draw(g_st_pic, ST_W, ST_H, x, y, 22, 0xF8D860, "Share a pack of your own"); y += 38;
+        text_wrap(g_st_pic, ST_W, ST_H, x, y, tw, 16, 0xE6E6E6,
+                  "Made your own recordings? The game zips them for you, then walks you through putting the zip on your "
+                  "Google Drive and sending the link. Once the project accepts it, everyone sees your pack here.\n\n"
+                  "Your music stays on your own Drive: the project only lists the link.");
+    } else if (row == 1) {
+        text_draw(g_st_pic, ST_W, ST_H, x, y, 22, 0xF8D860, "Your own recordings"); y += 38;
+        snprintf(t, sizeof t, "The music folder next to the game: %d recordings (BG_ and ME_ files).\n\n%s", modstore_count_songs("music"),
+                 g_mus_in_use[0] ? "Not in use: choose it to play these again." : "In use now.");
+        text_wrap(g_st_pic, ST_W, ST_H, x, y, tw, 16, 0xE6E6E6, t);
+    } else if (row - 2 < g_st_n) {
+        const MsPack* p = &g_st_packs[row - 2];
+        text_draw(g_st_pic, ST_W, ST_H, x, y, 22, 0xF8D860, p->name); y += 32;
+        if (p->by[0]) { snprintf(t, sizeof t, "by %s", p->by); text_draw(g_st_pic, ST_W, ST_H, x, y, 16, 0x9AA3BE, t); y += 28; }
+        int inst = st_installed(p->name) >= 0, use = st_in_use(p->name);
+        const char* st = use ? "In use" : inst ? "Downloaded" : "Not downloaded";
+        uint32_t sc = use ? 0x3A8A5A : inst ? 0x3A62B0 : 0x3A4670;
+        int sw = text_width(15, st) + 20; st_fill(x, y, sw, 24, sc); text_draw(g_st_pic, ST_W, ST_H, x + 10, y + 3, 15, 0xFFFFFF, st);
+        int bx = x + sw + 10;
+        if (p->size[0]) { snprintf(t, sizeof t, "%s", p->size); text_draw(g_st_pic, ST_W, ST_H, bx, y + 3, 15, 0xC8D0E8, t); bx += text_width(15, t) + 16; }
+        if (p->songs[0]) { snprintf(t, sizeof t, "%s songs", p->songs); text_draw(g_st_pic, ST_W, ST_H, bx, y + 3, 15, 0xC8D0E8, t); }
+        y += 38;
+        text_wrap(g_st_pic, ST_W, ST_H, x, y, tw, 16, 0xE6E6E6, p->about[0] ? p->about : "(no description)");
+        char host[120] = "";
+        { const char* hh = strstr(p->link, "://"); if (hh) { hh += 3; size_t l = strcspn(hh, "/:?"); snprintf(host, sizeof host, "%.*s", (int)(l < 100 ? l : 100), hh); } }
+        snprintf(t, sizeof t, "Downloads from its creator's own link (%s).", host);
+        text_wrap(g_st_pic, ST_W, ST_H, x, ST_H - 48, tw, 13, 0x8890AA, t);
+    }
+    for (int i = 0; i < ST_W * ST_H; i++) g_st_pic[i] |= 0xFF000000u;
+    *w = ST_W; *h = ST_H;
+    return g_st_pic;
+}
+
+static void share_pack(void);
+static void music_use(const char* folder, const char* shown) {
+    snprintf(g_mus_in_use, sizeof g_mus_in_use, "%s", folder);
+    char md[300]; modstore_folder(g_mus_in_use, md, sizeof md); music_set_folder(md);
+    int k = music_reload();
+    if (!g_mus_pack) { g_mus_pack = 1; music_enable(1); }
+    settings_save(); menu_sync();
+    notice("%s: %d songs replaced (from the next time each starts)", shown, k);
+}
+static void music_store(void) {
+    char t[300]; int ok;
+    if (modstore_poll(t, sizeof t, &ok) == 1) {
+        if (ask_yes("Music pack store", t, "Stop the download")) modstore_cancel();
+        return;
+    }
+    notice("Getting the list of packs...");
+    free(g_st_packs); g_st_packs = NULL;
+    char why[300];
+    g_st_n = modstore_catalog(&g_st_packs, why, sizeof why);
+    int offline = g_st_n < 0;
+    if (offline) g_st_n = 0;
+    if (g_st_n > 60) g_st_n = 60;
+    g_st_ninst = modstore_installed(g_st_inst, 64);
+    static char lab[64][64], rgt[64][64]; const char* items[64]; const char* rights[64];
+    snprintf(lab[0], sizeof lab[0], "+ Share a pack of your own..."); snprintf(rgt[0], sizeof rgt[0], "step by step");
+    snprintf(lab[1], sizeof lab[1], "Your own recordings (music folder)"); snprintf(rgt[1], sizeof rgt[1], "%s", g_mus_in_use[0] ? "" : "in use");
+    int sel = 2;
+    for (int i = 0; i < g_st_n; i++) {
+        const MsPack* p = &g_st_packs[i];
+        snprintf(lab[i + 2], sizeof lab[i + 2], "%s", p->name);
+        snprintf(rgt[i + 2], sizeof rgt[i + 2], "%s", st_in_use(p->name) ? "in use" : st_installed(p->name) >= 0 ? "downloaded" : p->size);
+    }
+    for (int i = 0; i < g_st_n + 2; i++) { items[i] = lab[i]; rights[i] = rgt[i]; }
+    if (!g_st_n) sel = 0;
+    char foot[200];
+    snprintf(foot, sizeof foot, "%s", offline ? "Couldn't get the list (no internet?). A / Enter: choose     B / Esc: back"
+                                     : g_st_n ? "A / Enter: download, use or switch     B / Esc: back" : "No packs listed yet: be the first!     B / Esc: back");
+    g_list_picture = st_picture;
+    int r = list_run("Music pack store", items, rights, g_st_n + 2, sel, foot);
+    g_list_picture = NULL;
+    if (r == 0) { share_pack(); return; }
+    if (r == 1) { if (g_mus_in_use[0]) music_use("", "Your own recordings"); else notice("Your own recordings are already in use"); return; }
+    if (r < 2 || r - 2 >= g_st_n) return;
+    MsPack* p = &g_st_packs[r - 2];
+    int i = st_installed(p->name);
+    if (i >= 0) {
+        if (!strcmp(g_st_inst[i], g_mus_in_use)) {
+            const char* b[3] = { "Download again", "Use my own recordings", "Back" };
+            int c = choose("Music pack store", "This pack is in use.", b, 3, 2, 2);
+            if (c == 1) music_use("", "Your own recordings");
+            if (c != 0) return;
+        } else {
+            const char* b[3] = { "Use it", "Download again", "Back" };
+            snprintf(t, sizeof t, "%s is downloaded.", p->name);
+            int c = choose("Music pack store", t, b, 3, 0, 2);
+            if (c == 0) { char nm[48]; snprintf(nm, sizeof nm, "%s", g_st_inst[i]); music_use(nm, p->name); }
+            if (c != 1) return;
+        }
+    } else {
+        char msg[700];
+        snprintf(msg, sizeof msg, "Download %s%s%s%s%s?\n\nThe game keeps going while it downloads, then the pack is used at once "
+                 "(the store or Mods > Use a music pack switches back).", p->name, p->size[0] ? " (" : "", p->size, p->size[0] ? ")" : "",
+                 p->by[0] ? "" : "");
+        if (!ask_yes("Music pack store", msg, "Download and use")) return;
+    }
+    if (modstore_install_start(p)) notice("Downloading %s...", p->name);
+    else info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", "Another pack is still downloading.", g_win);
+}
+
+/* Share a pack of your own, step by step: the recordings zipped, the zip put on Google Drive, its link
+ * checked, and GitHub's form for listing it opened with everything filled in. */
+static struct { int on; char name[48], by[48], about[200], folder[300]; } g_share;
+static void url_enc(char* out, size_t n, const char* s) {
+    size_t k = 0;
+    for (; *s && k + 4 < n; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out[k++] = (char)c;
+        else k += (size_t)snprintf(out + k, n - k, "%%%02X", c);
+    }
+    out[k] = 0;
+}
+static void share_pack(void) {
+    if (g_share.on) { notice("Your pack's zip is still being made..."); return; }
+    /* 1: which recordings */
+    static char names[63][48]; static char lab[64][80], rgt[64][24]; const char* items[64]; const char* rights[64];
+    int n = modstore_installed(names, 63), m = 0;
+    snprintf(lab[0], sizeof lab[0], "Your own recordings (the music folder)"); snprintf(rgt[0], sizeof rgt[0], "%d songs", modstore_count_songs("music"));
+    items[0] = lab[0]; rights[0] = rgt[0]; m = 1;
+    for (int i = 0; i < n; i++) {
+        char f[300]; modstore_folder(names[i], f, sizeof f);
+        snprintf(lab[m], sizeof lab[m], "%s", names[i]); snprintf(rgt[m], sizeof rgt[m], "%d songs", modstore_count_songs(f));
+        items[m] = lab[m]; rights[m] = rgt[m]; m++;
+    }
+    int r = m == 1 ? 0 : list_run("Share: which recordings?", items, rights, m, 0, "A / Enter: these     B / Esc: back");
+    if (r < 0) return;
+    if (r == 0) snprintf(g_share.folder, sizeof g_share.folder, "music"); else modstore_folder(names[r - 1], g_share.folder, sizeof g_share.folder);
+    int songs = modstore_count_songs(g_share.folder);
+    if (!songs) {
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Share a pack",
+                 "There are no recordings to share yet.\n\nA pack is a set of BG_ and ME_ recordings (.ogg, .flac or .wav), one per song, named like the "
+                 "game's songs (Mods > Export the game's songs shows the names). Put yours in the music folder next to the game, then come back here.", g_win);
+        return;
+    }
+    if (!ask_yes("Share a pack",
+                 "Only share recordings you made yourself (your own performances, arrangements or recordings), or ones you have "
+                 "permission to share.\n\nNext: a name for the pack, the name to credit, and one line about it. The game then makes a zip of the recordings.",
+                 "They're mine to share")) return;
+    /* 2: about it */
+    char* t = ask_text_any("Share a pack (1 of 3)", "The pack's name:", g_share.name[0] ? g_share.name : "", 40);
+    if (!t || !t[0]) { free(t); return; }
+    snprintf(g_share.name, sizeof g_share.name, "%s", t); free(t);
+    t = ask_text_any("Share a pack (2 of 3)", "Made by (the name to show):", g_share.by[0] ? g_share.by : g_player_name, 40);
+    if (!t || !t[0]) { free(t); return; }
+    snprintf(g_share.by, sizeof g_share.by, "%s", t); free(t);
+    t = ask_text_any("Share a pack (3 of 3)", "One line about it (the style, the instruments...):", g_share.about, 180);
+    if (!t) return;
+    snprintf(g_share.about, sizeof g_share.about, "%s", t); free(t);
+    if (!modstore_share_start(g_share.folder, g_share.name, g_share.by, g_share.about)) { notice("A zip is still being made"); return; }
+    g_share.on = 1;
+    notice("Making the zip of %d recordings (the game goes on)...", songs);
+}
+/* the zip is made: the rest of the steps */
+static void share_pack_ready(int ok, const char* text, int songs, unsigned long long bytes) {
+    g_share.on = 0;
+    if (!ok) { info_box(SDL_MESSAGEBOX_INFORMATION, "Share a pack", text, g_win); return; }
+    char size[32];
+    if (bytes >= (100ull << 20)) snprintf(size, sizeof size, "%llu MB", bytes >> 20); else snprintf(size, sizeof size, "%.1f MB", (double)bytes / 1048576.0);
+    char msg[1400];
+    snprintf(msg, sizeof msg,
+             "Your pack is ready: %s (%d songs, %s).\n\n"
+             "Now put it on your Google Drive:\n"
+             "1. The music\\share folder opens: the zip is there.\n"
+             "2. Google Drive opens in your browser (sign in if it asks). Drag the zip into it, or New > File upload.\n"
+             "3. When it's uploaded, right-click it > Share > Share. Under General access, choose \"Anyone with the link\".\n"
+             "4. Press Copy link, then come back here.",
+             text, songs, size);
+    const char* b[2] = { "Open Drive and the folder", "Cancel" };
+    if (choose("Share a pack: upload it", msg, b, 2, 0, 1) != 0) return;
+    open_folder("music/share");
+    SDL_OpenURL("https://drive.google.com/drive/my-drive");
+    char link[700] = "";
+    for (;;) {
+        char* t = ask_text_any("Share a pack: the link", "Paste the link you copied (Ctrl+V), then Enter:", link, 600);
+        if (!t) return;
+        snprintf(link, sizeof link, "%s", t); free(t);
+        char* p = link; while (*p == ' ') p++; memmove(link, p, strlen(p) + 1);
+        size_t L = strlen(link); while (L && link[L - 1] == ' ') link[--L] = 0;
+        char why[400] = "";
+        if (strncmp(link, "https://", 8) && strncmp(link, "http://", 7)) snprintf(why, sizeof why, "That isn't a link (it should start with https://).");
+        else { notice("Checking that the link works for everyone..."); present(); if (modstore_check_link(link, why, sizeof why)) break; }
+        char m2[700]; snprintf(m2, sizeof m2, "The link doesn't work yet: %s\n\nFix it, then paste it again.", why);
+        const char* b2[2] = { "Paste it again", "Cancel" };
+        if (choose("Share a pack: the link", m2, b2, 2, 0, 1) != 0) return;
+    }
+    /* 3: GitHub's form, filled in */
+    char e_name[200], e_by[200], e_about[700], e_link[2200], e_size[64], e_songs[16], e_title[260], url[4000];
+    url_enc(e_name, sizeof e_name, g_share.name); url_enc(e_by, sizeof e_by, g_share.by); url_enc(e_about, sizeof e_about, g_share.about);
+    url_enc(e_link, sizeof e_link, link); url_enc(e_size, sizeof e_size, size);
+    snprintf(e_songs, sizeof e_songs, "%d", songs);
+    { char tt[120]; snprintf(tt, sizeof tt, "Music pack: %s", g_share.name); url_enc(e_title, sizeof e_title, tt); }
+    snprintf(url, sizeof url, "https://github.com/sackchief/dqix-enhanced/issues/new?template=music-pack.yml&title=%s&name=%s&by=%s&about=%s&link=%s&size=%s&songs=%s",
+             e_title, e_name, e_by, e_about, e_link, e_size, e_songs);
+    char entry[1400];
+    snprintf(entry, sizeof entry, "[%s]\nby    = %s\nabout = %s\nlink  = %s\nsize  = %s\nsongs = %d\n", g_share.name, g_share.by, g_share.about, link, size, songs);
+    SDL_SetClipboardText(entry);
+    snprintf(msg, sizeof msg,
+             "The link works. Last step: ask for it to be listed.\n\n"
+             "GitHub opens in your browser with the form already filled in. Sign in (a free account), tick the two boxes, "
+             "and press Create.\n\nOnce the project accepts it, your pack shows in the store for everyone. "
+             "Keep the zip on your Drive: the store downloads it from there.\n\n"
+             "(No GitHub account? The pack's details are copied: paste them on the players' Discord instead.)");
+    const char* b3[2] = { "Open the form", "Not now" };
+    if (choose("Share a pack: send it", msg, b3, 2, 0, 1) == 0) SDL_OpenURL(url);
+}
+static void share_poll(void) {
+    char t[400]; int ok = 0, songs = 0; unsigned long long bytes = 0;
+    if (g_share.on && modstore_share_poll(t, sizeof t, &ok, &songs, &bytes) == 0) share_pack_ready(ok, t, songs, bytes);
+}
+
 static void do_action(int id) {
     int relayout = 0;
     {   const char* cmsg;                                        /* the Cheats menu (cheats.c) */
@@ -4831,45 +5015,7 @@ static void do_action(int id) {
         break;
     }
     case MI_MUSEXPORT: music_export_start(); break;
-    case MI_MUSSTORE: {
-        char t[300]; int ok;
-        if (modstore_poll(t, sizeof t, &ok) == 1) {
-            if (ask_yes("Music pack store", t, "Stop the download")) modstore_cancel();
-            break;
-        }
-        notice("Getting the list of packs...");
-        MsPack* packs = NULL; char why[300];
-        int n = modstore_catalog(&packs, why, sizeof why);
-        if (n < 0) { info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", why, g_win); free(packs); break; }
-        if (n == 0) {
-            info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", "No packs are listed yet.\n\nMade one? docs/MUSIC-STORE.md says how to share it: you keep it on your own Google Drive, Dropbox or GitHub, and the project lists the link.", g_win);
-            free(packs); break;
-        }
-        static char lab[64][64], rgt[64][96]; const char* items[64]; const char* rights[64];
-        if (n > 64) n = 64;
-        for (int i = 0; i < n; i++) {
-            snprintf(lab[i], sizeof lab[i], "%s", packs[i].name);
-            snprintf(rgt[i], sizeof rgt[i], "%s%s%s%s", packs[i].by[0] ? "by " : "", packs[i].by,
-                     packs[i].by[0] && packs[i].size[0] ? ", " : "", packs[i].size);
-            items[i] = lab[i]; rights[i] = rgt[i];
-        }
-        int r = list_run("Music pack store", items, rights, n, 0, "A / Enter: about it     B / Esc: back");
-        if (r >= 0) {
-            MsPack* p = &packs[r];
-            char host[120] = "", msg[1200];
-            { const char* h = strstr(p->link, "://"); if (h) { h += 3; size_t l = strcspn(h, "/:?"); snprintf(host, sizeof host, "%.*s", (int)(l < 100 ? l : 100), h); } }
-            char size[48] = ""; if (p->size[0]) snprintf(size, sizeof size, "\nSize: %s", p->size);
-            snprintf(msg, sizeof msg, "%s%s%s\n\n%s%s%s%s\n\nIt downloads from its creator's link (%s): DQIX Enhanced only lists it. The game goes on while it downloads; "
-                     "then it is used at once (Mods > Use a music pack switches back).",
-                     p->name, p->by[0] ? ", by " : "", p->by, p->about, p->songs[0] ? "\nSongs: " : "", p->songs, size, host);
-            if (ask_yes("Music pack store", msg, "Download and use")) {
-                if (modstore_install_start(p)) notice("Downloading %s...", p->name);
-                else info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", "Another pack is still downloading.", g_win);
-            }
-        }
-        free(packs);
-        break;
-    }
+    case MI_MUSSTORE: music_store(); break;
     case MI_MUSUSE: {
         static char names[63][48]; static char lab[64][80]; const char* items[64]; const char* rights[64]; static char rgt[64][24];
         int n = modstore_installed(names, 63);
@@ -5061,41 +5207,12 @@ static void do_action(int id) {
         notice("Volume %d%% (- and = change it)", g_volume);
 #endif
         break;
-    case MI_RC_WHO: case MI_RC_SEX: case MI_RC_FACE: case MI_RC_HAIR: case MI_RC_HAIRCOL: case MI_RC_EYES:
-    case MI_RC_SKIN: case MI_RC_HEIGHT: case MI_RC_WIDTH: {                 /* (a menu bar: one step on) */
-        static const char* what[] = { "Character", "Body", "Face", "Hairstyle", "Hair colour", "Eye colour", "Skin", "Height", "Width" };
-        rc_adjust(id, 1);
-        char v[64]; if (rc_value(id, v, sizeof v)) notice("%s: %s", what[id - MI_RC_WHO], v);
+    case MI_RC_WHO: {                                         /* Mods > Recreate a character: its screen, over the game */
+        if (ingame_menu_is_open()) ingame_menu_close();
+        const char* why = rced_open();
+        if (why) info_box(SDL_MESSAGEBOX_INFORMATION, "Recreate a character", why, g_win);
         break;
     }
-    case MI_RC_NAME: {
-        const char* why = recreate_blocked(); RcLook l;
-        if (why || !recreate_read(g_rc_member, &l)) { info_box(SDL_MESSAGEBOX_INFORMATION, "Rename", why ? why : "There is no party yet.", g_win); break; }
-        char* t = ask_text_any("Rename", "A new name: up to 10 letters, digits, spaces and . - '", (const char*)l.name, RC_NAME_MAX);
-        if (!t) break;
-        uint8_t nm[RC_NAME_MAX + 1] = { 0 };
-        if (strlen(t) <= RC_NAME_MAX) memcpy(nm, t, strlen(t));
-        free(t);
-        if (!recreate_name_ok(nm)) { info_box(SDL_MESSAGEBOX_INFORMATION, "Rename", "Not changed: use up to 10 letters, digits, spaces and . - ' (not starting with a space).", g_win); break; }
-        memcpy(l.name, nm, sizeof l.name);
-        if (recreate_write(g_rc_member, &l)) notice("Renamed %s (save in the game to keep it)", (const char*)nm);
-        break;
-    }
-    case MI_RC_UNDO:
-        if (!recreate_can_undo(g_rc_member)) notice("Nothing to undo for this character");
-        else if (recreate_undo(g_rc_member)) notice("The character's look and name are as before");
-        else notice("%s", recreate_blocked() ? recreate_blocked() : "Not now");
-        break;
-    case MI_RC_HELP:
-        info_box(SDL_MESSAGEBOX_INFORMATION, "Recreate a character",
-                 "Changes a party member's looks and name while you play: choose the character, then change each value "
-                 "(left and right in the in-game menu; in the menu bar, each click goes one step on). The model changes after a moment.\n\n"
-                 "Faces and hairstyles 1-10 are the character creator's; 11-14 are four it doesn't offer (the extra hairstyles have their own colour). "
-                 "Height and width go from 88% to 113%.\n\n"
-                 "Only while walking around, never while playing together. Gear only one body can wear has to come off before changing the body.\n\n"
-                 "To keep the new look, save in the game as usual (it is part of your adventure log). Undo puts back the look and name from before your first change to that character.",
-                 g_win);
-        break;
     case MI_MUTE: g_mute = !g_mute; volume_window_refresh(); notice(g_mute ? "Sound off" : "Volume %d%%", g_volume); break;
     case MI_CONTROLS_EDIT:
         if (controls_ingame()) break;                           /* inside the game */
@@ -5349,6 +5466,78 @@ static int controls_ingame(void) {
 }
 
 /* the chat box first: clicks on it, and every key while typing in it */
+/* The re-creator's screen (rceditor.c): the keys, a controller and clicks on it are its own. */
+static int rced_event(const SDL_Event* e) {
+    if (!g_gl || !g_win || !rced_shown() || ingame_menu_is_open()) return 0;
+    Uint32 me = SDL_GetWindowID(g_win);
+    if (e->type == SDL_KEYDOWN && e->key.windowID == me && !e->key.repeat && e->key.keysym.scancode == SDL_SCANCODE_H) { rced_fold(!rced_folded()); return 1; }
+    if (rced_folded()) {                                         /* a tab: the game gets everything but a click on it */
+        if ((e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) && e->button.windowID == me && e->button.button == SDL_BUTTON_LEFT) {
+            int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
+            int x = ww > 0 ? e->button.x * dw / ww : e->button.x, y = wh > 0 ? e->button.y * dh / wh : e->button.y;
+            if (e->type == SDL_MOUSEBUTTONUP) return rced_contains(x, y);
+            return rced_mouse_down(x, y);
+        }
+        return 0;
+    }
+    if (e->type == SDL_CONTROLLERBUTTONDOWN && e->cbutton.button == SDL_CONTROLLER_BUTTON_Y) { rced_fold(1); return 1; }
+    if (e->type == SDL_KEYDOWN && e->key.windowID == me) {
+        SDL_Scancode k = e->key.keysym.scancode;
+        int a = k == SDL_SCANCODE_UP || k == SDL_SCANCODE_W ? RCED_UP : k == SDL_SCANCODE_DOWN || k == SDL_SCANCODE_S ? RCED_DOWN :
+                k == SDL_SCANCODE_LEFT || k == SDL_SCANCODE_A ? RCED_LEFT : k == SDL_SCANCODE_RIGHT || k == SDL_SCANCODE_D ? RCED_RIGHT :
+                k == SDL_SCANCODE_RETURN || k == SDL_SCANCODE_KP_ENTER || k == SDL_SCANCODE_SPACE ? RCED_OK :
+                k == SDL_SCANCODE_ESCAPE || k == SDL_SCANCODE_BACKSPACE ? RCED_BACK : 0;
+        if (a) { rced_input(a); return 1; }
+        if (controls_key_action(k, e->key.keysym.mod) == CA_MENU) return 0;   /* (the in-game menu still opens) */
+        return 1;
+    }
+    if (e->type == SDL_KEYUP && e->key.windowID == me) return 1;
+    if (e->type == SDL_CONTROLLERBUTTONDOWN) {
+        int b = e->cbutton.button;
+        int a = b == SDL_CONTROLLER_BUTTON_DPAD_UP ? RCED_UP : b == SDL_CONTROLLER_BUTTON_DPAD_DOWN ? RCED_DOWN :
+                b == SDL_CONTROLLER_BUTTON_DPAD_LEFT ? RCED_LEFT : b == SDL_CONTROLLER_BUTTON_DPAD_RIGHT ? RCED_RIGHT :
+                b == SDL_CONTROLLER_BUTTON_A ? RCED_OK : b == SDL_CONTROLLER_BUTTON_B ? RCED_BACK : 0;
+        if (a) { rced_input(a); return 1; }
+        return 0;
+    }
+    if (e->type == SDL_CONTROLLERAXISMOTION && (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)) {
+        static int held[2]; int i = e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY, v = e->caxis.value;
+        int dir = v > 20000 ? 1 : v < -20000 ? -1 : 0;
+        if (dir && dir != held[i]) rced_input(i ? (dir > 0 ? RCED_DOWN : RCED_UP) : (dir > 0 ? RCED_RIGHT : RCED_LEFT));
+        if (abs(v) < 12000 || dir) held[i] = dir;
+        return 1;
+    }
+    if ((e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_MOUSEBUTTONUP) && e->button.windowID == me) {
+        int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
+        int x = ww > 0 ? e->button.x * dw / ww : e->button.x, y = wh > 0 ? e->button.y * dh / wh : e->button.y;
+        if (e->type == SDL_MOUSEBUTTONUP) return rced_contains(x, y);
+        if (e->button.button == SDL_BUTTON_LEFT) return rced_mouse_down(x, y);
+        return rced_contains(x, y);
+    }
+    return 0;
+}
+
+/* What the re-creator's screen asked for: a name typed, its help. */
+static void rced_requests(void) {
+    int r = rced_request();
+    if (r == RCED_REQ_RENAME) {
+        RcLook l; if (!recreate_read(rced_member(), &l)) return;
+        char* t = ask_text_any("Rename", "A new name: up to 10 letters, digits, spaces and . - '", (const char*)l.name, RC_NAME_MAX);
+        if (t) { rced_set_name(t); free(t); }
+    } else if (r == RCED_REQ_HELP)
+        info_box(SDL_MESSAGEBOX_INFORMATION, "Recreate a character",
+                 "Change a party member's looks and name while you play. The game keeps running behind this screen, so the character "
+                 "changes on screen a moment after each change.\n\n"
+                 "Mouse: click a face, a hairstyle or a colour; the arrows step through characters, height and width.\n"
+                 "Keyboard or controller: up and down choose a row, left and right change it, Enter (A) on Rename types a new name.\n"
+                 "Hide to look (H, or Y on a controller) folds the screen to a tab: walk or turn the camera to see the character, then H or a click on the tab opens it again.\n\n"
+                 "Faces and hairstyles 1-10 are the character creator's. The ones marked + are extras it doesn't offer "
+                 "(a man has one of each, a woman three; extra hairstyles have their own colour).\n\n"
+                 "Only while walking around, never while playing together. Gear only one body can wear has to come off before changing the body.\n\n"
+                 "Done keeps the changes; Cancel puts back the looks from when the screen was opened. "
+                 "To keep the new look, save in the game as usual.", g_win);
+}
+
 static int chat_event(const SDL_Event* e) {
     if (!g_gl || !g_win || !chat_shown()) return 0;
     Uint32 me = SDL_GetWindowID(g_win);
@@ -5383,6 +5572,7 @@ static void handle_events(void) {
     while (SDL_PollEvent(&e)) {
         int mi = menu_command(&e);
         if (mi) { do_action(mi); continue; }
+        if (rced_event(&e)) continue;
         if (chat_event(&e)) continue;
         if (ingame_menu_is_open() && g_win && g_cap_action < 0) {   /* the in-game menu takes the keys and the mouse */
             int act = 0, used = 0;
@@ -5559,7 +5749,10 @@ void frontend_frame(void) {
     if (g_win) {
         const Uint8* ks = SDL_GetKeyboardState(NULL);
         chat_frame();
-        g_fe_keys = (chat_typing() ? 0 : key_bits(ks)) | pad_bits();   /* (typing in the chat: the keys are the chat's) */
+        rced_frame(); rced_requests(); share_poll();
+        int ed_keys = rced_shown() && !rced_folded();
+        g_fe_keys = (chat_typing() || ed_keys ? 0 : key_bits(ks)) | pad_bits();   /* (typing in the chat: the keys are the chat's) */
+        if (ed_keys) g_fe_keys = 0, g_fe_stick_keys = 0, g_fe_stick_x = g_fe_stick_y = 0;   /* (the re-creator's screen: keys and controller are its own) */
         static int always_fast = -1; if (always_fast < 0) always_fast = getenv("DQIX_FAST") != NULL;   /* tests */
         g_fast = (g_ff_hold && (controls_key_held(CA_FAST, ks) || controls_pad_held(CA_FAST, g_pad))) || always_fast || g_turbo;
         {   /* the controller's own shortcuts (stick clicks, triggers...): when pressed */
@@ -5597,7 +5790,7 @@ void frontend_frame(void) {
         int held = (mb & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
         {   /* a press that began on the chat box isn't the stylus */
             static int on_chat; int dw, dh, ww, wh; SDL_GL_GetDrawableSize(g_win, &dw, &dh); SDL_GetWindowSize(g_win, &ww, &wh);
-            if (held && !dragging && SDL_GetMouseFocus() == g_win) on_chat = ww > 0 && wh > 0 && chat_contains(mx * dw / ww, my * dh / wh);
+            if (held && !dragging && SDL_GetMouseFocus() == g_win) on_chat = ww > 0 && wh > 0 && (chat_contains(mx * dw / ww, my * dh / wh) || rced_contains(mx * dw / ww, my * dh / wh));
             if (!held) on_chat = 0;
             if (on_chat) held = 0;
         }
@@ -5633,6 +5826,28 @@ void frontend_frame(void) {
                     if (act) do_action(act);
                 }
                 ingame_menu_close();
+            }
+        }
+        {   /* DQIX_RCED_TEST=frame:keys (tests): the re-creator's screen opened then; every 45 frames the window saved
+             * (rcedNN.ppm) and the next key pressed (U D L R up down left right, E enter, B back, N renamed "Tester") */
+            static long long at = -2; static char keys[200]; static int i;
+            if (at == -2) { const char* e = getenv("DQIX_RCED_TEST"); at = -1; if (e) { at = atoll(e); const char* c = strchr(e, ':'); snprintf(keys, sizeof keys, "%s", c ? c + 1 : ""); } }
+            if (at >= 0 && g_gl && g_frame >= (uint64_t)at + 45u * (uint64_t)i) {
+                if (i == 0) { const char* why = rced_open(); fprintf(stderr, "rced test: open: %s\n", why ? why : "ok"); }
+                present();
+                int w, h; SDL_GL_GetDrawableSize(g_win, &w, &h);
+                { uint8_t* rgb = gl_read_window(w, h); char path[32]; snprintf(path, sizeof path, "rced%02d.ppm", i);
+                  FILE* f = fopen(path, "wb"); if (f) { fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 1, (size_t)w * h * 3, f); fclose(f); } free(rgb); }
+                char k = keys[i];
+                if (!k) at = -1;
+                else if (k == 'N') rced_set_name("Tester");
+                else if (k == 'H') rced_fold(!rced_folded());
+                else rced_input(k == 'U' ? RCED_UP : k == 'D' ? RCED_DOWN : k == 'L' ? RCED_LEFT : k == 'R' ? RCED_RIGHT : k == 'E' ? RCED_OK : RCED_BACK);
+                RcLook l; if (recreate_read(rced_member(), &l))
+                    fprintf(stderr, "rced test f%llu key %c: shown %d member %d face %d hair %d colour %d eyes %d skin %d woman %d h %d w %d name %s | %s\n",
+                            (unsigned long long)g_frame, k ? k : '-', rced_shown(), rced_member(), l.face, l.hair, l.hair_colour, l.eye_colour, l.skin, l.woman,
+                            l.height, l.width, (const char*)l.name, rced_last_note());
+                i++;
             }
         }
         mod_ui_frame();                                       /* the lists of cheats and codes: their screens */

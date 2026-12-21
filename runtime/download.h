@@ -13,3 +13,7 @@ int download_file(const char* url, const char* path, unsigned long long max,
 /* A share link turned into one that gives the file itself: Google Drive's
  * (drive.google.com/file/d/ID/..., open?id=ID, uc?id=ID) and Dropbox's (dl=0 -> dl=1); others as they are. */
 void download_direct_link(const char* link, char* out, size_t n);
+
+/* The first n bytes a link gives (into first), the rest not downloaded (tmp: a file it may use meanwhile, removed):
+ * how many bytes it gave, or -1 if it couldn't be reached (why). To see if a share link gives the file to anyone. */
+int download_peek(const char* url, const char* tmp, unsigned char* first, size_t n, char* why, size_t wn);

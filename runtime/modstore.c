@@ -3,6 +3,7 @@
 #include "download.h"
 #include "unzip.h"
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -201,4 +202,145 @@ int modstore_installed(char names[][48], int max) {
     }
     closedir(d);
     return n;
+}
+
+/* ---------------------------------------------------------------- sharing a pack of your own
+ * A zip of a folder's BG_ / ME_ recordings and a pack.txt, in music/share/, made on a thread (the
+ * recordings are already compressed: they are stored as they are). */
+static uint32_t g_crc[256];
+static uint32_t crc_more(uint32_t c, const unsigned char* d, size_t n) {
+    if (!g_crc[1]) for (uint32_t i = 0; i < 256; i++) { uint32_t v = i; for (int k = 0; k < 8; k++) v = v & 1 ? 0xEDB88320u ^ (v >> 1) : v >> 1; g_crc[i] = v; }
+    c = ~c; for (size_t i = 0; i < n; i++) c = g_crc[(c ^ d[i]) & 0xff] ^ (c >> 8); return ~c;
+}
+static void w16(FILE* f, unsigned v) { fputc((int)(v & 255), f); fputc((int)((v >> 8) & 255), f); }
+static void w32(FILE* f, uint32_t v) { w16(f, v & 0xffff); w16(f, v >> 16); }
+
+typedef struct { char name[120]; uint32_t crc, size, at; } ZipEnt;
+static struct { char src[300], name[48], by[48], about[400]; } g_sh;
+static SDL_atomic_t g_sh_busy; static int g_sh_done = -1, g_sh_ok, g_sh_songs; static char g_sh_text[400], g_sh_zip[300];
+static unsigned long long g_sh_bytes;
+
+static int zip_add(FILE* z, ZipEnt* e, const char* path, const char* name, const void* mem, size_t memn, char* why, size_t wn) {
+    FILE* in = mem ? NULL : fopen(path, "rb");
+    if (!mem && !in) { snprintf(why, wn, "can't read %s", name); return 0; }
+    long at = ftell(z);
+    if (at < 0 || (unsigned long long)at > 0xF0000000ull) { if (in) fclose(in); snprintf(why, wn, "the pack would be too big (over 3.7 GB)"); return 0; }
+    snprintf(e->name, sizeof e->name, "%s", name); e->at = (uint32_t)at;
+    size_t nl = strlen(e->name);
+    w32(z, 0x04034b50); w16(z, 10); w16(z, 0); w16(z, 0); w16(z, 0); w16(z, 0x21);   /* stored, a fixed date */
+    w32(z, 0); w32(z, 0); w32(z, 0); w16(z, (unsigned)nl); w16(z, 0); fwrite(e->name, 1, nl, z);
+    uint32_t crc = 0; unsigned long long size = 0;
+    if (mem) { fwrite(mem, 1, memn, z); crc = crc_more(0, mem, memn); size = memn; }
+    else {
+        static unsigned char buf[1 << 16]; size_t k;
+        while ((k = fread(buf, 1, sizeof buf, in)) > 0) {
+            if (fwrite(buf, 1, k, z) != k) { fclose(in); snprintf(why, wn, "the disk is full?"); return 0; }
+            crc = crc_more(crc, buf, k); size += k;
+            if (size > MAX_SONG) { fclose(in); snprintf(why, wn, "%s is over 300 MB", name); return 0; }
+        }
+        fclose(in);
+    }
+    long end = ftell(z);
+    fseek(z, (long)e->at + 14, SEEK_SET); w32(z, crc); w32(z, (uint32_t)size); w32(z, (uint32_t)size);
+    fseek(z, end, SEEK_SET);
+    e->crc = crc; e->size = (uint32_t)size;
+    return 1;
+}
+
+static int share_thread(void* u) {
+    (void)u;
+    char why[300] = "", fname[48], zip[300];
+    MKDIR("music"); MKDIR("music/share");
+    folder_name(g_sh.name, fname, sizeof fname);
+    snprintf(zip, sizeof zip, "music/share/%s.zip", fname);
+    int ok = 0, n = 0;
+    ZipEnt* ents = NULL;
+    FILE* z = fopen(zip, "wb");
+    DIR* d = z ? opendir(g_sh.src) : NULL;
+    if (!z) snprintf(why, sizeof why, "can't write %s", zip);
+    else if (!d) snprintf(why, sizeof why, "can't open %s", g_sh.src);
+    else {
+        ok = 1; struct dirent* e;
+        while (ok && (e = readdir(d))) {
+            char nm[120]; if (!song_file(e->d_name, nm, sizeof nm) || strcmp(nm, e->d_name)) continue;
+            ZipEnt* ne = realloc(ents, sizeof *ents * (size_t)(n + 2)); if (!ne) { ok = 0; break; }
+            ents = ne;
+            char p[600]; snprintf(p, sizeof p, "%s/%s", g_sh.src, e->d_name);
+            char t[160]; snprintf(t, sizeof t, "Making the zip: %d recordings so far...", n);
+            SDL_LockMutex(g_mx); snprintf(g_sh_text, sizeof g_sh_text, "%s", t); SDL_UnlockMutex(g_mx);
+            ok = zip_add(z, &ents[n], p, e->d_name, NULL, 0, why, sizeof why);
+            if (ok) n++;
+        }
+        closedir(d);
+        if (ok && !n) { ok = 0; snprintf(why, sizeof why, "%s has no BG_ or ME_ recordings (.ogg, .flac or .wav)", g_sh.src); }
+        if (ok) {
+            char info[1000]; int k = snprintf(info, sizeof info, "name  = %s\nby    = %s\nabout = %s\n", g_sh.name, g_sh.by, g_sh.about);
+            ok = zip_add(z, &ents[n], NULL, "pack.txt", info, (size_t)k, why, sizeof why);
+        }
+        if (ok) {
+            long cd = ftell(z);
+            for (int i = 0; i <= n; i++) {
+                size_t nl = strlen(ents[i].name);
+                w32(z, 0x02014b50); w16(z, 20); w16(z, 10); w16(z, 0); w16(z, 0); w16(z, 0); w16(z, 0x21);
+                w32(z, ents[i].crc); w32(z, ents[i].size); w32(z, ents[i].size); w16(z, (unsigned)nl); w16(z, 0); w16(z, 0);
+                w16(z, 0); w16(z, 0); w32(z, 0); w32(z, ents[i].at); fwrite(ents[i].name, 1, nl, z);
+            }
+            long end = ftell(z);
+            w32(z, 0x06054b50); w16(z, 0); w16(z, 0); w16(z, (unsigned)(n + 1)); w16(z, (unsigned)(n + 1));
+            w32(z, (uint32_t)(end - cd)); w32(z, (uint32_t)cd); w16(z, 0);
+            if (ferror(z)) { ok = 0; snprintf(why, sizeof why, "the disk is full?"); }
+        }
+    }
+    unsigned long long bytes = 0;
+    if (z) { bytes = (unsigned long long)ftell(z); if (fclose(z)) ok = 0; }
+    free(ents);
+    if (!ok) remove(zip);
+    SDL_LockMutex(g_mx);
+    g_sh_ok = ok; g_sh_songs = n; g_sh_bytes = bytes; snprintf(g_sh_zip, sizeof g_sh_zip, "%s", zip);
+    snprintf(g_sh_text, sizeof g_sh_text, "%s", ok ? zip : why); g_sh_done = 1;
+    SDL_UnlockMutex(g_mx);
+    SDL_AtomicSet(&g_sh_busy, 0);
+    return 0;
+}
+
+int modstore_share_start(const char* folder, const char* name, const char* by, const char* about) {
+    if (!g_mx) g_mx = SDL_CreateMutex();
+    if (!SDL_AtomicCAS(&g_sh_busy, 0, 1)) return 0;
+    snprintf(g_sh.src, sizeof g_sh.src, "%s", folder); snprintf(g_sh.name, sizeof g_sh.name, "%s", name);
+    snprintf(g_sh.by, sizeof g_sh.by, "%s", by); snprintf(g_sh.about, sizeof g_sh.about, "%s", about);
+    SDL_LockMutex(g_mx); g_sh_done = 0; snprintf(g_sh_text, sizeof g_sh_text, "Making the zip..."); SDL_UnlockMutex(g_mx);
+    SDL_Thread* t = SDL_CreateThread(share_thread, "modshare", NULL);
+    if (!t) { SDL_AtomicSet(&g_sh_busy, 0); SDL_LockMutex(g_mx); g_sh_done = -1; SDL_UnlockMutex(g_mx); return 0; }
+    SDL_DetachThread(t);
+    return 1;
+}
+int modstore_share_poll(char* text, size_t n, int* ok, int* songs, unsigned long long* bytes) {
+    if (!g_mx) return -1;
+    SDL_LockMutex(g_mx);
+    int r = g_sh_done == 0 ? 1 : g_sh_done == 1 ? 0 : -1;
+    if (r >= 0) snprintf(text, n, "%s", g_sh_text);
+    if (r == 0) { *ok = g_sh_ok; *songs = g_sh_songs; *bytes = g_sh_bytes; g_sh_done = -1; }
+    SDL_UnlockMutex(g_mx);
+    return r;
+}
+
+int modstore_count_songs(const char* folder) {
+    DIR* d = opendir(folder);
+    if (!d) return 0;
+    int n = 0; struct dirent* e; char nm[120];
+    while ((e = readdir(d))) if (song_file(e->d_name, nm, sizeof nm)) n++;
+    closedir(d);
+    return n;
+}
+
+/* Does the link give the zip itself to anyone (not a sign-in page or a web page)? */
+int modstore_check_link(const char* link, char* why, size_t wn) {
+    char url[700]; unsigned char first[4];
+    download_direct_link(link, url, sizeof url);
+    MKDIR("music"); MKDIR("music/share");
+    int k = download_peek(url, "music/share/.check", first, sizeof first, why, wn);
+    if (k < 0) return 0;
+    if (k >= 2 && first[0] == 'P' && first[1] == 'K') return 1;
+    snprintf(why, wn, "the link gives a web page, not the zip. On Google Drive: Share > General access > \"Anyone with the link\", then Copy link.");
+    return 0;
 }

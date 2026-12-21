@@ -24,5 +24,22 @@ int main(int argc, char** argv) {
     }
     char names[8][48]; int m = modstore_installed(names, 8);
     printf("installed: %d (%s)\n", m, m ? names[0] : "");
-    return fails || m != 1;
+    if (fails || m != 1) return 1;
+    /* sharing: the installed pack's recordings zipped again (with a pack.txt), then the two links checked */
+    char dir[300]; modstore_folder(names[0], dir, sizeof dir);
+    printf("songs in %s: %d\n", dir, modstore_count_songs(dir));
+    if (!modstore_share_start(dir, "My Pack", "Me", "A test")) { printf("share not started\n"); return 1; }
+    char t[400]; int ok = 0, songs = 0; unsigned long long bytes = 0;
+    while (modstore_share_poll(t, sizeof t, &ok, &songs, &bytes) == 1) SDL_Delay(20);
+    printf("share: %s %s (%d songs, %llu bytes)\n", ok ? "made" : "not made", t, songs, bytes);
+    if (!ok || songs != 2) return 1;
+    if (argc > 2) {
+        char why[300] = "";
+        int good = modstore_check_link(argv[1], why, sizeof why);
+        printf("link %s: %s %s\n", argv[1], good ? "gives the zip" : "no:", why);
+        why[0] = 0; int bad = modstore_check_link(argv[2], why, sizeof why);
+        printf("link %s: %s %s\n", argv[2], bad ? "gives the zip" : "no:", why);
+        if (!good || bad) return 1;
+    }
+    return 0;
 }

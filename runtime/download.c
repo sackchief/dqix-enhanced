@@ -4,6 +4,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* download_peek: the first bytes of a download kept here (per thread: the store may be downloading meanwhile) */
+static __thread unsigned char* t_peek; static __thread size_t t_peek_n, t_peek_got;
+static void keep_peek(const void* b, size_t k) {
+    if (!t_peek || t_peek_got >= t_peek_n) return;
+    size_t c = t_peek_n - t_peek_got < k ? t_peek_n - t_peek_got : k;
+    memcpy(t_peek + t_peek_got, b, c); t_peek_got += c;
+}
+static int peek_enough(unsigned long long got, unsigned long long total, void* u) { (void)got; (void)total; (void)u; return t_peek_got >= t_peek_n; }
+
 /* ---------------------------------------------------------------- share links */
 static int copy_id(const char* p, char* id, size_t n) {           /* a Drive file id: letters, digits, - and _ */
     size_t k = 0;
@@ -63,6 +72,7 @@ static int finish(FILE* f, const char* part, const char* path, int ok) {
 /* ---------------------------------------------------------------- Windows: WinHTTP (follows redirects itself) */
 #include <windows.h>
 #include <winhttp.h>
+
 int download_file(const char* url, const char* path, unsigned long long max,
                   int (*progress)(unsigned long long, unsigned long long, void*), void* user, char* why, size_t wn) {
     Url u;
@@ -98,6 +108,7 @@ int download_file(const char* url, const char* path, unsigned long long max,
         if (avail > sizeof buf) avail = sizeof buf;
         if (!WinHttpReadData(r, buf, avail, &rd)) { snprintf(why, wn, "the download broke off (%lu)", GetLastError()); goto done; }
         if (fwrite(buf, 1, rd, f) != rd) { snprintf(why, wn, "the disk is full?"); goto done; }
+        keep_peek(buf, rd);
         got += rd;
         if (max && got > max) { snprintf(why, wn, "the file is too big"); goto done; }
         if (progress && progress(got, total, user)) { snprintf(why, wn, "stopped"); goto done; }
@@ -212,6 +223,7 @@ int download_file(const char* url, const char* path, unsigned long long max,
                 size_t k = c_read(&c, buf, want < sizeof buf ? (size_t)want : sizeof buf);
                 if (!k) { if (!chunked && (!total || got == total)) want = 0; else ok = 0; break; }
                 if (fwrite(buf, 1, k, f) != k) { ok = 0; snprintf(why, wn, "the disk is full?"); break; }
+                keep_peek(buf, k);
                 got += k; if (want != ~0ull) want -= k;
                 if (max && got > max) { ok = 0; snprintf(why, wn, "the file is too big"); break; }
                 if (progress && progress(got, total, user)) { ok = 0; snprintf(why, wn, "stopped"); break; }
@@ -228,3 +240,15 @@ int download_file(const char* url, const char* path, unsigned long long max,
     return 0;
 }
 #endif
+
+int download_peek(const char* url, const char* tmp, unsigned char* first, size_t n, char* why, size_t wn) {
+    t_peek = first; t_peek_n = n; t_peek_got = 0;
+    char w2[200] = "";
+    int ok = download_file(url, tmp, 0, peek_enough, NULL, w2, sizeof w2);
+    size_t got = t_peek_got;
+    t_peek = NULL;
+    remove(tmp);
+    if (ok || got >= n) return (int)got;
+    snprintf(why, wn, "%s", w2[0] ? w2 : "it couldn't be reached");
+    return got ? (int)got : -1;
+}

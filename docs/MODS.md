@@ -191,19 +191,25 @@ How it works and what it covers:
 
 ## Recreate a character
 
-*Mods > Recreate a character* changes a party member's looks and name while
-you play: body (man or woman), face, hairstyle, hair colour, eye colour, skin,
-height and width, and *Rename...*. In the in-game menu, left and right change a
-value; in the menu bar, each click goes one step on. The model changes a moment
-later. Save in the game as usual to keep it: it is part of your adventure log.
+*Mods > Recreate a character* opens an editing screen beside the game, which
+keeps running behind it, so the character changes on screen a moment after
+each change. Change any party member's body (man or woman), face, hairstyle,
+hair colour, eye colour, skin, height and width, and rename them.
 
-- Faces and hairstyles 1-10 are the character creator's own; 11-14 are four
-  it doesn't offer (the extra hairstyles keep their own colour).
-- Height and width go from 88% to 113%.
+- Mouse: click a face or hairstyle number, a colour swatch, Man or Woman; the
+  arrows step through the characters and the height and width.
+- Keyboard or controller: up and down choose a row, left and right change it,
+  Enter (A) on *Rename...* types a name. Esc (B) closes the screen.
+- Faces and hairstyles 1-10 are the character creator's. The ones marked + are
+  extras it doesn't offer: a man has one of each, a woman three (the extra
+  hairstyles have their own colour). Only the ones that body can show are
+  offered.
+- Height and width go from 88% to 113% (a line marks 100%).
+- *Done* keeps the changes; *Cancel* puts back the looks from when the screen
+  was opened. Save in the game as usual to keep them: they are part of your
+  adventure log.
 - Only while walking around, never while playing together. Gear only one body
   can wear has to come off before changing the body.
-- *Undo* puts back the looks and name from before your first change to that
-  character (until the game is closed).
 
 How it works (`runtime/recreate.c`): the look is part of the character's
 record in RAM (the same addresses in the USA and European games): the face and

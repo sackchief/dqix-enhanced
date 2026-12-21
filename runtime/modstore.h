@@ -26,3 +26,12 @@ int modstore_last(char* folder, size_t n);
 int modstore_installed(char names[][48], int max);
 /* A pack's folder ("music/packs/<name>"), or "music" for an empty name (the player's own). */
 void modstore_folder(const char* name, char* out, size_t n);
+
+/* Sharing a pack of one's own: a zip of folder's BG_ / ME_ recordings (and a pack.txt with the name,
+ * by, about) made in music/share/<name>.zip on a thread. Started: 1 (0: one is being made). */
+int modstore_share_start(const char* folder, const char* name, const char* by, const char* about);
+/* 1 still going (text), 0 ended once (text: the zip, or why not; songs; bytes), -1 nothing going on. */
+int modstore_share_poll(char* text, size_t n, int* ok, int* songs, unsigned long long* bytes);
+int modstore_count_songs(const char* folder);     /* the BG_ / ME_ recordings in a folder */
+/* 1 if the link gives the zip itself to anyone (downloads only its first bytes); else 0 and why. Blocks. */
+int modstore_check_link(const char* link, char* why, size_t wn);
