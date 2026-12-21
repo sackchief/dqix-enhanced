@@ -46,7 +46,12 @@
 #else
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __APPLE__
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#else
 #include <link.h>
+#endif
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -130,6 +135,13 @@ static void mc_start_here(void) {
     }
 }
 /* is this code part of the program itself (the first object the loader lists), not of a copy of dqixcore.so? 2 yes, 1 no */
+#ifdef __APPLE__
+static int mc_in_program(void) {      /* (macOS has no link.h: the first image dyld lists is the program) */
+    Dl_info di;
+    if (!dladdr((void*)&mc_start_here, &di)) return 1;
+    return di.dli_fbase == (const void*)_dyld_get_image_header(0) ? 2 : 1;
+}
+#else
 static int in_program(struct dl_phdr_info* info, size_t size, void* mine) {
     uintptr_t at = (uintptr_t)mine;
     (void)size;
@@ -139,8 +151,10 @@ static int in_program(struct dl_phdr_info* info, size_t size, void* mine) {
     }
     return 1;
 }
+static int mc_in_program(void) { return dl_iterate_phdr(in_program, (void*)(uintptr_t)&mc_start_here); }
+#endif
 __attribute__((constructor)) static void mc_start(void) {
-    if (dl_iterate_phdr(in_program, (void*)(uintptr_t)&mc_start_here) == 2) mc_start_here();
+    if (mc_in_program() == 2) mc_start_here();
 }
 #endif
 
