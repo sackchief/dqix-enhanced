@@ -38,6 +38,7 @@ int ingame_list_result(void);
 /* A picture beside the list for the row selected (the snapshots' previews): get gives 0xAARRGGBB pixels, w x h, or NULL for none. Call after
  * ingame_list_begin (a new list forgets it). */
 void ingame_list_picture(const uint32_t* (*get)(int row, int* w, int* h));
+void ingame_list_details(const char* (*get)(int row));   /* text about the selected row (first line its title) shown in the panel */
 /* Typing: the keyboard types (pass SDL_TEXTINPUT to ingame_text_input), a
  * controller or the mouse uses the keyboard drawn on the screen. Result: -2
  * still typing, 0 cancelled, 1 done (the text in out). */

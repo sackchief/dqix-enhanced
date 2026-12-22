@@ -2736,11 +2736,15 @@ static void shot_for_tests(const char* stem) {
     FILE* f = fopen(path, "wb"); if (f) { fprintf(f, "P6\n%d %d\n255\n", w, h); fwrite(rgb, 1, (size_t)w * h * 3, f); fclose(f); } free(rgb);
 }
 static const uint32_t* (*g_list_picture)(int row, int* w, int* h);   /* set by the caller: a picture beside the list */
+static const char* (*g_list_details)(int row);                          /* or text about the selected row, in the panel */
 static int list_run(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) {
     if (!g_gl || !g_win || g_hidden) return -3;
     ingame_list_begin(title, items, rights, n, sel, foot);
     if (g_list_picture) ingame_list_picture(g_list_picture);
-    if (getenv("DQIX_MENU_TEST")) { int a = 0; shot_for_tests("list"); ingame_menu_key(SDL_SCANCODE_ESCAPE, &a); return -1; }   /* tests: seen, then back */
+    if (g_list_details) ingame_list_details(g_list_details);
+    if (getenv("DQIX_MENU_TEST")) {                                    /* tests: each row seen (up to 4), then back */
+        int a = 0; for (int i = 0; i < n && i < 4; i++) { if (i) ingame_menu_key(SDL_SCANCODE_DOWN, &a); present(); shot_for_tests("list"); }
+        ingame_menu_key(SDL_SCANCODE_ESCAPE, &a); return -1; }
     int r;
     while ((r = ingame_list_result()) == -2) {
         int act = 0; handle_events(); ingame_menu_pad(g_pad, &act, SDL_GetTicks()); present(); SDL_Delay(15);
@@ -4641,48 +4645,26 @@ static int st_installed(const char* name) {               /* the folder name a p
     return -1;
 }
 static int st_in_use(const char* name) { int i = st_installed(name); return i >= 0 && !strcmp(g_st_inst[i], g_mus_in_use); }
-#define ST_W 440
-#define ST_H 300
-static uint32_t g_st_pic[ST_W * ST_H];
-static void st_fill(int x, int y, int w, int h, uint32_t c) { for (int j = y; j < y + h && j < ST_H; j++) for (int i = x; i < x + w && i < ST_W; i++) g_st_pic[j * ST_W + i] = c; }
-static const uint32_t* st_picture(int row, int* w, int* h) {
-    if (!text_ready()) return NULL;
-    st_fill(0, 0, ST_W, ST_H, 0x141C38);
-    st_fill(0, 0, ST_W, 2, 0x5A6CA8); st_fill(0, ST_H - 2, ST_W, 2, 0x5A6CA8); st_fill(0, 0, 2, ST_H, 0x5A6CA8); st_fill(ST_W - 2, 0, 2, ST_H, 0x5A6CA8);
-    int x = 16, y = 14; const int tw = ST_W - 32;
-    char t[700];
-    if (row == 0) {
-        text_draw(g_st_pic, ST_W, ST_H, x, y, 22, 0xF8D860, "Share a pack of your own"); y += 38;
-        text_wrap(g_st_pic, ST_W, ST_H, x, y, tw, 16, 0xE6E6E6,
-                  "Made your own recordings? The game zips them for you, then walks you through putting the zip on your "
-                  "Google Drive and sending the link. Once the project accepts it, everyone sees your pack here.\n\n"
-                  "Your music stays on your own Drive: the project only lists the link.");
-    } else if (row == 1) {
-        text_draw(g_st_pic, ST_W, ST_H, x, y, 22, 0xF8D860, "Your own recordings"); y += 38;
-        snprintf(t, sizeof t, "The music folder next to the game: %d recordings (BG_ and ME_ files).\n\n%s", modstore_count_songs("music"),
-                 g_mus_in_use[0] ? "Not in use: choose it to play these again." : "In use now.");
-        text_wrap(g_st_pic, ST_W, ST_H, x, y, tw, 16, 0xE6E6E6, t);
-    } else if (row - 2 < g_st_n) {
+/* the text about the selected row, shown in the list's own panel below the packs */
+static const char* st_details(int row) {
+    static char t[900];
+    if (row == 0)
+        snprintf(t, sizeof t, "Share your own pack\nThe game zips your recordings, then shows you step by step how to put the zip on Google Drive "
+                 "and send the link. Once it's accepted, everyone sees your pack here.");
+    else if (row == 1)
+        snprintf(t, sizeof t, "Your own recordings\n%d songs in the music folder next to the game.\n%s", modstore_count_songs("music"),
+                 g_mus_in_use[0] ? "Choose this to use them again." : "In use now.");
+    else if (row - 2 < g_st_n) {
         const MsPack* p = &g_st_packs[row - 2];
-        text_draw(g_st_pic, ST_W, ST_H, x, y, 22, 0xF8D860, p->name); y += 32;
-        if (p->by[0]) { snprintf(t, sizeof t, "by %s", p->by); text_draw(g_st_pic, ST_W, ST_H, x, y, 16, 0x9AA3BE, t); y += 28; }
         int inst = st_installed(p->name) >= 0, use = st_in_use(p->name);
-        const char* st = use ? "In use" : inst ? "Downloaded" : "Not downloaded";
-        uint32_t sc = use ? 0x3A8A5A : inst ? 0x3A62B0 : 0x3A4670;
-        int sw = text_width(15, st) + 20; st_fill(x, y, sw, 24, sc); text_draw(g_st_pic, ST_W, ST_H, x + 10, y + 3, 15, 0xFFFFFF, st);
-        int bx = x + sw + 10;
-        if (p->size[0]) { snprintf(t, sizeof t, "%s", p->size); text_draw(g_st_pic, ST_W, ST_H, bx, y + 3, 15, 0xC8D0E8, t); bx += text_width(15, t) + 16; }
-        if (p->songs[0]) { snprintf(t, sizeof t, "%s songs", p->songs); text_draw(g_st_pic, ST_W, ST_H, bx, y + 3, 15, 0xC8D0E8, t); }
-        y += 38;
-        text_wrap(g_st_pic, ST_W, ST_H, x, y, tw, 16, 0xE6E6E6, p->about[0] ? p->about : "(no description)");
-        char host[120] = "";
-        { const char* hh = strstr(p->link, "://"); if (hh) { hh += 3; size_t l = strcspn(hh, "/:?"); snprintf(host, sizeof host, "%.*s", (int)(l < 100 ? l : 100), hh); } }
-        snprintf(t, sizeof t, "Downloads from its creator's own link (%s).", host);
-        text_wrap(g_st_pic, ST_W, ST_H, x, ST_H - 48, tw, 13, 0x8890AA, t);
-    }
-    for (int i = 0; i < ST_W * ST_H; i++) g_st_pic[i] |= 0xFF000000u;
-    *w = ST_W; *h = ST_H;
-    return g_st_pic;
+        char facts[200] = "";
+        if (p->by[0]) snprintf(facts, sizeof facts, "by %s", p->by);
+        if (p->size[0]) snprintf(facts + strlen(facts), sizeof facts - strlen(facts), "%s%s", facts[0] ? "   |   " : "", p->size);
+        if (p->songs[0]) snprintf(facts + strlen(facts), sizeof facts - strlen(facts), "%s%s songs", facts[0] ? "   |   " : "", p->songs);
+        snprintf(t, sizeof t, "%s  (%s)\n%s\n%s", p->name, use ? "in use" : inst ? "downloaded" : "not downloaded", facts,
+                 p->about[0] ? p->about : "(no description)");
+    } else t[0] = 0;
+    return t;
 }
 
 static void share_pack(void);
@@ -4722,9 +4704,9 @@ static void music_store(void) {
     char foot[200];
     snprintf(foot, sizeof foot, "%s", offline ? "Couldn't get the list (no internet?). A / Enter: choose     B / Esc: back"
                                      : g_st_n ? "A / Enter: download, use or switch     B / Esc: back" : "No packs listed yet: be the first!     B / Esc: back");
-    g_list_picture = st_picture;
+    g_list_details = st_details;
     int r = list_run("Music pack store", items, rights, g_st_n + 2, sel, foot);
-    g_list_picture = NULL;
+    g_list_details = NULL;
     if (r == 0) { share_pack(); return; }
     if (r == 1) { if (g_mus_in_use[0]) music_use("", "Your own recordings"); else notice("Your own recordings are already in use"); return; }
     if (r < 2 || r - 2 >= g_st_n) return;

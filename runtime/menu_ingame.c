@@ -174,6 +174,7 @@ static struct {
     int rows[40][2];
 } g_lst;
 static const uint32_t* (*g_lst_pic)(int row, int* w, int* h);
+static const char* (*g_lst_det)(int row);   /* text about the selected row, in the panel below the rows */
 void ingame_list_begin(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot) {
     free(g_lst.text); free(g_lst.right);
     memset(&g_lst, 0, sizeof g_lst);
@@ -183,7 +184,7 @@ void ingame_list_begin(const char* title, const char* const* items, const char* 
         snprintf(g_lst.text[i], sizeof g_lst.text[i], "%s", items[i] ? items[i] : "");
         snprintf(g_lst.right[i], sizeof g_lst.right[i], "%s", rights && rights[i] ? rights[i] : "");
     }
-    g_lst_pic = NULL;
+    g_lst_pic = NULL; g_lst_det = NULL;
     g_lst.on = 1; g_lst.n = n; g_lst.sel = sel >= 0 && sel < n ? sel : 0; g_lst.result = -2;
     snprintf(g_lst.title, sizeof g_lst.title, "%s", title ? title : "");
     snprintf(g_lst.foot, sizeof g_lst.foot, "%s", foot ? foot : "A / Enter: choose     B / Esc: back");
@@ -191,6 +192,7 @@ void ingame_list_begin(const char* title, const char* const* items, const char* 
 }
 int ingame_list_result(void) { return g_lst.on ? -2 : g_lst.result; }   /* -2 open, -1 back, else the row */
 void ingame_list_picture(const uint32_t* (*get)(int row, int* w, int* h)) { g_lst_pic = get; g_dirty = 1; }
+void ingame_list_details(const char* (*get)(int row)) { g_lst_det = get; g_dirty = 1; }
 static void lst_move(int d) { if (g_lst.n) { g_lst.sel = (g_lst.sel + d + g_lst.n * 8) % g_lst.n; g_dirty = 1; } }
 static void lst_done(int r) { g_lst.result = r; g_lst.on = 0; g_dirty = 1; }
 
@@ -557,9 +559,10 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
         int row_h = (int)(px * 1.5f), pad = (int)(px * 1.1f), line = px > 24 ? 3 : 2;
         int pw = (int)(px * 34); if (pw > w - 2 * (int)px) pw = w - 2 * (int)px;
         int head = (int)(px * 2.1f), foot = (int)(px * 1.9f);
-        int max_rows = (h - 2 * (int)px - head - foot - pad) / row_h; if (max_rows < 3) max_rows = 3; if (max_rows > 40) max_rows = 40;
+        float dpx = px * 0.9f; int det_h = g_lst_det ? (int)(dpx * 1.15f * 6.5f) + pad : 0;   /* the details: a title and up to five lines */
+        int max_rows = (h - 2 * (int)px - head - foot - pad - det_h) / row_h; if (max_rows < 3) max_rows = 3; if (max_rows > 40) max_rows = 40;
         int shown = g_lst.n < max_rows ? g_lst.n : max_rows; if (shown < 1) shown = 1;
-        int ph = head + foot + shown * row_h + pad;
+        int ph = head + foot + shown * row_h + pad + det_h;
         int pic_w = 0, pic_h = 0, pic_gap = (int)(px * 0.8f);                  /* a picture of the selected row beside the panel: as wide as it can be, 2:3 */
         int srcw = 0, srch = 0; const uint32_t* src = g_lst_pic && g_lst.n ? g_lst_pic(g_lst.sel, &srcw, &srch) : NULL;
         int has_pic = g_lst_pic && g_lst.n;                                     /* (a row without one keeps the place: the panel must not jump) */
@@ -599,6 +602,18 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
         }
         if (g_lst.top > 0) fill(x0 + pw - pad, y0 + head + pad / 4, (int)(px * 0.4f), line, GREY, 255);
         if (g_lst.top + shown < g_lst.n) fill(x0 + pw - pad, y0 + ph - foot - line, (int)(px * 0.4f), line, GREY, 255);
+        if (det_h) {                                                    /* about the selected row: its first line gold, the rest wrapped */
+            int dy = y0 + ph - foot - det_h;
+            fill(x0 + pad, dy, pw - 2 * pad, line, 0x3A4670, 255);
+            const char* d = g_lst.n ? g_lst_det(g_lst.sel) : NULL;
+            if (d && *d) {
+                char first[160]; size_t k = strcspn(d, "\n"); if (k >= sizeof first) k = sizeof first - 1;
+                memcpy(first, d, k); first[k] = 0;
+                dy += pad / 2;
+                text_fit(x0 + pad, dy, pw - 2 * pad, px, GOLD, first);
+                if (d[k]) text_wrap(g_rgb, g_w, g_h, x0 + pad, dy + (int)(px * 1.5f), pw - 2 * pad, dpx, WHITE, d + k + 1);
+            }
+        }
         fill(x0 + pad, y0 + ph - foot, pw - 2 * pad, line, 0x3A4670, 255);
         text_fit(x0 + pad, y0 + ph - foot + (foot - (int)(px * 0.8f)) / 2, pw - 2 * pad, px * 0.8f, GREY, g_lst.foot);
         for (int j = y0; j < y0 + ph && j < h; j++) for (int i = x0; i < x0 + pw && i < w; i++) if (j >= 0 && i >= 0) g_alpha[j * w + i] = 245;
@@ -606,10 +621,16 @@ const uint8_t* ingame_menu_draw(int w, int h, int force) {
             int bx = x0 + pw + pic_gap, by = y0 + (ph - pic_h - 2 * line) / 2, bw = pic_w + 2 * line, bh = pic_h + 2 * line;
             fill(bx, by, bw, bh, BG, 240); frame(bx, by, bw, bh, line, WHITE);
             if (!src) { const char* none = "no snapshot"; int tw = text_width(px * 0.85f, none); text_fit(bx + (bw - tw) / 2, by + (bh - (int)px) / 2, bw - 2 * line, px * 0.85f, GREY, none); }
-            else for (int j = 0; j < pic_h; j++) for (int i = 0; i < pic_w; i++) {
+            else for (int j = 0; j < pic_h; j++) for (int i = 0; i < pic_w; i++) {   /* (smaller than the picture: each pixel the average of those it covers) */
                 int X = bx + line + i, Y = by + line + j; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
-                uint32_t c = src[(j * srch / pic_h) * srcw + i * srcw / pic_w];
-                g_rgb[Y * w + X] = c & 0xFFFFFF; g_alpha[Y * w + X] = 255;
+                int y0s = j * srch / pic_h, y1s = (j + 1) * srch / pic_h, x0s = i * srcw / pic_w, x1s = (i + 1) * srcw / pic_w;
+                if (y1s <= y0s) y1s = y0s + 1; if (x1s <= x0s) x1s = x0s + 1;
+                unsigned r = 0, g = 0, b = 0, n = 0;
+                for (int sy = y0s; sy < y1s && sy < srch; sy++) for (int sx = x0s; sx < x1s && sx < srcw; sx++) {
+                    uint32_t c = src[sy * srcw + sx]; r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; n++;
+                }
+                if (!n) n = 1;
+                g_rgb[Y * w + X] = (r / n) << 16 | (g / n) << 8 | (b / n); g_alpha[Y * w + X] = 255;
             }
         }
         goto out;
