@@ -145,6 +145,19 @@ if [ -f build/obj/cpu-sum.txt ] && [ "$(cat build/obj/cpu-sum.txt)" != "$CPUSUM"
 fi
 
 JOBS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)   # macOS has no nproc
+# make, its output also kept in build/build.log; if it fails, the error lines again at the end
+# (they scroll away among the warnings otherwise)
+mk() {
+    mkdir -p build
+    { make "$@" 2>&1; echo $? > build/.make-rc; } | tee build/build.log
+    rc=$(cat build/.make-rc 2>/dev/null || echo 1)
+    if [ "$rc" != 0 ]; then
+        echo
+        echo "== What stopped it (all of it is in build/build.log):"
+        grep -E "error|undefined reference|No rule to make" build/build.log | grep -v -E "Werror|^make.*Error [0-9]|warning" | head -25
+        return "$rc"
+    fi
+}
 STEP="compiling"; echo "== Compiling (the first time takes a while; later builds only redo what changed)"
 mkdir -p game
 case "$(uname -s)" in
@@ -152,7 +165,7 @@ MINGW*|MSYS*)
     EXE=game/dqix.exe
     make_icon "$ROM" build/icon
     # dqixcore.dll: the game again as a library, for the other players' DSes in a session
-    make -j"$JOBS" -f build.mk OS=Windows_NT GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.dll \
+    mk -j"$JOBS" -f build.mk OS=Windows_NT GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.dll \
          CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="$(sdl2-config --cflags)" SDL_LIBS="-lSDL2" \
          LDFLAGS="-static-libgcc -Wl,--stack,67108864" RES="$RES" "$EXE" core
     cp /ucrt64/bin/SDL2.dll game/
@@ -182,7 +195,7 @@ MINGW*|MSYS*)
             [ -e "$DQIX_OWN_SDL/$l" ] && cp -L "$DQIX_OWN_SDL/$l" game/
         done
     fi
-    make -j"$JOBS" -f build.mk GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
+    mk -j"$JOBS" -f build.mk GEN=build/recomp GEN7=build/recomp7 OBJ=build/obj FRONTEND=sdl OUT="$EXE" CORE=game/dqixcore.so PIC=-fPIC \
          CFLAGS="-O1 -w" DEFS=-DRECOMP_TRACE SDL_CFLAGS="${SDL_CFLAGS:-$(sdl2-config --cflags)}" SDL_LIBS="${SDL_LIBS:-$(sdl2-config --libs)}" \
          LDFLAGS="$OWN_LD" "$EXE" core
     # Their gcc also adds "-rpath <build-tools>/env/lib" to everything it links. That folder
