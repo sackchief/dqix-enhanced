@@ -26,6 +26,12 @@ if not defined SRC goto fail
 if not exist "%SRC%\BUILD.bat" goto fail
 robocopy "%SRC%" . /E /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto fail
+rem the code folders exactly as in the new version: a file an older version doesn't have (going back
+rem from a nightly to stable) would otherwise stay and be built with it, and stop the build
+for %%d in (runtime tools tests recomp third_party) do if exist "%SRC%\%%d" (
+    robocopy "%SRC%\%%d" "%%d" /MIR /XF research-key.txt /NFL /NDL /NJH /NJS /NP >nul
+    if errorlevel 8 goto fail
+)
 rmdir /s /q update\new
 echo == Building the game again from your ROM (this can take a while)
 set DQIX_NOPAUSE=1
