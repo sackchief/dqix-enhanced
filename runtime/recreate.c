@@ -81,11 +81,12 @@ static int part_model(uint32_t d, int k, int woman) {
     return woman ? (int)((w >> 10) & 0x3ff) : (int)(w & 0x3ff);
 }
 int recreate_gear_blocks(int member, int woman, char* why, int n) {
-    static const int parts[] = { 0, 1, 5, 6, 7 };         /* torso, legs, arms, feet, head: the clothes */
-    static const char* names[] = { "body armour", "leg armour", "arm armour", "footwear", "headgear" };
+    /* the look cache's parts: 0 torso, 1 legs, 2 face, 3 hair, 4 arms, 5 feet, 6 head, 7 weapon, 8 shield, 9 accessory */
+    static const int parts[] = { 0, 1, 4, 5, 6, 7, 8 };
+    static const char* names[] = { "body armour", "leg armour", "arm armour", "footwear", "headgear", "weapon", "shield" };
     uint32_t d = member_record(member);
     if (!d) return 0;
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 7; i++)
         if (part_model(d, parts[i], !woman) != 999 && part_model(d, parts[i], woman) == 999) {
             snprintf(why, (size_t)n, "The %s worn can't be worn by a %s. Take it off first (Equip), then try again.", names[i], woman ? "woman" : "man");
             return 1;
@@ -234,8 +235,21 @@ static void test_scan(void) {
     }
 }
 
+/* (test) DQIX_RECREATE_PARTS=frame:member: the look cache's models (a man's / a woman's) logged then */
+static void test_parts(void) {
+    static int on = -1; static unsigned long long at; static int mb;
+    if (on < 0) { on = 0; const char* e = getenv("DQIX_RECREATE_PARTS"); if (e && sscanf(e, "%llu:%d", &at, &mb) == 2) on = 1; }
+    if (on != 1 || g_frame < at) return;
+    on = 2;
+    uint32_t d = member_record(mb); if (!d) return;
+    fprintf(stderr, "recreate: parts of member %d:", mb);
+    for (int k = 0; k < 10; k++) fprintf(stderr, " %d=%d/%d", k, part_model(d, k, 0), part_model(d, k, 1));
+    fprintf(stderr, "\n");
+}
+
 void recreate_frame(void) {
     g_party_at = g_frame;
+    test_parts();
     test_pokes();
     test_write();
     test_scan();
