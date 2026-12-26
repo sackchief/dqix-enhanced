@@ -103,8 +103,12 @@ the same name saying where its screens are (`top x y w h`, `bottom x y w h`,
 into the photo's. **View > Actual size
 (F8)** shows everything as big as a real DS Lite (each screen 61 mm wide),
 using the size your monitor reports; if that is wrong, set
-`monitor_width_mm` in `settings.ini`. The drawn pixel grid needs about 3
-monitor pixels per DS pixel; at actual size that takes a very dense screen
+`monitor_width_mm` in `settings.ini`. The pixel grid is modelled on macro
+photographs of a DS Lite: each pixel three capsule-shaped stripes, blue, green
+and red from the left, each lit by its own colour, with a dark line between
+rows. That needs about 6 monitor pixels per DS pixel (it fades in from 3.5);
+below that a soft grid stands in for it from 1.5. The grid needs about 3
+monitor pixels per DS pixel to show at all; at actual size that takes a very dense screen
 (a high-resolution laptop or tablet). On most desktop monitors the monitor's
 own pixels are about as fine as the DS Lite's, so they provide the grid. The game underneath is
 still Classic or Enhanced; with the filter off, Classic is pixel-exact.
@@ -391,10 +395,11 @@ Generated C is derived from the game: never share it. The project itself contain
 
 ## Later
 
-* Tune the DS Lite screen filter against photos of a real DS Lite running
-  DQIX (same frames rendered here): colours per backlight level, black glow,
-  pixel grid from a macro shot, motion blur from slow-motion video; plus the
-  same shots of the port on the monitor with identical camera settings.
+* Tune the rest of the DS Lite screen filter against photos of a real DS Lite
+  running DQIX (same frames rendered here): colours per backlight level, black
+  glow, motion blur from slow-motion video; plus the same shots of the port on
+  the monitor with identical camera settings. (The pixel grid is done: from
+  macro shots of a DS Lite, see below.)
 * The downloadable quests could arrive one week at a time, as Nintendo
   released them (the quest file format is decoded; the release order is
   needed).

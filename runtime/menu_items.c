@@ -78,7 +78,7 @@ const MenuItem g_menu_items[] = {
         IT(MI_LCD, "&DS Lite screen", "F6"),
         SEP,
         IT(MI_LCDCOL, "LCD &colours", NULL),
-        IT(MI_GRID, "&Pixel grid (at 3x and larger)", NULL),
+        IT(MI_GRID, "&Pixel grid (a DS Lite's stripes up close, at 6x and larger)", NULL),
         IT(MI_GHOST, "&Motion blur", NULL),
         SUB("&Backlight"),
             IT(MI_BL1, "&Low", NULL),
