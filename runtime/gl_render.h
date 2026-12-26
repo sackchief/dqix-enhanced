@@ -34,6 +34,7 @@ typedef struct {
     float bd_alpha, bd_white;                         /* ...how much of it shows (0: none, black there); how white (fading to white) */
     float bd_alpha2[2], bd_white2[2];                 /* ...beside the top screen, beside the bottom one: art * alpha2 + white2 */
     float bd_scr[4];                                  /* ...the screen it continues (x, y, w, h on the canvas): its DS pixels' grid, the distance from it */
+    int lcd_test;                                     /* a test pattern instead of the game (0 none; 1 white, 2 red, 3 green, 4 blue, 5 single pixels) */
     float bd_pix;                                     /* ...how far from the screens it is drawn in DS pixels like theirs (fading to smooth; 0: not) */
     int fill_on;                                      /* around the screens: the colour of their outer edges (the left one's, the right one's) */
     float bclip[2];                                   /* the bottom screen shown only between these canvas rows (bclip[1] 0: all of it) */

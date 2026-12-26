@@ -88,6 +88,7 @@ static int g_wide_pop;                                            /* widescreen:
 static int g_smooth = 0;                                          /* Enhanced: smooth (filtered) textures */
 static int g_discord = 1;                                         /* Modern > Show on Discord what I'm playing (discord.c) */
 static int g_tex_pack = 1, g_tex_up = 0, g_tex_dump = 0;           /* Mods (gl_render.c) */
+static int g_lcd_test;                                  /* Screen > Test pattern (not kept: 0 at each start) */
 static int g_mus_pack = 1, g_mus_names = 0, g_mus_vol = 70;      /* Mods: music packs (music.c) */
 static char g_mus_in_use[48];                                     /* the downloaded pack played (music/packs/<it>), "" the music folder */
 static int g_transmog = 1;                                        /* Mods: transmog (transmog.c, mods/transmog: the outfits, wearing.ini) */
@@ -696,7 +697,7 @@ static void canvas_layout_for(GlPresent* v, int ww, int wh, int second) {
     v->ox = floorf(((float)ww - v->cw * sc) / 2); v->oy = floorf(((float)wh - v->ch * sc) / 2);
     v->shell = shell;
     v->lcd = g_gl && g_opt.lcd;
-    v->lcd_color = g_opt.lcd_color; v->grid = g_opt.grid; v->ghost = g_opt.ghost;
+    v->lcd_color = g_opt.lcd_color; v->grid = g_opt.grid; v->ghost = g_opt.ghost; v->lcd_test = g_lcd_test;
     v->backlight = BACKLIGHT[g_opt.backlight];
     const Shell* sh = &SHELLS[g_opt.shell_color < N_DRAWN ? g_opt.shell_color : 1];
     uint32_t cols[4] = { sh->lid, sh->base, sh->btn, sh->hinge };
@@ -2615,6 +2616,7 @@ static void menu_sync(void) {
     int lcd = g_gl && g_opt.lcd;
     menu_check(MI_LCDCOL, g_opt.lcd_color); menu_enable(MI_LCDCOL, lcd);
     menu_check(MI_GRID, g_opt.grid); menu_enable(MI_GRID, lcd);
+    menu_check(MI_LCDTEST, g_lcd_test != 0); menu_enable(MI_LCDTEST, lcd);
     menu_check(MI_GHOST, g_opt.ghost); menu_enable(MI_GHOST, lcd);
     for (int i = 0; i < 4; i++) { menu_check(MI_BL1 + i, g_opt.backlight == i + 1); menu_enable(MI_BL1 + i, lcd); }
     menu_check(MI_SHELL, g_opt.shell); menu_enable(MI_SHELL, g_gl && stacked);
@@ -5151,6 +5153,12 @@ static void do_action(int id) {
     case MI_LCD: if (g_gl) g_opt.lcd = !g_opt.lcd; g_fps_t0 = 0; break;
     case MI_LCDCOL: g_opt.lcd_color = !g_opt.lcd_color; break;
     case MI_GRID: g_opt.grid = !g_opt.grid; break;
+    case MI_LCDTEST: {                                          /* Screen > Test pattern: for photographing the screen next to a DS Lite */
+        static const char* const NAMES[] = { "off", "white", "red", "green", "blue", "single white pixels" };
+        g_lcd_test = (g_lcd_test + 1) % 6;
+        notice("Test pattern: %s%s", NAMES[g_lcd_test], g_lcd_test ? " (the menu item again: the next one)" : "");
+        break;
+    }
     case MI_GHOST: g_opt.ghost = !g_opt.ghost; break;
     case MI_BL1: case MI_BL2: case MI_BL3: case MI_BL4: g_opt.backlight = id - MI_BL1 + 1; break;
     case MI_SHELL: if (g_gl && !g_side_by_side) { g_opt.shell = !g_opt.shell; relayout = 1; } break;

@@ -459,6 +459,7 @@ static const char* FS_SCREEN =
     "uniform float u_alpha;           // ...and how solid the one in front is (1 = hides the other)\n"
     "uniform vec4 u_ctop, u_cbot;     // the console's upper and lower screen windows (the screens may be swapped)\n"
     "uniform int u_lcd, u_lcdcolor, u_grid;\n"
+    "uniform int u_lcdtest;          // a test pattern instead of the game (photographing the screen)\n"
     "uniform float u_backlight;\n"
     "uniform int u_shell;\n"
     "uniform vec3 u_lid, u_base, u_btn, u_hinge;\n"
@@ -514,35 +515,54 @@ static const char* FS_SCREEN =
 /* The DS Lite's pixel grid, modelled on photographs of one (a DS Lite at its brightest, through a
  * macro lens): each pixel is three vertical stripes, blue, green and red from the left, each a
  * capsule (fully rounded ends) about 0.30 of a pixel wide, nearly touching; between rows a dark line
- * about 0.22 of a pixel tall. Between the bars the panel is dark grey, not black. Up close (6 window
- * pixels a DS pixel or more) that's what's drawn, each bar lit by its own colour; smaller, where the
- * bars can't be drawn, a soft grid fades in instead (from 1.5x), then gives way to the bars from 3.5x. */
-    "float bar(vec2 q, float cx, float hw, float hh, float r, float w) {   // a rounded bar's coverage, soft by w\n"
-    "    vec2 d = abs(q - vec2(cx, 0.5)) - vec2(hw, hh) + r;\n"
-    "    float sd = min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;\n"
+ * about 0.22 of a pixel tall. Between the stripes the panel is nearly black.
+ *
+ * Each window pixel shows how much of each stripe it covers (the stripes' area inside the window
+ * pixel's square, not one point of them): at a whole number of window pixels per DS pixel every DS
+ * pixel then comes out the same (3x: one window column per stripe; 4x: blue, blue-green, green-red,
+ * red...), and in between the pattern stays even instead of some stripes a pixel wider than others.
+ * The stripes show from 3x (fading in from 2.5x); the rounded ends, which need room, from 6x.
+ * Smaller than 2.5x a soft grid stands in (from 1.5x). */
+    "float ov(float a, float b, float lo, float hi) { return max(0.0, min(b, hi) - max(a, lo)); }\n"
+    "float span(float a, float b, float c, float h) {          // how much of [a, b] (DS pixels, a pixel's own 0..1) the bar c +- h covers, its neighbours' too\n"
+    "    return (ov(a, b, c - h, c + h) + ov(a, b, c - 1.0 - h, c - 1.0 + h) + ov(a, b, c + 1.0 - h, c + 1.0 + h)) / (b - a);\n"
+    "}\n"
+    "float capsule(vec2 q, float cx, float hw, float hh, float w) {   // a rounded bar's coverage, soft by w (up close)\n"
+    "    vec2 d = abs(q - vec2(cx, 0.5)) - vec2(hw, hh) + hw;\n"
+    "    float sd = min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - hw;\n"
     "    return 1.0 - smoothstep(-w, w, sd);\n"
     "}\n"
     "vec3 lcd_grid(vec3 lin, vec2 p) {\n"
     "    float z = u_view.z;                                   // window pixels per DS pixel\n"
-    "    float soft = clamp((z - 1.5) / 2.0, 0.0, 1.0);\n"
-    "    float sub = clamp((z - 3.5) / 2.5, 0.0, 1.0);         // the bars: from 3.5x, fully at 6x\n"
+    "    float soft = clamp((z - 1.5) / 1.0, 0.0, 1.0);\n"
+    "    float sub = clamp((z - 2.5) / 0.5, 0.0, 1.0);         // the stripes: from 2.5x, fully at 3x\n"
     "    if (soft <= 0.0) return lin;\n"
     "    vec2 fp = fract(p);\n"
-    "    float w = clamp(g_dp * 0.7, 0.035, 0.25);             // a window pixel (or the panel's own softness), for smooth edges\n"
-    "    // the soft grid (small sizes): dim lines along the pixel edges\n"
+    "    // the soft grid (1.5x-3x): dim lines along the pixel edges\n"
+    "    float w0 = clamp(g_dp * 0.7, 0.004, 0.25);\n"
     "    float gx = min(fp.x, 1.0 - fp.x), gy = min(fp.y, 1.0 - fp.y);\n"
-    "    float line = mix(0.6, 1.0, smoothstep(0.04 - w, 0.04 + w, gx)) * mix(0.5, 1.0, smoothstep(0.085 - w, 0.085 + w, gy));\n"
+    "    float line = mix(0.6, 1.0, smoothstep(0.04 - w0, 0.04 + w0, gx)) * mix(0.5, 1.0, smoothstep(0.085 - w0, 0.085 + w0, gy));\n"
     "    vec3 softc = lin * (line / 0.80);\n"
-    "    // the bars (up close): blue, green, red from the left, each showing its own channel\n"
-    "    const float HW = 0.15, HH = 0.39, R = 0.15, FLOOR = 0.01;\n"
-    "    vec3 cov = vec3(bar(fp, 5.0 / 6.0, HW, HH, R, w), bar(fp, 0.5, HW, HH, R, w), bar(fp, 1.0 / 6.0, HW, HH, R, w));\n"
-    "    float area = (2.0 * HW) * (2.0 * HH) - (4.0 - 3.14159) * R * R;   // one bar's share of a pixel\n"
+    "    if (sub <= 0.0) return mix(lin, softc, soft);\n"
+    "    // the stripes: blue, green, red from the left\n"
+    "    const float HW = 0.15, HH = 0.39, FLOOR = 0.01;\n"
+    "    vec2 lo = fp - 0.5 * g_dp, hi = fp + 0.5 * g_dp;      // this window pixel's square, in DS pixels\n"
+    "    float cy = span(lo.y, hi.y, 0.5, HH);\n"
+    "    vec3 cov = vec3(span(lo.x, hi.x, 5.0 / 6.0, HW), span(lo.x, hi.x, 0.5, HW), span(lo.x, hi.x, 1.0 / 6.0, HW)) * cy;\n"
+    "    float area = (2.0 * HW) * (2.0 * HH);\n"
+    "    float round_ = clamp((z - 5.0) / 2.0, 0.0, 1.0);      // up close: the rounded ends (5x-7x)\n"
+    "    if (round_ > 0.0) {\n"
+    "        float w = clamp(g_dp * 0.7, 0.035, 0.25);\n"
+    "        vec3 capc = vec3(capsule(fp, 5.0 / 6.0, HW, HH, w), capsule(fp, 0.5, HW, HH, w), capsule(fp, 1.0 / 6.0, HW, HH, w));\n"
+    "        cov = mix(cov, capc, round_);\n"
+    "        area = mix(area, area - (4.0 - 3.14159) * HW * HW, round_);\n"
+    "    }\n"
     "    vec3 bars = lin * mix(vec3(FLOOR), vec3(1.0), cov) / (FLOOR + (1.0 - FLOOR) * area);\n"
-    "    // a bar can't be brighter than full: what's beyond lights the panel around it a little\n"
+    "    // a stripe can't be brighter than full: what's beyond lights the panel around it a little\n"
     "    vec3 over = max(bars - 1.0, 0.0);\n"
     "    bars = min(bars, 1.0) + (over.r + over.g + over.b) * 0.02 * (1.0 - cov);\n"
     "    return mix(lin, mix(softc, bars, sub), soft);\n"
-    "}\n"
+    "}"
     "\n"
     "vec3 screen(vec2 p, int bottom) {                    // p: DS pixels inside the screen\n"
     "    vec2 tsz = vec2(textureSize(u_src, 0));\n"
@@ -555,6 +575,9 @@ static const char* FS_SCREEN =
     "        f = clamp((f - 0.5) * s + 0.5, 0.0, 1.0);\n"
     "        lin = fetch((i + 0.5 + f) / tsz);\n"
     "    }\n"
+    "    if (u_lcdtest == 1) lin = vec3(1.0); else if (u_lcdtest == 2) lin = vec3(1.0, 0.0, 0.0);\n"
+    "    else if (u_lcdtest == 3) lin = vec3(0.0, 1.0, 0.0); else if (u_lcdtest == 4) lin = vec3(0.0, 0.0, 1.0);\n"
+    "    else if (u_lcdtest == 5) { ivec2 q = ivec2(floor(p)); lin = vec3((q.x % 8 == 4 && q.y % 8 == 4) ? 1.0 : 0.0); }   // one white pixel in 8x8\n"
     "    if (u_lcdcolor != 0) lin = clamp(DSL * lin * DSL_LUM, 0.0, 1.0);\n"
     "    if (u_grid != 0) lin = lcd_grid(lin, p);\n"
     "    lin = lin * u_backlight;\n"
@@ -2113,6 +2136,7 @@ void gl_present(const GlPresent* v) {
     p_glUniform1i(p_glGetUniformLocation(P, "u_lcd"), v->lcd);
     p_glUniform1i(p_glGetUniformLocation(P, "u_lcdcolor"), v->lcd_color);
     p_glUniform1i(p_glGetUniformLocation(P, "u_grid"), v->grid);
+    p_glUniform1i(p_glGetUniformLocation(P, "u_lcdtest"), v->lcd_test);
     p_glUniform1f(p_glGetUniformLocation(P, "u_backlight"), v->backlight);
     p_glUniform1i(p_glGetUniformLocation(P, "u_shell"), v->shell);
     p_glUniform3fv(p_glGetUniformLocation(P, "u_lid"), 1, v->lid);
