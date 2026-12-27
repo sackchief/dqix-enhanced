@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include "research.h"
 #include "nds.h"
 #include "air.h"
 #include "session.h"
@@ -824,6 +825,7 @@ static void do_start(void) {
     else { g_nhosted = 0; for (int k = 0; k < g_n; k++) if (k != g_me) spawn_hidden(k); }
     g_running = 1;
     lock(); g_state = 3; unlock();
+    research_note("coop_session");
     news("started: %d players, input delay %d frames (%d ms)", g_n, g_delay, (int)(g_delay * 16.7));
 }
 

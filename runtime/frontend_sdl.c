@@ -4671,6 +4671,7 @@ static const char* st_details(int row) {
 
 static void share_pack(void);
 static void music_use(const char* folder, const char* shown) {
+    research_note("music_pack_switch");
     snprintf(g_mus_in_use, sizeof g_mus_in_use, "%s", folder);
     char md[300]; modstore_folder(g_mus_in_use, md, sizeof md); music_set_folder(md);
     int k = music_reload();
@@ -4684,6 +4685,7 @@ static void music_store(void) {
         if (ask_yes("Music pack store", t, "Stop the download")) modstore_cancel();
         return;
     }
+    research_note("store_open");
     notice("Getting the list of packs...");
     free(g_st_packs); g_st_packs = NULL;
     char why[300];
@@ -4734,7 +4736,7 @@ static void music_store(void) {
                  p->by[0] ? "" : "");
         if (!ask_yes("Music pack store", msg, "Download and use")) return;
     }
-    if (modstore_install_start(p)) notice("Downloading %s...", p->name);
+    if (modstore_install_start(p)) { research_note("store_download"); notice("Downloading %s...", p->name); }
     else info_box(SDL_MESSAGEBOX_INFORMATION, "Music pack store", "Another pack is still downloading.", g_win);
 }
 
@@ -4788,6 +4790,7 @@ static void share_pack(void) {
     snprintf(g_share.about, sizeof g_share.about, "%s", t); free(t);
     if (!modstore_share_start(g_share.folder, g_share.name, g_share.by, g_share.about)) { notice("A zip is still being made"); return; }
     g_share.on = 1;
+    research_note("share_zip");
     notice("Making the zip of %d recordings (the game goes on)...", songs);
 }
 /* the zip is made: the rest of the steps */
@@ -4818,7 +4821,7 @@ static void share_pack_ready(int ok, const char* text, int songs, unsigned long 
         size_t L = strlen(link); while (L && link[L - 1] == ' ') link[--L] = 0;
         char why[400] = "";
         if (strncmp(link, "https://", 8) && strncmp(link, "http://", 7)) snprintf(why, sizeof why, "That isn't a link (it should start with https://).");
-        else { notice("Checking that the link works for everyone..."); present(); if (modstore_check_link(link, why, sizeof why)) break; }
+        else { notice("Checking that the link works for everyone..."); present(); if (modstore_check_link(link, why, sizeof why)) { research_note("share_link_ok"); break; } }
         char m2[700]; snprintf(m2, sizeof m2, "The link doesn't work yet: %s\n\nFix it, then paste it again.", why);
         const char* b2[2] = { "Paste it again", "Cancel" };
         if (choose("Share a pack: the link", m2, b2, 2, 0, 1) != 0) return;
@@ -4841,7 +4844,7 @@ static void share_pack_ready(int ok, const char* text, int songs, unsigned long 
              "Keep the zip on your Drive: the store downloads it from there.\n\n"
              "(No GitHub account? The pack's details are copied: paste them on the players' Discord instead.)");
     const char* b3[2] = { "Open the form", "Not now" };
-    if (choose("Share a pack: send it", msg, b3, 2, 0, 1) == 0) SDL_OpenURL(url);
+    if (choose("Share a pack: send it", msg, b3, 2, 0, 1) == 0) { research_note("share_form"); SDL_OpenURL(url); }
 }
 static void share_poll(void) {
     char t[400]; int ok = 0, songs = 0; unsigned long long bytes = 0;

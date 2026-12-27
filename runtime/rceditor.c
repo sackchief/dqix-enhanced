@@ -7,6 +7,7 @@
 #include <string.h>
 #include "rceditor.h"
 #include "recreate.h"
+#include "research.h"
 #include "text.h"
 
 extern uint64_t g_frame;
@@ -67,6 +68,7 @@ const char* rced_open(void) {
     memset(E.have_orig, 0, sizeof E.have_orig);
     E.pending = 0;
     if (!pick_member(E.member) && !pick_member(0)) return "There is no party yet: load your adventure first.";
+    research_note("recreate_screen");
     E.shown = 1; E.sel = R_FACE; E.button = B_DONE; E.request = 0;
     note("Changes show on the character after a moment.");
     return NULL;

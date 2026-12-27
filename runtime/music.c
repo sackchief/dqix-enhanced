@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include <math.h>
 #include <dirent.h>
+#include "research.h"
 #include "nds.h"
 
 #define STB_VORBIS_NO_PUSHDATA_API
@@ -403,6 +404,7 @@ static void seq_cmd(int player, uint32_t base, int prepare) {
     int play = mute && g_on && g_songs[song].file[0];
     if (lg_on()) fprintf(stderr, "music f%llu player %d %s %s%s\n", (unsigned long long)g_frame, player, prepare ? "prepare" : "start",
                          song >= 0 ? g_songs[song].name : "(not a song)", play ? " (from the pack)" : mute ? " (silenced, no recording here)" : "");
+    if (play && !prepare) research_note("music_pack_song");
     if (song >= 0) {
         snprintf(g_now, sizeof g_now, "%s", g_songs[song].name); g_announce = 1;
         if (mute && !muted) {

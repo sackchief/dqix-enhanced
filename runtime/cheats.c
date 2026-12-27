@@ -13,6 +13,7 @@
  * code, which is where the European ROM differs), and the hooks are in wrap.txt,
  * which the build moves for the European ROM. Never while playing together. */
 #include "cheats.h"
+#include "research.h"
 #include "cpu.h"
 #include "enemy_info.h"
 #include "nds.h"
@@ -202,6 +203,7 @@ int cheats_action(int id, const char** msg) {
         *msg = g_blocked ? "Cheats are off while playing together" : "Cheats need the game loaded";
         return 1;
     }
+    research_note("cheat");
     switch (id) {
     case MI_CH_INF_HP: S.inf_hp = !S.inf_hp; *msg = S.inf_hp ? "Infinite HP in battles" : "Infinite HP off"; break;
     case MI_CH_INF_MP: S.inf_mp = !S.inf_mp; *msg = S.inf_mp ? "Infinite MP in battles" : "Infinite MP off"; break;

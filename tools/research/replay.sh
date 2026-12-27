@@ -15,6 +15,22 @@ cd "$OUT"
 val() { sed -n "s/^$1: //p" info.txt | head -1 | cut -d' ' -f1; }
 FRAMES=$(val frames); RTC=$(val rtc_base); UTC=$(val utc_offset)
 cp settings.txt settings.ini
+# Sessions from before v36.9-nightly7 replaced the names in the save's second block (the one a game is resumed from)
+# without writing its checksums again, so the game wouldn't load it: written again here, in both saves.
+python3 - <<'PY'
+import os, struct, zlib
+def fix(path):
+    if not os.path.exists(path): return
+    d = bytearray(open(path, "rb").read())
+    for s in (0, 0x8000):
+        b = d[s:s + 0x8000]
+        if len(b) < 28644: continue
+        r = lambda o: struct.unpack_from("<I", b, o)[0]
+        if r(16) == zlib.crc32(b[20:36]) and r(36) == zlib.crc32(b[40:132]) and r(132) != zlib.crc32(b[136:28644]):
+            struct.pack_into("<I", d, s + 132, zlib.crc32(b[136:28644]))
+    open(path, "wb").write(d)
+fix("boot.sav"); fix("now.sav")
+PY
 if [ -f boot.sav ]; then cp boot.sav replay.sav; else rm -f replay.sav; fi
 MODE=$(sed -n 's/^mode = //p' settings.ini | head -1)
 echo "== replaying $NAME: $FRAMES frames"
@@ -23,17 +39,24 @@ env DQIX_RTC="$RTC" DQIX_UTC_OFFSET="$UTC" DQIX_INPUT_FILE=input.txt DQIX_COVER=
     "$GAME/dqix" "$GAME/data/dqix.nds" "$GAME/data/code" "$FRAMES" 1 replay.sav > replay.log 2>&1 || true
 python3 - <<'PY'
 import os
-def cov(p):
+def cov(p, since=0):
     d = {}
     for l in open(p):
         if l.startswith("#"): continue
         w = l.split()
-        if len(w) >= 5: d[(w[0], w[1])] = int(w[2])
+        if len(w) >= 5 and int(w[4]) >= since: d[(w[0], w[1])] = int(w[2])
     return d
+def first(p):
+    f = [int(l.split()[3]) for l in open(p) if not l.startswith("#") and len(l.split()) >= 5]
+    return min(f) if f else 0
 # The names in the save were replaced, so they're drawn with other letters: the game takes slightly
 # different time here and there, and functions that run all the time (interrupts, locks) run a few more
 # or fewer times. The same functions running and the same save at the end is what "reproduced" means.
-a, b = cov("coverage.txt"), cov("coverage-replay.txt") if os.path.exists("coverage-replay.txt") else {}
+# (Some sessions only began counting after a while, at the frame of their first function: the replay is compared
+# from there.)
+since = first("coverage.txt")
+a, b = cov("coverage.txt"), cov("coverage-replay.txt", since) if os.path.exists("coverage-replay.txt") else {}
+if since: print(f"(the session counted from frame {since})")
 same = sum(1 for k in a if b.get(k) == a[k])
 print(f"functions: {len(a)} in the session, {len(b)} in the replay ({len(a.keys() & b.keys())} the same; "
       f"{same} ran exactly as many times)")

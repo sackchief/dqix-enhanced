@@ -152,12 +152,37 @@ static uint8_t plain(uint8_t c) {                     /* the same kind of letter
     return c;
 }
 #define SLOT 0x8000u
+static uint32_t crc32_of(const uint8_t* p, size_t n) {
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) { c ^= p[i]; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1))); }
+    return ~c;
+}
+static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void wr32_(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static void research_scrub_names(uint8_t* img, uint32_t size);
 /* a name at p (up to max bytes, then its end): its length, or 0 */
 static int name_at(const uint8_t* p, const uint8_t* end, int max) {
     int k = 0; while (k < max && p + k < end && is_texty(p[k])) k++;
     return k > 0 && p + k < end && p[k] == 0 ? k : 0;
 }
+/* A block's checksums: +16 over 16 bytes from +20, +36 over 92 from +40, +132 over its data from +136. The second block
+ * (the one a game resumed from: its first 16 bytes are blank, not "DRAGON QUEST IX") has them too, and the game won't
+ * load it when they don't match, so a block whose checksums were right before the names were replaced gets them again. */
+static int block_ok(const uint8_t* b) {
+    return rd32(b + 16) == crc32_of(b + 20, 16) && rd32(b + 36) == crc32_of(b + 40, 92) &&
+           rd32(b + 132) == crc32_of(b + 136, 28644 - 136);
+}
+static void block_fix(uint8_t* b) {
+    wr32_(b + 16, crc32_of(b + 20, 16)); wr32_(b + 36, crc32_of(b + 40, 92)); wr32_(b + 132, crc32_of(b + 136, 28644 - 136));
+}
 void research_scrub(uint8_t* img, uint32_t size) {
+    int was_ok[2] = { 0, 0 };
+    for (uint32_t s = 0, i = 0; s + SLOT <= size && i < 2; s += SLOT, i++) was_ok[i] = block_ok(img + s);
+    research_scrub_names(img, size);
+    for (uint32_t s = 0, i = 0; s + SLOT <= size && i < 2; s += SLOT, i++) if (was_ok[i]) block_fix(img + s);
+    backup_fix_checksums(img, size);
+}
+static void research_scrub_names(uint8_t* img, uint32_t size) {
     uint8_t names[80][12]; int nl[80], nn = 0;
     for (uint32_t s = 0; s + SLOT <= size && s < 2 * SLOT; s += SLOT)
         for (uint32_t r = s + 0x1c8; r + 0x23c <= s + 0x7000 && nn < 80; r += 0x23c) {   /* the character records */
@@ -175,7 +200,6 @@ void research_scrub(uint8_t* img, uint32_t size) {
             int k = name_at(img + r, img + size, 10);
             for (int j = 0; j < k; j++) img[r + j] = plain(img[r + j]);
         }
-    backup_fix_checksums(img, size);
 }
 
 /* ---------------------------------------------------------------- one session in a zip */
@@ -188,6 +212,23 @@ static int write_file(const char* dir, const char* name, const void* d, size_t n
 }
 static void remove_in(const char* dir, const char* name) { char p[700]; snprintf(p, sizeof p, "%s/%s", dir, name); remove(p); }
 
+/* research_note: the features used */
+#define NOTE_MAX 48
+static struct { const char* name; unsigned count; uint64_t first, last; } g_notes[NOTE_MAX];
+static int g_nnotes;
+void research_note(const char* feature) {
+    for (int i = 0; i < g_nnotes; i++)
+        if (!strcmp(g_notes[i].name, feature)) { g_notes[i].count++; g_notes[i].last = g_frame; return; }
+    if (g_nnotes >= NOTE_MAX) return;
+    g_notes[g_nnotes].name = feature; g_notes[g_nnotes].count = 1; g_notes[g_nnotes].first = g_notes[g_nnotes].last = g_frame;
+    g_nnotes++;
+}
+static void notes_write(FILE* f) {
+    fprintf(f, "# this project's features the session used: name, times, first frame, last frame\n");
+    for (int i = 0; i < g_nnotes; i++)
+        fprintf(f, "%s %u %llu %llu\n", g_notes[i].name, g_notes[i].count, (unsigned long long)g_notes[i].first, (unsigned long long)g_notes[i].last);
+}
+
 int research_package(const char* settings, char* out, size_t outn) {
     time_t now = time(NULL); struct tm* t = localtime(&now);
     char dir[300];
@@ -195,7 +236,7 @@ int research_package(const char* settings, char* out, size_t outn) {
     snprintf(dir, sizeof dir, "research/%s-%04d%02d%02d-%02d%02d%02d", DQIX_VERSION, t->tm_year + 1900, t->tm_mon + 1, t->tm_mday,
              t->tm_hour, t->tm_min, t->tm_sec);
     MKDIR(dir);
-    static const char* names[] = { "info.txt", "input.txt", "boot.sav", "now.sav", "settings.txt", "coverage.txt", "places.txt" };
+    static const char* names[] = { "info.txt", "input.txt", "boot.sav", "now.sav", "settings.txt", "coverage.txt", "places.txt", "features.txt" };
     char p[700]; FILE* f;
     snprintf(p, sizeof p, "%s/input.txt", dir);
     if ((f = fopen(p, "w"))) { input_write_recording(f); fclose(f); }
@@ -212,6 +253,8 @@ int research_package(const char* settings, char* out, size_t outn) {
         if (g_places) fputs(g_places, f);
         fclose(f);
     }
+    snprintf(p, sizeof p, "%s/features.txt", dir);
+    if ((f = fopen(p, "w"))) { notes_write(f); fclose(f); }
     snprintf(p, sizeof p, "%s/info.txt", dir);
     if ((f = fopen(p, "w"))) {
         fprintf(f, "research session\nversion: %s (%s)\nframes: %llu\nfunctions: %d\n", DQIX_VERSION, DQIX_VERSION_DATE,
@@ -224,10 +267,11 @@ int research_package(const char* settings, char* out, size_t outn) {
         fclose(f);
     }
     snprintf(out, outn, "%s.zip", dir);
-    const char* use[7]; int k = 0;
-    for (int i = 0; i < 7; i++) if (i != 2 || boot) use[k++] = names[i];
+    enum { NNAMES = sizeof names / sizeof names[0] };
+    const char* use[NNAMES]; int k = 0;
+    for (int i = 0; i < NNAMES; i++) if (i != 2 || boot) use[k++] = names[i];
     int ok = zip_folder(dir, use, k, out);
-    for (int i = 0; i < 7; i++) remove_in(dir, names[i]);
+    for (int i = 0; i < NNAMES; i++) remove_in(dir, names[i]);
 #ifdef _WIN32
     _rmdir(dir);
 #else

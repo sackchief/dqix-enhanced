@@ -20,3 +20,8 @@ void research_scrub(uint8_t* img, uint32_t size);
  * 1 = written (out gets its path). */
 int research_package(const char* settings, char* out, size_t outn);
 void research_places_tick(void);                 /* each frame: where the player is, for places.txt */
+
+/* Which of this project's features the session used (features.txt): a short fixed name each time one is
+ * used ("recreate_change", "store_download"...), counted, with the first and last frame. Names only: never
+ * text the player typed. */
+void research_note(const char* feature);

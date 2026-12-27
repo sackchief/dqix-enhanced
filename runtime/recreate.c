@@ -12,6 +12,7 @@
  * editor's labels and Exaltys's preview sheets (hair 40-53 and face 60-73 there = items 8960 + n).
  * The model is made again as transmog does it (transmog_refresh: the game's own forced rebuild). */
 #include "recreate.h"
+#include "research.h"
 #include "transmog.h"
 #include "session.h"
 #include "cpu.h"
@@ -150,6 +151,7 @@ int recreate_write(int member, const RcLook* l) {
         for (uint32_t i = 0; l->name[i]; i++) mem_write8(d + REC_NAME + i, l->name[i]);
     }
     transmog_refresh();
+    research_note("recreate_change");
     return 1;
 }
 
