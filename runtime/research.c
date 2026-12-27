@@ -39,10 +39,12 @@ void backup_fix_checksums(uint8_t* img, uint32_t size);
 int zip_folder(const char* dir, const char* const* names, int nnames, const char* out);
 const char* recomp_func_name(uint32_t addr);
 const char* recomp7_func_name(uint32_t addr);
+int recomp_func_ovl(uint32_t addr);
+const char* recomp_func_name_ovl(uint32_t addr, int ovl);
 
 /* ---------------------------------------------------------------- coverage */
 #define COV_N 65536                                   /* the game has about 15000 functions on both CPUs */
-typedef struct { uint32_t key, count; uint32_t first, last; } Cov;
+typedef struct { uint32_t key, count; uint32_t first, last; int32_t ovl; } Cov;   /* (ovl: the overlay, for addresses several share) */
 static Cov* g_cov;
 static int g_cov_used;
 int g_cov_on;                                         /* dispatch.c reads it on every function entry */
@@ -52,13 +54,15 @@ static void cov_alloc(void) { if (!g_cov) g_cov = calloc(COV_N, sizeof(Cov)); }
 void research_cov_add(uint32_t addr, int arm7) {
     if (!g_cov) return;
     uint32_t key = (addr & ~1u) | (arm7 ? 0x80000000u : 0) | 1u;   /* (bit 0: "used"; addresses are even here) */
-    uint32_t h = (key * 2654435761u) >> 16;
+    /* the overlays' addresses (past the main code) are shared: which overlay's function this is, counted apart */
+    int32_t ovl = !arm7 && addr >= 0x020F0000u && addr < 0x02400000u ? recomp_func_ovl(addr) : -1;
+    uint32_t h = ((key ^ ((uint32_t)ovl << 24)) * 2654435761u) >> 16;
     for (int probes = 0; probes < COV_N; probes++, h = (h + 1) & (COV_N - 1)) {
         Cov* c = &g_cov[h];
-        if (c->key == key) { c->count++; c->last = (uint32_t)g_frame; return; }
+        if (c->key == key && c->ovl == ovl) { c->count++; c->last = (uint32_t)g_frame; return; }
         if (!c->key) {
             if (g_cov_used > COV_N * 3 / 4) return;   /* (full: never with this game) */
-            c->key = key; c->count = 1; c->first = c->last = (uint32_t)g_frame; g_cov_used++;
+            c->key = key; c->ovl = ovl; c->count = 1; c->first = c->last = (uint32_t)g_frame; g_cov_used++;
             return;
         }
     }
@@ -80,7 +84,7 @@ static void cov_write(FILE* f) {
     for (int i = 0; i < n; i++) {
         int arm7 = (all[i].key >> 31) != 0; uint32_t a = all[i].key & 0x7FFFFFFEu;
         fprintf(f, "ARM%d %08x %u %u %u %s\n", arm7 ? 7 : 9, a, all[i].count, all[i].first, all[i].last,
-                arm7 ? recomp7_func_name(a) : recomp_func_name(a));
+                arm7 ? recomp7_func_name(a) : recomp_func_name_ovl(a, all[i].ovl));
     }
     free(all);
 }

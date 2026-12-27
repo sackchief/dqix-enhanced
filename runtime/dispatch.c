@@ -184,6 +184,21 @@ static const char* name_in(Table* t, uint32_t addr) {
 }
 const char* recomp_func_name(uint32_t addr) { return name_in(&g_t9, addr); }
 const char* recomp7_func_name(uint32_t addr) { return name_in(&g_t7, addr); }
+/* Overlays share addresses (ov023 and ov024, say): the overlay of the ARM9 function at addr that may run now (-1: always
+ * resident, -2: none), and the name of the one in a given overlay (research.c counts them apart). */
+int recomp_func_ovl(uint32_t addr) {
+    for (int32_t i = g_t9.head[hkey(addr & ~1u)]; i >= 0; i = g_t9.next[i]) {
+        const RecompFunc* f = &g_t9.funcs[i];
+        if ((f->addr & ~1u) != (addr & ~1u)) continue;
+        if (f->ovl_id < 0 || overlay_is_loaded(f->ovl_id)) return f->ovl_id;
+    }
+    return -2;
+}
+const char* recomp_func_name_ovl(uint32_t addr, int ovl) {
+    for (int32_t i = g_t9.head[hkey(addr & ~1u)]; i >= 0; i = g_t9.next[i])
+        if ((g_t9.funcs[i].addr & ~1u) == (addr & ~1u) && (ovl < -1 || g_t9.funcs[i].ovl_id == ovl)) return g_t9.funcs[i].name;
+    return name_in(&g_t9, addr);
+}
 
 /* Optional profile of function entries: DQIX_PROF="first_frame,last_frame". */
 #define PROF_N 65536

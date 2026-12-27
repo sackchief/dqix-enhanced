@@ -44,7 +44,7 @@ def cov(p, since=0):
     for l in open(p):
         if l.startswith("#"): continue
         w = l.split()
-        if len(w) >= 5 and int(w[4]) >= since: d[(w[0], w[1])] = int(w[2])
+        if len(w) >= 5 and int(w[4]) >= since: d[(w[0], w[1])] = d.get((w[0], w[1]), 0) + int(w[2])   # (overlays sharing an address: one line each since nightly7)
     return d
 def first(p):
     f = [int(l.split()[3]) for l in open(p) if not l.startswith("#") and len(l.split()) >= 5]
