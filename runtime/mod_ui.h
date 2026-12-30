@@ -22,6 +22,7 @@ typedef struct ModUi {
     char* (*clip_get)(void);                 /* malloc'ed, or NULL */
     void  (*restart)(void);                  /* save, then start the game again */
     void  (*quit)(void);                     /* save and end the game (a script starts it again) */
+    void  (*menu_close)(void);               /* the in-game menu goes away (the trade's lists, opened from the game's own menu; NULL: the caller never needs it) */
 } ModUi;
 
 void mod_ui_tick(const ModUi* ui);

@@ -148,8 +148,10 @@ __attribute__((constructor)) static void mc_start(void) {
  * window used. One producer at a time (mod_cheatwin.c holds a lock); returns 0 when there is no room or no mailbox. */
 int mod_cheats_post(const uint16_t* w, int n) {
     if (!g_box || n <= 0) return 0;
+    static volatile long post_lock;                      /* the cheat window's thread and the game's own menus (trade.c) both post */
+    while (__sync_lock_test_and_set(&post_lock, 1)) { }
     uint32_t wr = g_box->wr;
-    if (wr - g_box->rd + (uint32_t)n > MC_RING - 8) return 0;
+    if (wr - g_box->rd + (uint32_t)n > MC_RING - 8) { __sync_lock_release(&post_lock); return 0; }
     for (int i = 0; i < n; i++) g_box->ring[(wr + (uint32_t)i) % MC_RING] = w[i];
 #ifdef _WIN32
     MemoryBarrier();
@@ -157,6 +159,7 @@ int mod_cheats_post(const uint16_t* w, int n) {
     __sync_synchronize();
 #endif
     g_box->wr = wr + (uint32_t)n;
+    __sync_lock_release(&post_lock);
     return 1;
 }
 
@@ -656,7 +659,7 @@ static void mc_message(void) {
         break;
     case 4: mc_forget_undo(1); break;
     }
-    if (g_type >= 2) hc_publish();
+    if (g_type >= 2 && g_type <= 5) hc_publish();
     g_done++;
     g_type = g_len = g_got = 0;
 }
@@ -664,7 +667,7 @@ static void mc_message(void) {
 static void mc_word(uint16_t w) {
     if (!g_type) {
         int t = w >> 12;
-        if (t < 1 || t > 5) return;                      /* not a header: skip it */
+        if (t < 1 || t > 6) return;                      /* not a header: skip it (6: the trade's words, trade.c reads them from every console's input) */
         g_type = t; g_len = w & 0xFFF; g_got = 0;
         if (!g_len) mc_message();
         return;
@@ -722,7 +725,9 @@ uint32_t mod_cheats_out(uint32_t local) {
 /* input.c, every frame, on every copy of this console: `v` is the input this
  * console uses this frame. Takes a cheat word out of it, then runs the cheats
  * that are on. */
+void trade_frame(uint32_t v);                            /* trade.c */
 uint32_t mod_cheats_in(uint32_t v) {
+    uint32_t raw = v;                                    /* with the cheat word still in it (trade.c) */
     mc_sync();
     if ((v & MC_EVENT) && v != 0xFFFFFFFFu) {
         mc_word((uint16_t)(v >> 14));
@@ -749,6 +754,7 @@ uint32_t mod_cheats_in(uint32_t v) {
         if (at == -2) { const char* e = getenv("DQIX_TEST_DESYNC"); at = e ? atol(e) : -1; }
         if (at >= 0 && (long)g_frame == at && !session_hidden() && session_running()) g_main_ram[0x00340000u & (MAIN_RAM_SIZE - 1)] ^= 0x55;
     }
+    trade_frame(raw);                                    /* a trade between players (trade.c): every copy of every console reads the same words */
     mc_track_hp();
     mc_battle_locks();
     mc_challenges();
