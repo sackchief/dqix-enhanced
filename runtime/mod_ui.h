@@ -9,6 +9,28 @@
 /* who is really there (mod_cheats.c mod_roster): the party members and, in a battle, the enemies */
 typedef struct { int inbattle; uint8_t party[4], enemy[6]; char name[4][12]; int enemy_hp[6]; int hp[4], mp[4], hpmax[4], mpmax[4], enemy_max_hp[6], enemy_max_mp[6]; } ModRoster;
 
+/* the game's random generators (rngseed.c): the states now */
+typedef struct { uint32_t s32; uint64_t s64; } ModSeed;
+void mod_seed_info(ModSeed* s);
+
+/* the grotto in use (rngseed.c mod_grotto_now): what the game worked out from the map's seed and rank byte */
+typedef struct { int ok; uint16_t seed; uint8_t rankbyte; int rank, type, floors, mrank, boss, level; char name[40]; } ModGrotto;
+int mod_grotto_now(ModGrotto* g);
+const char* mod_grotto_kind(int type);       /* "Ice" */
+const char* mod_grotto_boss(int boss);       /* "Elusid" */
+char mod_rank_letter(int rank);              /* map or monster rank 1..12 -> K J I H G F E D C B A S, '?' else */
+
+/* the Krak Pot (rngseed.c mod_alchemy_now): the Alchemiracle chance (in %) the game worked out for the last mix it was asked about while the pot is open */
+typedef struct { int ok, chance; } ModAlchemy;
+int mod_alchemy_now(ModAlchemy* a);
+/* the party's treasure maps (rngseed.c mod_maps_now): the normal ones of the list in the bag (the legacy bosses' maps are left out). idx: the map's place in the list
+ * (0 = the first), status 9 new / 0xA discovered / 0xC cleared (+0x20: the map being followed), fq: the byte the grotto's rank comes from, loc: where it lies */
+typedef struct { int n, total; struct { int idx; uint8_t status, loc, fq; uint16_t seed; } m[99]; } ModMaps;
+void mod_maps_now(ModMaps* mm);
+int mod_rank_of(int rankbyte);               /* the rank byte of a map -> 1..12 (0: none) */
+int mod_overlay_field(int which);            /* frontend_sdl.c: 1 the grotto overlay is on, 2 the alchemy overlay (Cheats menu, settings.ini) */
+int mod_alchemy_pot_open(void);              /* frontend_sdl.c: the Krak Pot is open (not the recipe book or Stella's screen) */
+
 typedef struct ModUi {
     void  (*menu_open)(void);                /* the in-game menu stays open under the cheat menu (the controller needs it) */
     void  (*list)(const char* title, const char* const* items, const char* const* rights, int n, int sel, const char* foot);

@@ -66,7 +66,7 @@ PAGES = [
     (r"miscellaneous", "Miscellaneous", ""),
     (r"backlight|wfc|wi-?fi", "System", ""),
 ]
-PAGE_ORDER = ["Speed & comfort", "Camera", "Experience & gold", "Party", "Battle", "Challenges", "Items", "Treasure maps", "Live battle", "Alchemy", "World",
+PAGE_ORDER = ["Speed & comfort", "Camera", "Experience & gold", "Party", "Battle", "Challenges", "Items", "Treasure maps", "Live battle", "Alchemy", "Seed", "World",
               "Unlocks", "Records & quests", "Fun", "Miscellaneous"]
 
 # cheats that belong on another page than their folder's (matched against name, shown name and the choice's title)
@@ -149,6 +149,7 @@ NOSPELL_SWITCH = 0x02F5A614                            # the multiplier in halve
 RANDENC_SWITCH = 0x02F5A618
 NOABIL_SWITCH = 0x02F5A628                             # no abilities (challenges.c no_abilities)
 EFFECT_SWITCH = 0x02F5A62C                             # all buffs / debuffs and the statuses, added to what a fighter is under, in one op (mod_cheats.c mc_effect)
+SEED_SET_SWITCH = 0x02F5A63C                           # "Set the seed": the same three words, written once (mod_cheats.c MC_SWITCH_SEEDSET)
 RANDBOSS_SWITCH = 0x02F5A61C                           # fully random boss encounters (forcebtl.c)
 COMBO_SWITCH = 0x02F5A624                              # "Always 4-hit combo": the party members of the value's bits 0..3 (mod_cheats.c MC_SWITCH_COMBO, challenges.c)
 COUP_SWITCH = 0x02F5A5BC                               # Coup de Grace ready for them: mod_cheats.c MC_SWITCH_COUP (the game's own flag, so the menu lights it)
@@ -1465,6 +1466,13 @@ def build(root):
     challenge("live:challenge:randboss", "Fully random boss encounters", [(RANDBOSS_SWITCH, 1)],
               "Every battle a roaming monster starts is against a boss, alone, picked at random each time from all the bosses: the story's, the grottos' and the legacy bosses. Each plays its own battle music. Works together with \"Fully random encounters\".",
               "A different boss every battle (never the same one twice in a row), from the 55 bosses of \"Battle any monster you want\", the legacy bosses at their own level. Turn \"Fully random encounters\" on as well to mix them: about one battle in four is a random boss, the rest random ordinary monsters. A monster chosen in \"Battle any monster you want\" goes before both. The monsters you see roaming stay those of the place.")
+
+    # ---- the Seed page (rngseed.c): what the game's random numbers start from, and a way to set them
+    entries.append(dict(id="live:seed:set", name="Set the seed", option="Set the seed", cat="Seed", group="", kind="live", status="untested", mode="once",
+                        ops=[(SEED_SET_SWITCH, 0), (SEED_SET_SWITCH + 4, 0), (SEED_SET_SWITCH + 8, 0)], keys=[], reason="", file="", on=False, patch=[], env="", also="",
+                        note="Puts the two random generators on the seed you type in. Its row on this page asks for it.",
+                        about="Writes the seed you type in (the 32-bit generator's state, and the 64-bit one's if you give it) into the game's two random number generators, once, "
+                              "on every console of a session in the same frame. The seed you copy from this page can be put back this way."))
 
     # ---- other pages, sections, undo (see MOVES, SECTIONS, UNDO)
     gby = {g["id"]: g for g in groups}

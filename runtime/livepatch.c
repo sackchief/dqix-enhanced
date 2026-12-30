@@ -64,6 +64,12 @@ int lp_set(uint32_t addr, uint32_t word) {
     return 1;
 }
 
+/* The word a cheat has put at the instruction site `addr` this frame (0 = none): the patch only shows in RAM while its function runs, so a reader outside it asks here. */
+uint32_t lp_active_word(uint32_t addr) {
+    for (unsigned n = 0; n < g_lp_nsite && n < LP_MAX_SITES; n++) if (g_act[n] && g_lp_site_addr[n] == addr) return g_word[n];
+    return 0;
+}
+
 static uint32_t* ram32(uint32_t a) { return (uint32_t*)&g_main_ram[a & (MAIN_RAM_SIZE - 1)]; }
 
 /* DQIX_LP_CHECK: run the function compiled, put the state back, run it interpreted, compare. Leaves the interpreted result. */

@@ -245,6 +245,17 @@ static void send_run(int idx) {
     }
     post_words(w, n + 1); free(w);
 }
+static void send_run_ops(const uint32_t* ops, int nops) {          /* a one-time code made on the spot (the treasure maps), as send_run */
+    int n = 4 * nops;
+    if (n > 0xFFF || nops < 1) return;
+    uint16_t* w = (uint16_t*)malloc((size_t)(n + 1) * 2); if (!w) return;
+    w[0] = (uint16_t)(1 << 12 | n);
+    for (int i = 0; i < nops; i++) {
+        uint32_t a = ops[i * 2], b = ops[i * 2 + 1];
+        w[1 + i * 4] = (uint16_t)a; w[2 + i * 4] = (uint16_t)(a >> 16); w[3 + i * 4] = (uint16_t)b; w[4 + i * 4] = (uint16_t)(b >> 16);
+    }
+    post_words(w, n + 1); free(w);
+}
 static void send_clear(int idx) { send_clear_id((uint16_t)(idx + 1)); }
 
 /* every live cheat that is on, again (the game started, or forgot them) */

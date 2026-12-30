@@ -123,7 +123,7 @@ static void ask_later(int what, const char* text) {
 static void launch_env_clear(void);
 
 /* ---------------------------------------------------------------- the rows of a page (as the Windows window builds them) */
-enum { R_CHECK, R_ONCE, R_GROUP, R_HEAD, R_SEARCH, R_ENABLED, R_PAGE, R_SHARE, R_IMPORT, R_EXPLAIN, R_TEXT };
+enum { R_CHECK, R_ONCE, R_GROUP, R_HEAD, R_SEARCH, R_ENABLED, R_PAGE, R_SHARE, R_IMPORT, R_EXPLAIN, R_TEXT, R_COPY, R_SETSEED, R_MAPS };
 typedef struct { int kind, idx, gi, sec, nm, *members; char text[170], right[90]; } Row;
 static Row* g_rows; static int g_nrows, g_caprows;
 #define SPECIAL_ON (g_npg)
@@ -170,6 +170,7 @@ static void add_entry(int p, int i, char* seen, const char* indent) {
     int special = p == SPECIAL_ON || p == SPECIAL_SEARCH;
     Ent* e = &g_e[i];
     if (!strcmp(e->kind, "blocked")) return;
+    if (!strcmp(e->id, "live:seed:set")) return;             /* (its seed is typed in: the Seed page's own row, not a switch with no seed) */
     if (p != SPECIAL_ON && !who_ok(e)) return;               /* a member / enemy that isn't there */
     if (p == SPECIAL_ON) { if (!ent_on(e)) return; }
     else if (p == SPECIAL_SEARCH) { if (!match_words(e)) return; }
@@ -197,6 +198,27 @@ static void add_entry(int p, int i, char* seen, const char* indent) {
     state_text(e, right, sizeof right);
     Row* r = add_row(!strcmp(e->mode, "once") || !strcmp(e->mode, "toggle") ? R_ONCE : R_CHECK, text, right); r->idx = i;
 }
+/* the Seed page's first rows (rngseed.c): the grotto the party is in (what the game worked out from its seed and rank, with the seed to copy), where the
+ * game's two random generators are now. A "copy" row puts its value on the clipboard when it is chosen. */
+static void seed_rows(void) {
+    ModGrotto g; char r[90];
+    if (mod_grotto_now(&g)) {
+        add_row(R_TEXT, g.name, "this grotto");
+        snprintf(r, sizeof r, "%04X", g.seed); add_row(R_COPY, "Map seed (A: copy)", r);
+        snprintf(r, sizeof r, "%d (%c), byte %02X", g.rank, mod_rank_letter(g.rank), g.rankbyte); add_row(R_TEXT, "Map rank", r);
+        snprintf(r, sizeof r, "%d", g.level); add_row(R_TEXT, "Level", r);
+        add_row(R_TEXT, "Type", mod_grotto_kind(g.type));
+        snprintf(r, sizeof r, "%d", g.floors); add_row(R_TEXT, "Floors", r);
+        add_row(R_TEXT, "Boss", mod_grotto_boss(g.boss));
+        snprintf(r, sizeof r, "from %d (%c)", g.mrank, mod_rank_letter(g.mrank)); add_row(R_TEXT, "Monster rank", r);
+    }
+    ModSeed s; mod_seed_info(&s);
+    snprintf(r, sizeof r, "%08X-%016llX", s.s32, (unsigned long long)s.s64); add_row(R_COPY, "Seed now (A: copy)", r);
+    snprintf(r, sizeof r, "%016llX", (unsigned long long)s.s64); add_row(R_TEXT, "  64-bit generator", r);
+    snprintf(r, sizeof r, "%08X", s.s32); add_row(R_TEXT, "  32-bit generator", r);
+    add_row(R_SETSEED, "Set the seed...", "");
+    add_row(R_MAPS, "Treasure maps: share, change, add...", "");
+}
 static void build_page(int p) {
     mod_roster(&g_ro);
     clear_rows(); g_found = 0;
@@ -205,6 +227,7 @@ static void build_page(int p) {
     if (p == SPECIAL_ON || p == SPECIAL_SEARCH) { for (int i = 0; i < g_ne; i++) add_entry(p, i, seen, ""); }
     else if (p >= 0 && p < g_npg) {                          /* what has no section on top, then each section and, when open, its rows */
         const char* pg = g_pg[p];
+        if (!strcmp(pg, "Seed")) seed_rows();
         for (int i = 0; i < g_ne; i++) if (sec_of(pg, &g_e[i]) < 0) add_entry(p, i, seen, "");
         for (int s = 0; s < g_nsec; s++) {
             if (strcmp(g_sec[s].cat, pg)) continue;
@@ -256,9 +279,11 @@ static void build_top(void) {
 }
 
 /* ---------------------------------------------------------------- the screens */
-enum { S_NONE, S_TOP, S_PAGE, S_CHOICE, S_SEARCH, S_CHEAT, S_RESTART, S_INFO, S_IMPORT };
+enum { S_NONE, S_TOP, S_PAGE, S_CHOICE, S_SEARCH, S_CHEAT, S_RESTART, S_INFO, S_IMPORT, S_SETSEED, S_MAPS, S_MAPACT, S_MAPCODE };
 enum { W_NONE, W_LIST, W_TEXT, W_DIALOG };
 static volatile int g_want = -1;                  /* a menu entry was chosen: the face to open */
+static int g_map_k = -1, g_sel_map, g_mapidx[100];       /* the treasure map being changed (its place in the list; -1: a new one) */
+static int map_parse(const char* a, int* fq, int* seed, int* loc);
 static int g_screen, g_wait, g_back;              /* g_back: where a message or a choice returns to */
 static int g_page, g_sel_top, g_sel_page;
 static int g_entry;                               /* the cheat a question is about */
@@ -298,6 +323,17 @@ static const char* switch_word(const Ent* e) {
     if (!strcmp(e->mode, "once")) return "Use";
     return ent_on(e) ? "Switch off" : "Switch on";
 }
+static void build_maps(void) {
+        ModMaps mm; mod_maps_now(&mm);
+        clear_rows();
+        add_row(R_TEXT, "Add a map from a code...", mm.total >= 99 ? "bag full" : "");
+        for (int i = 0; i < mm.n && i < 99; i++) {
+            char t[170], r[90]; g_mapidx[i] = mm.m[i].idx;
+            snprintf(t, sizeof t, "%d: rank %d (%c), seed %04X", mm.m[i].idx + 1, mod_rank_of(mm.m[i].fq), mod_rank_letter(mod_rank_of(mm.m[i].fq)), mm.m[i].seed);
+            snprintf(r, sizeof r, "%02X-%04X-%02X%s", mm.m[i].fq, mm.m[i].seed, mm.m[i].loc, mm.m[i].status & 0x20 ? " (followed)" : "");
+            add_row(R_TEXT, t, r);
+        }
+}
 static void show(const ModUi* ui) {
     g_wait = W_NONE;
     switch (g_screen) {
@@ -324,6 +360,32 @@ static void show(const ModUi* ui) {
         if (!cur) snprintf(g_rows[0].right, sizeof g_rows[0].right, "on");
         list_rows(ui, g_g[c->gi].title, cur, "Only one of these can be on.");
         break;
+    }
+    case S_SETSEED: {
+        ModSeed s; mod_seed_info(&s);
+        char now[40]; snprintf(now, sizeof now, "%08X", s.s32);
+        ui->menu_open(); ui->text("Set the seed", "8 hex digits for the 32-bit generator (what the battles use), or 8-16 for both: 32-bit, a dash, 64-bit. What \"Seed now\" shows can be typed in again.", now, 40);
+        g_wait = W_TEXT; break;
+    }
+    case S_MAPS:
+        build_maps();
+        list_rows(ui, "Treasure maps", g_sel_map, "A: choose     B: back");
+        break;
+    case S_MAPACT: {
+        ModMaps mm; mod_maps_now(&mm); char text[300], code[40] = "";
+        for (int i = 0; i < mm.n; i++) if (mm.m[i].idx == g_map_k) snprintf(code, sizeof code, "%02X-%04X-%02X", mm.m[i].fq, mm.m[i].seed, mm.m[i].loc);
+        snprintf(text, sizeof text, "Map %d, code %s. A friend can add it with \"Add a map from a code\".", g_map_k + 1, code);
+        dialog(ui, "Treasure map", text, "Copy the code", "Change it...", "Back", 0, 2);
+        break;
+    }
+    case S_MAPCODE: {
+        char init[60] = ""; ModMaps mm; mod_maps_now(&mm);
+        if (g_map_k >= 0) for (int i = 0; i < mm.n; i++) if (mm.m[i].idx == g_map_k) snprintf(init, sizeof init, "%02X-%04X-%02X", mm.m[i].fq, mm.m[i].seed, mm.m[i].loc);
+        char* clip = g_map_k < 0 ? ui->clip_get() : NULL; int rk, sd, lc;
+        if (clip && map_parse(clip, &rk, &sd, &lc)) snprintf(init, sizeof init, "%02X-%04X-%02X", rk, sd, lc);
+        free(clip);
+        ui->menu_open(); ui->text(g_map_k < 0 ? "Add a map" : "Change the map", "Rank byte (02-F8), seed (0001-FFFF) and location (01-96), all hex: BB-SSSS-LL. The grotto is worked out from them as the game does for any map. Only a map not being followed can be changed.", init, 40);
+        g_wait = W_TEXT; break;
     }
     case S_SEARCH: ui->menu_open(); ui->text("Search cheats", "Words from the cheat's name or its page. All of them have to fit.", g_query, 60); g_wait = W_TEXT; break;
     case S_CHEAT: {
@@ -380,7 +442,8 @@ static void use_now(int i) {
 static void open_battle(void) { g_mode = 1; g_page = page_named("Live battle"); g_sel_page = 0; g_screen = S_PAGE; }
 
 /* a row of a page was chosen */
-static void choose_row(int at) {
+static void seed_copy(const ModUi* ui, const char* value);
+static void choose_row(const ModUi* ui, int at) {
     if (at < 0 || at >= g_nrows) return;
     Row* r = &g_rows[at];
     g_sel_page = at;
@@ -392,6 +455,12 @@ static void choose_row(int at) {
         free(g_choice.members);
         g_choice = *r; r->members = NULL;                    /* the choice keeps them */
         g_screen = S_CHOICE;
+    } else if (r->kind == R_COPY) {
+        seed_copy(ui, r->right);
+    } else if (r->kind == R_SETSEED) {
+        g_screen = S_SETSEED;
+    } else if (r->kind == R_MAPS) {
+        g_sel_map = 0; g_screen = S_MAPS;
     } else if (r->kind == R_CHECK || r->kind == R_ONCE) {
         Ent* e = &g_e[r->idx];
         if (!strcmp(e->kind, "ui")) { open_battle(); return; }
@@ -400,6 +469,66 @@ static void choose_row(int at) {
         if (!strcmp(e->mode, "once")) use_now(r->idx);
         else change(r->idx, !ent_on(e), S_PAGE);
     }
+}
+
+/* Seed page: a seed to the clipboard, and a typed one into the game (the "Set the seed" cheat, once, in the same frame on every console of a session) */
+static void seed_copy(const ModUi* ui, const char* value) {
+    ui->clip_set(value);
+    snprintf(g_note, sizeof g_note, "Copied %s to the clipboard.", value);
+}
+static void seed_set_text(const char* a) {
+    unsigned x = 0; unsigned long long y = 0; int n32 = 0, n64 = 0; const char* p = a;
+    if (!strncmp(p, "0x", 2)) p += 2;
+    char* e; unsigned long v = strtoul(p, &e, 16); n32 = (int)(e - p); x = (unsigned)v;
+    ModSeed s; mod_seed_info(&s); y = s.s64;
+    if (n32 >= 1 && n32 <= 8 && *e == '-') { const char* q = e + 1; char* e2; unsigned long long w = strtoull(q, &e2, 16); n64 = (int)(e2 - q); y = w; e = e2; }
+    if (n32 < 1 || n32 > 8 || *e || (n64 && n64 > 16)) { snprintf(g_note, sizeof g_note, "Not a seed: 8 hex digits, or 32-bit, a dash, 64-bit."); return; }
+    int set = -1;
+    for (int i = 0; i < g_ne; i++) if (!strcmp(g_e[i].id, "live:seed:set")) set = i;
+    if (set < 0 || g_e[set].nops != 3) { snprintf(g_note, sizeof g_note, "This game's list has no \"Set the seed\" (rebuild the game's cheat list)."); return; }
+    EnterCriticalSection(&g_cs);
+    { Ent* e = &g_e[set]; e->ops[1] = x; e->ops[3] = (uint32_t)y; e->ops[5] = (uint32_t)(y >> 32); }
+    send_run(set);
+    LeaveCriticalSection(&g_cs);
+    snprintf(g_note, sizeof g_note, "Seed set: %08X-%016llX", x, y);
+}
+
+/* Treasure maps (rngseed.c mod_maps_now has the layout): a map's code is BB-SSSS-LL, hex: the rank byte, the seed, the location. Changing one writes those three fields of its entry, adding
+ * one writes a whole new entry after the last and raises the count; both go out as a one-time code (8 and 16 bit writes), so every copy of this console in a session does the same in the
+ * same frame. A map that is being followed is left alone (the game keeps a copy of it for the grotto in use). The ranges are what the game's own maps have. */
+static int map_parse(const char* a, int* fq, int* seed, int* loc) {
+    char* e; unsigned long x = strtoul(a, &e, 16); if (e == a || *e != '-') return 0;
+    const char* q = e + 1; unsigned long y = strtoul(q, &e, 16); if (e == q || *e != '-') return 0;
+    q = e + 1; unsigned long z = strtoul(q, &e, 16); if (e == q || *e) return 0;
+    if (x < 0x02 || x > 0xF8 || y < 1 || y > 0xFFFF || z < 1 || z > 0x96) return 0;
+    *fq = (int)x; *seed = (int)y; *loc = (int)z; return 1;
+}
+static void map_apply(const char* a, int k) {
+    int fq, sd, lc;
+    if (!map_parse(a, &fq, &sd, &lc)) { snprintf(g_note, sizeof g_note, "Not a map code: BB-SSSS-LL in hex (rank byte 02-F8, seed 0001-FFFF, location 01-96)."); return; }
+    ModMaps mm; mod_maps_now(&mm);
+    if (mm.total > 99) { snprintf(g_note, sizeof g_note, "The map list in this game looks wrong: nothing changed."); return; }
+    uint32_t ops[2 * 16]; int n = 0;
+    if (k < 0) {
+        if (mm.total >= 99) { snprintf(g_note, sizeof g_note, "The bag holds 99 maps already."); return; }
+        uint32_t b = 0x020F98CEu + 0x1Cu * (uint32_t)mm.total;
+        for (int j = 0; j < 14; j++) {                                  /* the whole entry, as 16-bit halves: new, nobody's names, no drops found */
+            uint32_t v = j == 0 ? 9u : j == 10 ? (uint32_t)lc << 8 : j == 11 ? (uint32_t)fq << 8 : j == 13 ? (uint32_t)sd : 0u;
+            ops[2 * n] = 0x10000000u | (b + 2u * (uint32_t)j); ops[2 * n + 1] = v; n++;
+        }
+        ops[2 * n] = 0x20000000u | 0x020F98CCu; ops[2 * n + 1] = (uint32_t)mm.total + 1; n++;
+        snprintf(g_note, sizeof g_note, "Map %d added: rank %d, seed %04X, location %02X.", mm.total + 1, mod_rank_of(fq), sd, lc);
+    } else {
+        int found = 0;
+        for (int i = 0; i < mm.n; i++) if (mm.m[i].idx == k) { found = 1; if (mm.m[i].status & 0x20) { snprintf(g_note, sizeof g_note, "That map is being followed: put it away first."); return; } }
+        if (!found) { snprintf(g_note, sizeof g_note, "That map is not in the bag any more."); return; }
+        uint32_t b = 0x020F98CEu + 0x1Cu * (uint32_t)k;
+        ops[0] = 0x20000000u | (b + 0x15u); ops[1] = (uint32_t)lc; ops[2] = 0x20000000u | (b + 0x17u); ops[3] = (uint32_t)fq; ops[4] = 0x10000000u | (b + 0x1Au); ops[5] = (uint32_t)sd; n = 3;
+        snprintf(g_note, sizeof g_note, "Map %d is now rank %d, seed %04X, location %02X.", k + 1, mod_rank_of(fq), sd, lc);
+    }
+    EnterCriticalSection(&g_cs);
+    send_run_ops(ops, n);
+    LeaveCriticalSection(&g_cs);
 }
 
 static void import_clip(const ModUi* ui) {
@@ -441,7 +570,12 @@ static void list_chosen(const ModUi* ui, int at) {
             if (g_mode) g_screen = S_NONE; else g_screen = S_TOP;
             return;
         }
-        choose_row(at); return;
+        choose_row(ui, at); return;
+    case S_MAPS:
+        if (at < 0) { g_screen = S_PAGE; return; }
+        if (at == 0) { g_map_k = -1; g_screen = S_MAPCODE; }
+        else if (at - 1 < 99) { g_map_k = g_mapidx[at - 1]; g_sel_map = at; g_screen = S_MAPACT; }
+        return;
     case S_CHOICE:
         g_screen = S_PAGE;
         if (at < 0) return;
@@ -468,6 +602,17 @@ static void dialog_chosen(const ModUi* ui, int b) {
         if (!strcmp(g_e[g_entry].kind, "launch")) { launch_env_clear(); ui->restart(); }
         return;
     case S_INFO: g_screen = g_back; return;
+    case S_MAPACT: {
+        ModMaps mm; mod_maps_now(&mm);
+        g_screen = S_MAPS;
+        if (b == 0) {
+            for (int i = 0; i < mm.n; i++) if (mm.m[i].idx == g_map_k) {
+                char code[40]; snprintf(code, sizeof code, "%02X-%04X-%02X", mm.m[i].fq, mm.m[i].seed, mm.m[i].loc);
+                ui->clip_set(code); snprintf(g_note, sizeof g_note, "Copied map %s to the clipboard.", code);
+            }
+        } else if (b == 1) g_screen = S_MAPCODE;
+        return;
+    }
     case S_IMPORT: {
         g_screen = S_TOP;
         if (b == 0 && g_import) {
@@ -527,6 +672,16 @@ void mod_ui_tick(const ModUi* ui) {
         for (char* c = t; *c; c++) if ((unsigned char)*c < 128) *c = (char)tolower((unsigned char)*c);
         char* a = t; while (*a == ' ') a++;
         size_t l = strlen(a); while (l && a[l - 1] == ' ') a[--l] = 0;
+        if (g_screen == S_SETSEED) {                  /* the seed to set: nothing is changed unless it reads right */
+            g_screen = S_PAGE;
+            if (r == 1) seed_set_text(a);
+            show(ui); return;
+        }
+        if (g_screen == S_MAPCODE) {                  /* a map's code: nothing is changed unless it reads right */
+            g_screen = S_MAPS;
+            if (r == 1) map_apply(a, g_map_k);
+            show(ui); return;
+        }
         g_screen = S_TOP;
         if (r == 1 && a[0]) { snprintf(g_query, sizeof g_query, "%s", a); g_page = SPECIAL_SEARCH; g_sel_page = 0; g_screen = S_PAGE; }
     } else if (g_wait == W_DIALOG) {
@@ -538,7 +693,7 @@ void mod_ui_tick(const ModUi* ui) {
 }
 
 /* ---------------------------------------------------------------- program start, and the thread that watches the game */
-static char g_test_id[200], g_test_search[400], g_test_import[4000];
+static char g_test_id[200], g_test_search[400], g_test_import[4000], g_test_map[80];       /* DQIX_CHEATWIN_MAP = "add:BB-SSSS-LL" or "N:BB-SSSS-LL" (change map N) */
 
 static void test_search(void) {
     char all[400]; snprintf(all, sizeof all, "%s", g_test_search);
@@ -559,6 +714,12 @@ static void test_search(void) {
 }
 /* the same hooks as the Windows window, without a window: the page is built and its row is switched */
 static void test_run(void) {
+    if (g_test_map[0]) {
+        char m[80]; snprintf(m, sizeof m, "%s", g_test_map); g_test_map[0] = 0;
+        if (!strcmp(m, "list")) { build_maps(); for (int i = 0; i < g_nrows; i++) fprintf(stderr, "cheatwin test: maprow %s | %s\n", g_rows[i].text, g_rows[i].right); return; }
+        char* c = strchr(m, ':'); if (c) { *c++ = 0; map_apply(c, !strcmp(m, "add") ? -1 : atoi(m) - 1); fprintf(stderr, "cheatwin test: map %s\n", g_note); }
+        return;
+    }
     if (g_test_import[0]) {
         if (strcmp(g_test_import, "-")) {
             int* want = (int*)calloc((size_t)g_ne + 1, sizeof *want); int missing = 0;
@@ -606,10 +767,12 @@ static void* agent(void* unused) {
     if (t && *t) { const char* c = strchr(t, ','); snprintf(g_test_id, sizeof g_test_id, "%.*s", c ? (int)(c - t) : (int)strlen(t), t); }
     t = getenv("DQIX_CHEATWIN_SEARCH");
     if (t && *t && !g_test_id[0]) { const char* c = strchr(t, ','); snprintf(g_test_search, sizeof g_test_search, "%.*s", c ? (int)(c - t) : (int)strlen(t), t); }
+    t = getenv("DQIX_CHEATWIN_MAP");
+    if (t && *t) snprintf(g_test_map, sizeof g_test_map, "%s", t);
     t = getenv("DQIX_CHEATWIN_IMPORT");
     if (t && *t && !g_test_id[0] && !g_test_search[0]) snprintf(g_test_import, sizeof g_test_import, "%s", t);
     const char* d = getenv("DQIX_CHEATWIN_DELAY");
-    int test_in = g_test_id[0] || g_test_search[0] || g_test_import[0] ? (d && *d ? atoi(d) : 1500) : -1;
+    int test_in = g_test_id[0] || g_test_search[0] || g_test_import[0] || g_test_map[0] ? (d && *d ? atoi(d) : 1500) : -1;
     int was = 0, no_host = getenv("DQIX_AR_NO_HOST_CHEATS") != NULL, fake = getenv("DQIX_CHEATWIN_FAKE_SESSION") != NULL;
     for (;;) {
         nap(200);
